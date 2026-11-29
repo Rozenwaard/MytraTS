@@ -1,19 +1,17 @@
-"""Переносит мобильные миграции с локальной sand.db на другую (например, прод).
+"""Переносит мобильные миграции на целевую sand.db (например, прод).
 
-Запуск:
+Запуск на сервере/машине с доступом к целевой БД:
     python scripts/migrate_mobile_for_prod.py "C:\\path\\to\\prod\\sand.db"
-Скрипт идемпотентный: колонки добавляются при отсутствии, справочники обновляются.
+
+Справочники берутся из scripts/mobile_dict_seed.json, исходная sand.db не нужна.
+Скрипт идемпотентный.
 """
+import json
 import sqlite3
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-SOURCE = ROOT / 'sand.db'
-KINDS = (
-    'meter_ownership', 'seal_type', 'seal_place', 'meter_rejection_reason',
-    'violation', 'violation_group', 'act_type', 'additional_work', 'return_reason',
-)
+SEED = Path(__file__).with_name('mobile_dict_seed.json')
 COLUMNS = {
     'rks_mobile_reports': {
         'tariff_count': 'INTEGER',
@@ -32,7 +30,6 @@ target_path = Path(sys.argv[1])
 if not target_path.exists():
     raise SystemExit(f'Нет файла: {target_path}')
 
-src = sqlite3.connect(f'file:{SOURCE}?mode=ro', uri=True)
 dst = sqlite3.connect(target_path)
 cur = dst.cursor()
 
@@ -48,12 +45,7 @@ if 'parent_code' not in dict_cols:
     cur.execute('ALTER TABLE rks_dict ADD COLUMN parent_code TEXT')
     print('rks_dict.parent_code: добавлена')
 
-rows = src.execute(
-    "SELECT kind, code, title, parent_code FROM rks_dict WHERE kind IN (%s)"
-    % ','.join('?' for _ in KINDS),
-    KINDS,
-).fetchall()
-
+rows = json.loads(SEED.read_text(encoding='utf-8'))
 added = updated = 0
 for kind, code, title, parent in rows:
     found = cur.execute(
@@ -75,9 +67,7 @@ for kind, code, title, parent in rows:
 dst.commit()
 print(f'справочники: добавлено {added}, обновлено {updated}')
 for kind, n in cur.execute(
-    "SELECT kind, COUNT(*) FROM rks_dict WHERE kind IN (%s) GROUP BY kind ORDER BY kind"
-    % ','.join('?' for _ in KINDS), KINDS
+    "SELECT kind, COUNT(*) FROM rks_dict GROUP BY kind ORDER BY kind"
 ):
     print(f'  {kind}: {n}')
-src.close()
 dst.close()
