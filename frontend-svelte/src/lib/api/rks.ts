@@ -289,3 +289,35 @@ export async function enrollCode(userId: number): Promise<EnrollCodeResult> {
 	}
 	return res.json();
 }
+
+export type MytragoDevice = {
+	id: number;
+	user_id: number;
+	full_name: string | null;
+	staff_id: string | null;
+	dept: string | null;
+	device_id: string;
+	platform: string | null;
+	app_version: string | null;
+	created_at: string | null;
+	last_seen_at: string | null;
+	active: number;
+};
+
+export async function fetchMytragoDevices(): Promise<{ devices: MytragoDevice[] }> {
+	const res = await fetch('/api/rks/devices', { credentials: 'include' });
+	if (!res.ok) throw new Error('Не удалось получить устройства');
+	return res.json();
+}
+
+export async function unbindDevice(deviceId: number): Promise<{ success: boolean }> {
+	const res = await fetch(`/api/rks/devices/${deviceId}/unbind`, {
+		method: 'POST',
+		credentials: 'include'
+	});
+	if (!res.ok) {
+		const body = (await res.json().catch(() => ({}))) as { error?: string };
+		throw new Error(body.error ?? 'Ошибка отвязки устройства');
+	}
+	return res.json();
+}

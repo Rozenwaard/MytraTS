@@ -17,7 +17,7 @@
 		dicts: MobileDicts | null;
 		models?: { model: string; phase: string }[];
 		workType?: string;
-		onPhoto?: () => void;
+		onPhoto?: (type: string) => void;
 		onClose?: () => void;
 	} = $props();
 
@@ -118,7 +118,7 @@
 						<input type="checkbox" checked={report.additional_works.includes('Допуск ПУ')} onchange={() => toggleWork('Допуск ПУ')} />
 						Допуск нового ПУ
 					</label>
-					<Button variant="outline" class="w-full" onclick={onPhoto}>📷 Фото счётчика</Button>
+					<Button variant="outline" class="w-full" onclick={() => onPhoto('meter')}>📷 Фото счётчика</Button>
 				</div>
 			{:else if panel === 'seals'}
 				<h2 class="mb-2 text-sm font-semibold">Пломбы</h2>
@@ -133,7 +133,7 @@
 						<input type="checkbox" checked={report.seal_installed === 'да'} onchange={() => (report.seal_installed = report.seal_installed === 'да' ? '' : 'да')} />
 						Пломба установлена при проверке
 					</label>
-					<Button variant="outline" class="w-full" onclick={onPhoto}>📷 Фото пломбы</Button>
+					<Button variant="outline" class="w-full" onclick={() => onPhoto('seal')}>📷 Фото пломбы</Button>
 				</div>
 			{:else if panel === 'contract'}
 				<h2 class="mb-2 text-sm font-semibold">Соответствие ПУ и ТУ</h2>
@@ -151,17 +151,29 @@
 					<div><label class="text-xs">T2</label><Input bind:value={report.t2} /></div>
 					<div><label class="text-xs">T3</label><Input bind:value={report.t3} /></div>
 				</div>
-				<Button variant="outline" class="mt-2 w-full" onclick={onPhoto}>📷 Фото показаний</Button>
+				<Button variant="outline" class="mt-2 w-full" onclick={() => onPhoto('readings')}>📷 Фото показаний</Button>
 			{:else if panel === 'status'}
 				<h2 class="mb-2 text-sm font-semibold">Статус учёта</h2>
-				<div class="mb-2 flex gap-2">
-					<Button variant={report.final_meter_status === 'да' ? 'default' : 'outline'} onclick={() => (report.final_meter_status = 'да')}>Да</Button>
-					<Button variant={report.final_meter_status === 'нет' ? 'default' : 'outline'} onclick={() => (report.final_meter_status = 'нет')}>Нет</Button>
+				<div class="mb-3 grid grid-cols-2 gap-2">
+					<Button
+						class="py-4 text-lg"
+						variant={report.final_meter_status === 'да' ? 'default' : 'outline'}
+						onclick={() => (report.final_meter_status = 'да')}
+					>
+						Да
+					</Button>
+					<Button
+						class="py-4 text-lg"
+						variant={report.final_meter_status === 'нет' ? 'default' : 'outline'}
+						onclick={() => (report.final_meter_status = 'нет')}
+					>
+						Нет
+					</Button>
 				</div>
 				{#if report.final_meter_status === 'нет'}
 					<label class="text-xs font-medium">Группа нарушения</label>
 					<select bind:value={report.violation_type} class="w-full rounded-md border p-2 text-sm">
-						<option value="">—</option>
+						<option value="">Выбрать</option>
 						{#each dicts?.violation_group ?? [] as g (g.code)}
 							<option value={g.code}>{g.title}</option>
 						{/each}

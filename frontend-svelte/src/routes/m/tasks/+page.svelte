@@ -5,11 +5,43 @@
 	import { mobileApi, MobileApiError } from '$lib/mobile/client';
 	import { flushQueue } from '$lib/mobile/queue';
 	import type { MobileTask, SyncResponse } from '$lib/mobile/types';
+	import { validPhones } from '$lib/mobile/phone';
+	import { displayWorkType } from '$lib/mobile/worktype';
+	import MapIcon from '@lucide/svelte/icons/map';
+	import CalendarDays from '@lucide/svelte/icons/calendar-days';
+	import Ban from '@lucide/svelte/icons/ban';
+	import { Button } from '$lib/components/ui/button';
 
 	let tasks = $state<MobileTask[]>([]);
 	let loading = $state(true);
 	let error = $state('');
 	let refreshing = $state(false);
+	let search = $state('');
+	let workFilter = $state('');
+	let districtFilter = $state('');
+	let filtersOpen = $state(false);
+	let draftWork = $state('');
+	let draftDistrict = $state('');
+
+	const activeFilterCount = $derived((workFilter ? 1 : 0) + (districtFilter ? 1 : 0));
+
+	function openFilters() {
+		draftWork = workFilter;
+		draftDistrict = districtFilter;
+		filtersOpen = true;
+	}
+
+	function applyFilters() {
+		workFilter = draftWork;
+		districtFilter = draftDistrict;
+		filtersOpen = false;
+	}
+
+	function clearAll() {
+		search = '';
+		workFilter = '';
+		districtFilter = '';
+	}
 
 	async function load(showSpinner = true) {
 		if (showSpinner) loading = true;
@@ -31,6 +63,44 @@
 			refreshing = false;
 		}
 	}
+
+	const visibleTasks = $derived(
+		tasks.filter(
+			(t) => t.last_result !== 'успешно' && t.status !== 'Выполнено' && t.status !== 'Отправлено'
+		)
+	);
+	const workOptions = $derived(
+		[...new Set(visibleTasks.map((t) => t.work_type).filter((v): v is string => !!v))].sort((a, b) =>
+			a.localeCompare(b, 'ru')
+		)
+	);
+	const districtOptions = $derived(
+		[...new Set(visibleTasks.map((t) => t.admin_district).filter((v): v is string => !!v))].sort((a, b) =>
+			a.localeCompare(b, 'ru')
+		)
+	);
+	const hasFilters = $derived(!!search.trim() || !!workFilter || !!districtFilter);
+	const unfinishedCount = $derived(visibleTasks.length);
+
+	function formatShortDue(value: string | null): string {
+		if (!value) return '';
+		const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+		return m ? `${m[3]}.${m[2]}` : value;
+	}
+
+	const filtered = $derived.by(() => {
+		const q = search.trim().toLowerCase();
+		return visibleTasks.filter((t) => {
+			if (workFilter && t.work_type !== workFilter) return false;
+			if (districtFilter && t.admin_district !== districtFilter) return false;
+			if (!q) return true;
+			return [t.address, t.task_number, t.energy_object_code]
+				.filter(Boolean)
+				.join(' ')
+				.toLowerCase()
+				.includes(q);
+		});
+	});
 
 	onMount(() => {
 		if (!getToken()) {
@@ -55,32 +125,88 @@
 	}
 </script>
 
-<div class="p-4">
+<div class="list-screen p-4 pb-24">
 	<div class="mb-4 flex items-center justify-between">
-		<h1 class="text-lg font-semibold">Мои задания</h1>
-		<button
-			onclick={() => {
-				refreshing = true;
-				load(false);
-			}}
-			class="text-sm text-primary disabled:opacity-50"
-			disabled={refreshing}
-		>
-			{refreshing ? 'Обновление…' : 'Обновить'}
-		</button>
+		<h1 class="text-lg font-semibold">
+			Мои задания
+			<span class="ml-1 rounded-full bg-primary/10 px-2 py-0.5 text-sm text-primary">{unfinishedCount}</span>
+		</h1>
+		<div class="flex items-center gap-3">
+			<button
+				onclick={() => {
+					refreshing = true;
+					load(false);
+				}}
+				class="text-sm text-primary disabled:opacity-50"
+				disabled={refreshing}
+			>
+				{refreshing ? 'Обновление…' : 'Обновить'}
+			</button>
+		</div>
 	</div>
 
 	{#if error}
 		<p class="mb-3 rounded-md bg-amber-50 p-2 text-sm text-amber-700">{error}</p>
 	{/if}
 
+	<div class="sticky top-0 z-20 -mx-4 mb-3 border-b bg-background/95 px-4 pb-2 pt-2 backdrop-blur">
+		<div class="flex gap-2">
+			<input
+				class="min-w-0 flex-1 rounded-md border bg-background p-2 text-sm"
+				placeholder="Адрес, № задания, № ЭО"
+				bind:value={search}
+			/>
+			<button
+				onclick={openFilters}
+				class="relative rounded-md border px-3 text-sm font-medium"
+				aria-label="Фильтры"
+			>
+				Фильтры
+				{#if activeFilterCount}
+					<span
+						class="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full bg-primary text-xs text-primary-foreground"
+					>
+						{activeFilterCount}
+					</span>
+				{/if}
+			</button>
+		</div>
+
+		{#if workFilter || districtFilter}
+			<div class="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+				{#if workFilter}
+					<span class="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1">
+						{workFilter}
+						<button onclick={() => (workFilter = '')} aria-label="Убрать фильтр">×</button>
+					</span>
+				{/if}
+				{#if districtFilter}
+					<span class="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1">
+						{districtFilter}
+						<button onclick={() => (districtFilter = '')} aria-label="Убрать фильтр">×</button>
+					</span>
+				{/if}
+				<button class="text-primary" onclick={clearAll}>Сбросить</button>
+			</div>
+		{/if}
+
+		{#if hasFilters}
+			<div class="mt-1 text-xs text-muted-foreground">
+				Найдено: {filtered.length} из {visibleTasks.length}
+			</div>
+		{/if}
+	</div>
+
 	{#if loading}
 		<p class="text-sm text-muted-foreground">Загрузка…</p>
-	{:else if tasks.length === 0}
+	{:else if visibleTasks.length === 0}
 		<p class="text-sm text-muted-foreground">Заданий нет</p>
+	{:else if filtered.length === 0}
+		<p class="text-sm text-muted-foreground">Ничего не найдено</p>
 	{:else}
 		<div class="space-y-2">
-			{#each tasks as t (t.task_number)}
+			{#each filtered as t (t.task_number)}
+				{@const phones = validPhones(t.phone)}
 				<div
 					onclick={() => goto(`/m/task/${encodeURIComponent(t.task_number)}`)}
 					onkeydown={(e) => {
@@ -93,29 +219,43 @@
 					tabindex="0"
 					class="cursor-pointer rounded-lg border bg-card p-3 transition-colors hover:bg-accent"
 				>
-					<div class="flex items-center justify-between gap-2">
-						<span class="text-sm font-semibold">{t.work_type || '—'}</span>
-						<span class="text-xs text-muted-foreground">{t.norm} мин</span>
+					<div class="flex items-start justify-between gap-2">
+						<div class="flex min-w-0 items-center gap-1.5">
+							<span class="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+								{t.task_number}
+							</span>
+							<span class="min-w-0 text-sm font-semibold">{displayWorkType(t.work_type)}</span>
+						</div>
+						<div class="flex shrink-0 flex-col items-end gap-1">
+							<span class="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+								{t.customer || 'РЛЭ'}
+							</span>
+							{#if t.due_date}
+								<span
+									class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700"
+								>
+									<CalendarDays class="size-3" /> {formatShortDue(t.due_date)}
+								</span>
+							{/if}
+						</div>
 					</div>
 					<div class="mt-1 text-sm">{t.subscriber_name || '—'}</div>
 					<div class="text-xs text-muted-foreground">{t.address || '—'}</div>
-					{#if t.nedopusk_count > 0}
-						<div class="mt-1 text-xs text-amber-600">Уже был(и) {t.nedopusk_count} раз, недопуск</div>
+					{#if t.admin_district}
+						<div class="text-xs text-muted-foreground">{t.admin_district}</div>
 					{/if}
-					{#if t.phone}
-						<a
-							href={`tel:${t.phone.split(/[;,\s]+/)[0].replace(/[^\d+]/g, '')}`}
-							onclick={(e) => e.stopPropagation()}
-							class="mt-1 inline-block text-sm text-primary underline underline-offset-2"
-						>
-							{t.phone}
-						</a>
-					{/if}
-					<div class="mt-2 flex items-center justify-between">
-						<span class="text-xs text-muted-foreground">{t.meter_serial ? 'ПУ ' + t.meter_serial : ''}</span>
-						<span class="text-xs text-muted-foreground">{t.task_number}</span>
+					<div class="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+						{#each phones as ph}
+							<a
+								href={`tel:${ph.replace(/[^\d+]/g, '')}`}
+								onclick={(e) => e.stopPropagation()}
+								class="text-sm text-primary underline underline-offset-2"
+							>
+								{ph}
+							</a>
+						{/each}
 					</div>
-					<div class="mt-2 border-t pt-2">
+					<div class="mt-2 flex items-center justify-between border-t pt-2">
 						<button
 							onclick={(e) => {
 								e.stopPropagation();
@@ -125,9 +265,108 @@
 						>
 							Объект не найден
 						</button>
+						{#if t.nedopusk_count > 0}
+							<span class="text-xs font-medium text-amber-600">Недопуск: {t.nedopusk_count}</span>
+						{/if}
 					</div>
 				</div>
 			{/each}
 		</div>
 	{/if}
+
+	{#if filtersOpen}
+		<div
+			class="fixed inset-0 z-50 flex items-end bg-black/40"
+			role="button"
+			tabindex="-1"
+			onclick={(e) => {
+				if (e.target === e.currentTarget) filtersOpen = false;
+			}}
+			onkeydown={(e) => {
+				if (e.key === 'Escape') filtersOpen = false;
+			}}
+		>
+			<div class="max-h-[80vh] w-full overflow-y-auto rounded-t-2xl bg-background p-4 pb-6">
+				<div class="mb-3 flex items-center justify-between">
+					<span class="text-base font-semibold">Фильтры</span>
+					<button class="text-sm text-muted-foreground" onclick={() => (filtersOpen = false)}>
+						Закрыть
+					</button>
+				</div>
+
+				<div class="mb-4">
+					<div class="mb-1 text-xs font-semibold text-muted-foreground">ПОРУЧЕНИЕ</div>
+					<button
+						class="flex w-full items-center justify-between py-2 text-left text-sm"
+						onclick={() => (draftWork = '')}
+					>
+						<span>Все поручения</span>
+						{#if !draftWork}<span class="text-primary">✓</span>{/if}
+					</button>
+					{#each workOptions as w}
+						<button
+							class="flex w-full items-center justify-between py-2 text-left text-sm"
+							onclick={() => (draftWork = w)}
+						>
+							<span>{displayWorkType(w)}</span>
+							{#if draftWork === w}<span class="text-primary">✓</span>{/if}
+						</button>
+					{/each}
+				</div>
+
+				<div class="mb-4">
+					<div class="mb-1 text-xs font-semibold text-muted-foreground">ПОСЕЛЕНИЕ</div>
+					<button
+						class="flex w-full items-center justify-between py-2 text-left text-sm"
+						onclick={() => (draftDistrict = '')}
+					>
+						<span>Все поселения</span>
+						{#if !draftDistrict}<span class="text-primary">✓</span>{/if}
+					</button>
+					{#each districtOptions as d}
+						<button
+							class="flex w-full items-center justify-between py-2 text-left text-sm"
+							onclick={() => (draftDistrict = d)}
+						>
+							<span>{d}</span>
+							{#if draftDistrict === d}<span class="text-primary">✓</span>{/if}
+						</button>
+					{/each}
+				</div>
+
+				<div class="flex gap-2">
+					<Button
+						variant="outline"
+						class="flex-1"
+						onclick={() => {
+							draftWork = '';
+							draftDistrict = '';
+						}}
+					>
+						Сбросить
+					</Button>
+					<Button class="flex-1" onclick={applyFilters}>Применить</Button>
+				</div>
+			</div>
+		</div>
+	{/if}
+
+	<button
+		onclick={() => goto('/m/map')}
+		class="fixed bottom-6 right-5 z-30 flex items-center gap-2 rounded-full bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground shadow-lg"
+	>
+		<MapIcon class="size-5" /> Карта
+	</button>
 </div>
+
+<style>
+	.list-screen :global(.text-xs) {
+		font-size: 0.8125rem;
+	}
+	.list-screen :global(.text-sm) {
+		font-size: 0.9375rem;
+	}
+	.list-screen :global(.text-lg) {
+		font-size: 1.1875rem;
+	}
+</style>

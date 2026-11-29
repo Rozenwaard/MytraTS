@@ -7,6 +7,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
 import android.util.Base64
 import android.view.Gravity
 import android.view.ViewGroup
@@ -48,6 +50,7 @@ class CameraStreamPlugin : Plugin() {
     private var imageCapture: ImageCapture? = null
     private var cameraProvider: ProcessCameraProvider? = null
     private var pendingCall: PluginCall? = null
+    private var capturing = false
     private var skirtText = ""
     private var lat = 0.0
     private var lng = 0.0
@@ -55,6 +58,10 @@ class CameraStreamPlugin : Plugin() {
 
     @PluginMethod
     fun start(call: PluginCall) {
+        if (pendingCall != null) {
+            call.reject("Камера уже открыта")
+            return
+        }
         pendingCall = call
         skirtText = call.getString("skirtText") ?: ""
         lat = call.getDouble("lat") ?: 0.0
@@ -150,7 +157,9 @@ class CameraStreamPlugin : Plugin() {
     }
 
     private fun capturePhoto() {
-        val capture = imageCapture ?: return
+        if (capturing) return
+        capturing = true
+        val capture = imageCapture ?: run { capturing = false; return }
         val file = File.createTempFile("mytra_capture", ".jpg", context.cacheDir)
         val output = ImageCapture.OutputFileOptions.Builder(file).build()
         capture.takePicture(output, executor, object : ImageCapture.OnImageSavedCallback {
@@ -165,25 +174,36 @@ class CameraStreamPlugin : Plugin() {
                     withSkirt.recycle()
 
                     val res = JSObject().put("dataUrl", dataUrl)
-                    hidePreview()
-                    pendingCall?.resolve(res)
-                    pendingCall = null
+                    capturing = false
+                    resolveAfterHide(res)
                 } catch (e: Exception) {
-                    hidePreview()
-                    pendingCall?.reject("Ошибка обработки: ${e.message}")
-                    pendingCall = null
+                    capturing = false
+                    rejectAfterHide("Ошибка обработки: ${e.message}")
                 } finally {
                     file.delete()
                 }
             }
 
             override fun onError(exc: ImageCaptureException) {
+                capturing = false
                 file.delete()
-                hidePreview()
-                pendingCall?.reject("Ошибка съёмки: ${exc.message}")
-                pendingCall = null
+                rejectAfterHide("Ошибка съёмки: ${exc.message}")
             }
         })
+    }
+
+    private fun resolveAfterHide(res: JSObject) {
+        val call = pendingCall
+        pendingCall = null
+        hidePreview()
+        Handler(Looper.getMainLooper()).postDelayed({ call?.resolve(res) }, 180)
+    }
+
+    private fun rejectAfterHide(message: String) {
+        val call = pendingCall
+        pendingCall = null
+        hidePreview()
+        Handler(Looper.getMainLooper()).postDelayed({ call?.reject(message) }, 180)
     }
 
     private fun hidePreview() {

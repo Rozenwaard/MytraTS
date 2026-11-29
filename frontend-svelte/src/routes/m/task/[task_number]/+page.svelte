@@ -7,10 +7,18 @@
 	import type { MobileDicts, MobileTask, SyncResponse } from '$lib/mobile/types';
 	import Tile from '$lib/components/mobile/tile.svelte';
 	import Panels from '$lib/components/mobile/panels.svelte';
+	import PointMap from '$lib/components/mobile/point-map.svelte';
+	import PointPicker from '$lib/components/mobile/point-picker.svelte';
+	import { Button } from '$lib/components/ui/button';
+	import { Input } from '$lib/components/ui/input';
 	import { takePhoto, type TakenPhoto } from '$lib/mobile/photo';
 	import { getPosition } from '$lib/mobile/geo';
 	import { enqueueReport } from '$lib/mobile/queue';
 	import { resolveShort } from '$lib/mobile/norm';
+	import { validPhones } from '$lib/mobile/phone';
+	import { displayWorkType } from '$lib/mobile/worktype';
+	import CalendarDays from '@lucide/svelte/icons/calendar-days';
+	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 
 	const taskNumber = $derived(page.params.task_number ?? '');
 
@@ -23,6 +31,10 @@
 	let submitting = $state(false);
 	let clientOpId = $state('');
 	let photos = $state<TakenPhoto[]>([]);
+	let puLat = $state<number | null>(null);
+	let puLng = $state<number | null>(null);
+	let puAdjusted = $state(false);
+	let pickerOpen = $state(false);
 	let baseWorks = $state<{ short: string; norm: number }[]>([]);
 	let models = $state<{ model: string; phase: string }[]>([]);
 
@@ -36,14 +48,407 @@
 		new_vpu_installed: 'нет', t1: '', t2: '', t3: '', violations: '', violation_type: '',
 		has_current_transformer: '', has_voltage_transformer: '', additional_works: [] as string[],
 		acts: '', result: '', contract: '', comment: '', done_day: '', co_executor: '',
-		task_report: '', status: '', lat: null, lng: null, h3_res12: '', satellites: null, is_mock: 0
+		task_report: '', status: '', tariff_count: 0,
+		meter_branch: '', meter_serial_number: '', meter_admission_result: '',
+		meter_rejection_reason: '', seals_json: '',
+		lat: null, lng: null, h3_res12: '', satellites: null, is_mock: 0
 	});
 
+	type PointStage = 'status' | 'group' | 'violation' | 'meter' | 'meter_options' |
+		'admission_model' | 'admission_serial' | 'admission_photo' | 'admission_result' |
+		'admission_reason' | 'seals' | 'new_vpu_serial' | 'new_vpu_photo' | 'new_vpu_reading' |
+		'tariffs' | 'reading' | 'act' | 'done';
+	let pstage = $state<PointStage>('status');
+	let readingIdx = $state(1);
+	let readingVal = $state('');
+	let stageError = $state('');
+	let readingPhotoTaken = $state(false);
+	let admissionPhotoTaken = $state(false);
+	let newVpuPhotoTaken = $state(false);
+	let meterSearch = $state('');
+	let sealRows = $state<{ type: string; place: string; number: string; photo: string }[]>([
+		{ type: '', place: '', number: '', photo: '' }
+	]);
+	let sealPicker = $state<{ row: number; field: 'type' | 'place' } | null>(null);
+	let rejectionPicker = $state(false);
+	let conflictOpen = $state(false);
+	let commentOpen = $state(false);
+	let reportReady = $state(false);
+	let impossibleReason = $state('');
+
+	async function markImpossible(
+		field: 'object_present' | 'object_in_operation' | 'is_connected',
+		reason: string
+	) {
+		const p = await addPhoto('object');
+		if (!p) {
+			error = 'Сделайте фото';
+			return;
+		}
+		report[field] = 'нет';
+		impossibleReason = reason;
+		report.acts = 'визуальной проверки';
+		actPhotoTaken = false;
+		pstage = 'act';
+		screen = 'point';
+	}
+	let actPhotoTaken = $state(false);
+	let photoBusy = false;
+
+	async function takeActPhoto() {
+		const p = await addPhoto('act');
+		if (p) {
+			actPhotoTaken = true;
+			showReport();
+		}
+	}
+
+	function showReport() {
+		reportReady = true;
+		setTimeout(() => {
+			document.getElementById('report-tail')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+		}, 80);
+	}
+
+	const meterSuggestions = $derived(
+		meterSearch.trim().length >= 2
+			? models
+					.filter((m) => m.model.toLowerCase().includes(meterSearch.trim().toLowerCase()))
+					.slice(0, 6)
+			: []
+	);
+	const statusMeterConflict = $derived(
+		report.final_meter_status === 'да' &&
+			(report.meter_branch === 'absent' || report.meter_branch === 'replacement')
+	);
+	const conflictText = $derived(
+		report.meter_branch === 'replacement'
+			? 'Вы отметили «учёт есть», но позже выбрали «Самовольная замена ПУ». Это несанкционированное вмешательство: замена ПУ без согласования.'
+			: 'Вы отметили «учёт есть», но позже выбрали «ПУ отсутствует». Если ПУ отсутствует, статус учёта — нарушение: несанкционированное присоединение, расчётный счётчик отсутствует.'
+	);
+	const meterDone = $derived(
+		['admission_model', 'admission_serial', 'admission_photo', 'admission_result',
+		 'admission_reason', 'seals', 'new_vpu_serial', 'new_vpu_photo', 'new_vpu_reading',
+		 'tariffs', 'reading', 'act', 'done'].includes(pstage)
+	);
+
+	function onStatusBarClick() {
+		if (statusMeterConflict) conflictOpen = true;
+		else editStage('status');
+	}
+
+	function fixConflict() {
+		report.final_meter_status = 'нет';
+		if (report.meter_branch === 'replacement') {
+			report.violation_type = 'Несанкционированное вмешательство';
+			report.violations = 'Сам. замена';
+			conflictOpen = false;
+			pstage = 'meter';
+			return;
+		}
+		report.violation_type = 'Несанкционированное вмешательство';
+		report.violations = 'Расчетный счетчик отсутствует';
+		report.meter_branch = 'absent';
+		report.meter_inspection_results = 'нет';
+		conflictOpen = false;
+		goAct();
+	}
+
+	function chooseAbsent() {
+		report.meter_branch = 'absent';
+		report.meter_inspection_results = 'нет';
+		pstage = 'meter';
+		if (report.final_meter_status === 'да') {
+			conflictOpen = true;
+		} else {
+			goAct();
+		}
+	}
+
+	function chooseReplacement() {
+		report.meter_branch = 'replacement';
+		report.meter_inspection_results = 'нет';
+		report.meter_admission_result = '';
+		report.meter_rejection_reason = '';
+		admissionPhotoTaken = false;
+		meterSearch = report.meter_model || '';
+		if (report.final_meter_status === 'да') {
+			conflictOpen = true;
+			pstage = 'meter';
+		} else {
+			pstage = 'admission_model';
+		}
+	}
+
+	function chooseNewVpu() {
+		report.meter_branch = 'new_vpu';
+		report.meter_inspection_results = 'нет';
+		report.new_vpu_installed = 'да';
+		newVpuPhotoTaken = false;
+		pstage = 'new_vpu_serial';
+	}
+
+	function pickAdmissionModel(m: { model: string; phase: string }) {
+		report.meter_model = m.model;
+		report.phase = m.phase;
+		meterSearch = m.model;
+	}
+
+	function admissionSerialNext() {
+		if (!String(report.meter_serial_number || '').trim()) {
+			stageError = 'Введите номер ПУ';
+			return;
+		}
+		stageError = '';
+		pstage = 'admission_photo';
+	}
+
+	async function admissionPhotoNext() {
+		const p = await addPhoto('meter');
+		if (!p) {
+			stageError = 'Сделайте фото ПУ';
+			return;
+		}
+		stageError = '';
+		pstage = 'admission_result';
+	}
+
+	function chooseAdmission(result: 'допущен' | 'не допущен') {
+		report.meter_admission_result = result;
+		stageError = '';
+		pstage = result === 'допущен' ? 'seals' : 'admission_reason';
+	}
+
+	function finishRejection() {
+		if (!report.meter_rejection_reason) {
+			stageError = 'Выберите причину недопуска';
+			return;
+		}
+		stageError = '';
+		pstage = 'tariffs';
+	}
+
+	function addSealRow() {
+		sealRows = [...sealRows, { type: '', place: '', number: '', photo: '' }];
+	}
+
+	function openSealPicker(i: number, field: 'type' | 'place') {
+		sealPicker = { row: i, field };
+	}
+
+	function pickSealOption(title: string) {
+		if (!sealPicker) return;
+		const { row, field } = sealPicker;
+		sealRows = sealRows.map((r, idx) => (idx === row ? { ...r, [field]: title } : r));
+		sealPicker = null;
+	}
+
+	function pickRejection(title: string) {
+		report.meter_rejection_reason = title;
+		rejectionPicker = false;
+	}
+
+	function removeSealRow(i: number) {
+		sealRows = sealRows.filter((_, idx) => idx !== i);
+	}
+
+	async function sealPhoto(i: number) {
+		try {
+			const geo = await getPosition();
+			const p = await takePhoto(clientOpId, taskNumber, task, geo, 'seal');
+			if (p) {
+				sealRows = sealRows.map((row, idx) =>
+					idx === i ? { ...row, photo: p.sha256 || p.url } : row
+				);
+			}
+		} catch (err) {
+			stageError = err instanceof Error ? err.message : 'Ошибка фото';
+		}
+	}
+
+	function sealsComplete(): boolean {
+		return (
+			sealRows.length > 0 &&
+			sealRows.every((row) => row.type && row.place && row.number && row.photo)
+		);
+	}
+
+	function finishSeals() {
+		if (!sealsComplete()) {
+			stageError = 'Заполните все ячейки строк';
+			return;
+		}
+		report.seals_json = JSON.stringify(sealRows);
+		report.seal_type = sealRows[0].type;
+		report.seal_place = sealRows[0].place;
+		report.seal_number = sealRows[0].number;
+		stageError = '';
+		pstage = 'tariffs';
+	}
+
+	async function newVpuSerialNext() {
+		if (!String(report.meter_serial_number || '').trim()) {
+			stageError = 'Введите номер ПУ';
+			return;
+		}
+		stageError = '';
+		const p = await addPhoto('meter');
+		if (!p) {
+			stageError = 'Сделайте фото ПУ';
+			return;
+		}
+		report.tariff_count = null;
+		report.t1 = '';
+		report.t2 = '';
+		report.t3 = '';
+		if (!String(report.comment || '').includes('Невозможно снять показания')) {
+			report.comment = [report.comment, 'Невозможно снять показания'].filter(Boolean).join('; ');
+		}
+		goAct();
+	}
+
+	function barTone(tone: 'success' | 'failure' | 'neutral'): string {
+		if (tone === 'success') return 'border-green-300 bg-green-50';
+		if (tone === 'failure') return 'border-amber-300 bg-amber-50';
+		return 'border-blue-300 bg-blue-50';
+	}
+
+	function chooseStatus(v: 'да' | 'нет') {
+		report.final_meter_status = v;
+		report.meter_branch = '';
+		stageError = '';
+		if (v === 'да') {
+			report.violation_type = '';
+			report.violations = '';
+			pstage = 'meter';
+		} else {
+			report.violation_type = '';
+			report.violations = '';
+			pstage = 'group';
+		}
+	}
+
+	function chooseGroup(group: string) {
+		report.violation_type = group;
+		report.violations = '';
+		pstage = 'violation';
+	}
+
+	function chooseViolation(title: string) {
+		report.violations = title;
+		if (
+			report.violation_type === 'Несанкционированное вмешательство' &&
+			title === 'Расчетный счетчик отсутствует'
+		) {
+			report.meter_branch = 'absent';
+			report.meter_inspection_results = 'нет';
+		}
+		if (
+			report.violation_type === 'Несанкционированное вмешательство' &&
+			title === 'Сам. замена'
+		) {
+			report.meter_branch = 'replacement';
+			report.meter_inspection_results = 'нет';
+		}
+		pstage = 'meter';
+	}
+
+	function chooseMeter() {
+		report.meter_inspection_results = 'да';
+		report.meter_branch = '';
+		pstage = 'tariffs';
+	}
+
+	function chooseTariffs(n: number) {
+		report.tariff_count = n;
+		if (n < 2) report.t2 = '';
+		if (n < 3) report.t3 = '';
+		pstage = 'reading';
+		readingIdx = 1;
+		readingVal = report.t1 ?? '';
+		readingPhotoTaken = false;
+	}
+
+	function editStage(stage: PointStage) {
+		reportReady = false;
+		pstage = stage;
+		stageError = '';
+	}
+
+	function editReading(i: number) {
+		reportReady = false;
+		readingIdx = i;
+		readingVal = report[`t${i}`] ?? '';
+		readingPhotoTaken = false;
+		pstage = 'reading';
+		stageError = '';
+	}
+
+	function autoActValue(): string {
+		let auto = resolveAct();
+		if (report.meter_branch === 'replacement') {
+			auto = 'допуска ПУ';
+		}
+		return (dicts?.act_type ?? []).some((a) => a.title === auto) ? auto : '';
+	}
+
+	function goAct() {
+		report.acts = autoActValue() || 'визуальной проверки';
+		actPhotoTaken = false;
+		pstage = 'act';
+	}
+
+	async function takeReadingPhoto() {
+		const p = await addPhoto('readings');
+		if (p) readingPhotoTaken = true;
+	}
+
+	async function takeAdmissionPhoto() {
+		const p = await addPhoto('meter');
+		if (p) admissionPhotoTaken = true;
+	}
+
+	async function takeNewVpuPhoto() {
+		const p = await addPhoto('meter');
+		if (p) newVpuPhotoTaken = true;
+	}
+
+	async function saveReading() {
+		const value = readingVal.trim();
+		if (!value) {
+			stageError = 'Введите показание';
+			return;
+		}
+		const p = await addPhoto('readings');
+		if (!p) {
+			stageError = 'Сделайте фото показаний';
+			return;
+		}
+		report[`t${readingIdx}`] = value;
+		stageError = '';
+		if (readingIdx < (report.tariff_count || 1)) {
+			readingIdx++;
+			readingVal = report[`t${readingIdx}`] ?? '';
+		} else {
+			goAct();
+		}
+	}
 	const workType = $derived(task?.work_type ?? '');
 	const isRo = $derived(/проверк\s*ро/i.test(workType));
 	const isNotify = $derived(/уведомл/i.test(workType));
 	const resolvedShort = $derived(resolveShort(task?.work_type ?? '', task?.task_type, report.phase));
-	const baseNorm = $derived(baseWorks.find((b) => b.short === resolvedShort)?.norm ?? 0);
+	const workDone = $derived(
+		report.meter_branch === 'replacement'
+			? `Допуск ПУ ${report.phase === '3ф' ? '3ф' : '1ф'}`
+			: report.acts === 'недопуска'
+				? 'Недопуск без уведомления'
+				: resolvedShort
+	);
+	const baseNorm = $derived(
+		baseWorks.find((b) => b.short === workDone)?.norm ??
+			baseWorks.find((b) => b.short === resolvedShort)?.norm ??
+			0
+	);
 	const extraNorm = $derived(
 		(dicts?.additional_work ?? [])
 			.filter((w) => report.additional_works.includes(w.code) && w.kind !== 'replacement')
@@ -74,6 +479,10 @@
 		models = data.models;
 		task = data.tasks.find((t) => t.task_number === taskNumber) ?? null;
 		if (!task) error = 'Задание не найдено';
+		if (task) {
+			puLat = task.lat;
+			puLng = task.lng;
+		}
 	}
 
 	function toggle(field: string) {
@@ -87,13 +496,45 @@
 		report.additional_works = report.additional_works.filter((c: string) => c !== code);
 	}
 
-	async function addPhoto() {
+	async function addPhoto(photoType = 'general'): Promise<TakenPhoto | null> {
+		if (photoBusy) return null;
+		photoBusy = true;
 		try {
 			const geo = await getPosition();
-			const p = await takePhoto(clientOpId, taskNumber, task, geo);
-			if (p) photos = [...photos, p];
+			const p = await takePhoto(clientOpId, taskNumber, task, geo, photoType);
+			if (p) {
+				const entry = { ...p, type: photoType };
+				photos = [...photos, entry];
+				error = '';
+				return entry;
+			}
+			return null;
 		} catch (err) {
 			error = err instanceof Error ? err.message : 'Ошибка фото';
+			return null;
+		} finally {
+			photoBusy = false;
+		}
+	}
+
+	function photoLabel(type?: string): string {
+		switch (type) {
+			case 'object':
+				return 'объект';
+			case 'meter':
+				return 'ПУ';
+			case 'readings':
+				return 'показания';
+			case 'act':
+				return 'акт';
+			case 'seal':
+				return 'пломба';
+			case 'nedopusk':
+				return 'недопуск';
+			case 'connection':
+				return 'подключение';
+			default:
+				return 'фото';
 		}
 	}
 
@@ -118,6 +559,9 @@
 	}
 
 	function advanceObject() {
+		impossibleReason = '';
+		reportReady = false;
+		pstage = 'status';
 		if (report.inspection_admitted === 'нет' || isRo || isNotify) screen = 'report';
 		else screen = 'point';
 	}
@@ -130,9 +574,12 @@
 		const payload = {
 			...report,
 			...(geo ? { lat: geo.lat, lng: geo.lng, h3_res12: geo.h3_res12, satellites: geo.satellites, is_mock: geo.is_mock } : {}),
+			...(puAdjusted && puLat != null && puLng != null
+				? { pu_lat: puLat, pu_lng: puLng, pu_source: 'report' }
+				: {}),
 			additional_works: JSON.stringify(report.additional_works),
 			result,
-			acts: resolveAct(),
+			acts: report.acts || resolveAct(),
 			status: result === 'успешно' ? 'выполнено' : 'в работе',
 			task_report: workType,
 			done_day: new Date().toISOString().slice(0, 10),
@@ -158,101 +605,717 @@
 			}
 		}
 	}
+	function shortDue(value: string | null): string {
+		if (!value) return '';
+		const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+		return m ? `${m[3]}.${m[2]}` : value;
+	}
+
+	function goBack() {
+		if (history.length > 1) history.back();
+		else goto('/m/tasks');
+	}
+
+	function actLabel(value: string): string {
+		if (!value) return '—';
+		return value.startsWith('Акт') ? value : `Акт ${value}`;
+	}
+
+	let autoNoAccessDone = false;
+	$effect(() => {
+		if (!task || autoNoAccessDone) return;
+		if (page.url.searchParams.get('noaccess') === '1') {
+			autoNoAccessDone = true;
+			onNoAccess();
+		}
+	});
+
+	async function onNoAccess() {
+		report.inspection_admitted = 'нет';
+		const p = await addPhoto('nedopusk');
+		if (!p) {
+			error = 'Без фото нельзя оформить недопуск';
+			return;
+		}
+		report.acts = autoActValue();
+		screen = 'report';
+	}
+
+	async function onConnected() {
+		if (isRo) {
+			report.is_connected = 'да';
+			const p = await addPhoto('connection');
+			if (!p) {
+				error = 'Без фото нельзя продолжить';
+				return;
+			}
+			report.acts = autoActValue();
+			screen = 'report';
+		} else {
+			toggle('is_connected');
+		}
+	}
 </script>
 
 {#if !task}
 	<div class="p-4 text-sm text-muted-foreground">{error || 'Загрузка…'}</div>
 {:else}
 	{#if screen === 'object'}
-		<div class="p-4">
+		{@const phones = validPhones(task.phone)}
+		<div class="p-4 pb-24">
+			<div class="mb-3 flex flex-wrap items-center gap-1.5">
+				<span class="rounded-full bg-muted px-2.5 py-1 text-sm font-medium text-muted-foreground">{taskNumber}</span>
+				<span class="rounded-full bg-muted px-2.5 py-1 text-sm font-medium text-muted-foreground">
+					{displayWorkType(workType)}
+				</span>
+				<span class="rounded-full bg-muted px-2.5 py-1 text-sm font-medium text-muted-foreground">
+					{task.customer || 'РЛЭ'}
+				</span>
+				{#if task.due_date}
+					<span
+						class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-sm font-medium text-amber-700"
+					>
+						<CalendarDays class="size-3.5" /> {shortDue(task.due_date)}
+					</span>
+				{/if}
+			</div>
 			<div class="mb-3">
 				<div class="text-sm font-semibold">{task.subscriber_name ?? '—'}</div>
 				<div class="text-xs text-muted-foreground">{task.address ?? '—'}</div>
-				{#if task.phone}
-					<a
-						href={`tel:${task.phone.split(/[;,\s]+/)[0].replace(/[^\d+]/g, '')}`}
-						class="mt-1 inline-block text-sm text-primary underline underline-offset-2"
-					>
-						{task.phone}
-					</a>
-				{/if}
-			</div>
-			<div class="grid grid-cols-2 gap-2">
-				<Tile label="Нет доступа" tone={report.inspection_admitted === 'нет' ? 'red' : 'neutral'} onclick={() => toggle('inspection_admitted')} />
-				<Tile label={report.object_present === 'да' ? 'Наличие' : 'Отсутствует'} subtitle="Статус объекта" tone={report.object_present === 'да' ? 'green' : 'neutral'} onclick={() => toggle('object_present')} />
-				<Tile label={report.object_in_operation === 'да' ? 'Эксплуатируется' : 'Не эксплуатируется'} subtitle="Статус использования" tone={report.object_in_operation === 'да' ? 'green' : 'neutral'} onclick={() => toggle('object_in_operation')} />
-				<Tile label={report.object_purpose === 'Бытовое' ? 'Бытовое' : 'Небытовое'} subtitle="Назначение объекта" tone={report.object_purpose === 'Бытовое' ? 'green' : 'neutral'} onclick={() => (report.object_purpose = report.object_purpose === 'Бытовое' ? 'Небытовое' : 'Бытовое')} />
-				<Tile label={report.is_connected === 'да' ? 'Подключен' : 'Не подключен'} subtitle="Статус подключения" tone={report.is_connected === 'да' ? 'green' : 'neutral'} onclick={() => toggle('is_connected')} />
-				<Tile label={report.connected_to_mkd === 'да' ? 'Подключен к МКД' : 'Не подключен к МКД'} subtitle="Сети МКД" tone={report.connected_to_mkd === 'да' ? 'green' : 'neutral'} onclick={() => toggle('connected_to_mkd')} />
-				<Tile label="Привязать к СО" subtitle={report.network_object_name || 'Тип + имя объекта'} tone="blue" onclick={() => (panel = 'network')} />
-				<Tile label="Оформить отчёт" tone="blue" onclick={advanceObject} />
-			</div>
-		</div>
-	{:else if screen === 'point'}
-		<div class="p-4">
-			<div class="mb-3 text-sm font-semibold">Точка учёта</div>
-			<div class="grid grid-cols-2 gap-2">
-				<Tile label="Статус учёта" subtitle={report.final_meter_status ? (report.final_meter_status === 'да' ? 'Учёт есть' : 'Нарушение') : 'Определить'} tone={report.final_meter_status ? 'green' : 'yellow'} onclick={() => (panel = 'status')} />
-				<Tile label="Прибор учёта" subtitle={report.meter_model || 'Определить'} tone={report.meter_model ? 'green' : 'yellow'} onclick={() => (panel = 'meter')} />
-				<Tile label="Место установки ПУ" subtitle={report.meter_installation_place || 'Определить'} tone={report.meter_installation_place ? 'green' : 'yellow'} onclick={() => (panel = 'place')} />
-				<Tile label="Пломбы" subtitle={report.seal_number || 'Определить'} tone={report.seal_number ? 'green' : 'yellow'} onclick={() => (panel = 'seals')} />
-				<Tile label="Соответствие ПУ и ТУ" subtitle={report.contract || 'Привязка к договору'} tone={report.contract ? 'green' : 'blue'} onclick={() => (panel = 'contract')} />
-				<Tile label="Установлен новый ВПУ" tone={report.new_vpu_installed === 'да' ? 'green' : 'neutral'} onclick={() => toggle('new_vpu_installed')} />
-				<Tile label="Показания" subtitle={[report.t1, report.t2, report.t3].filter(Boolean).join(' / ') || 'Определить'} tone={report.t1 || report.t2 || report.t3 ? 'green' : 'yellow'} onclick={() => (panel = 'readings')} />
-				<Tile label="Завершить отчёт" tone="blue" onclick={() => (screen = 'report')} />
-			</div>
-		</div>
-	{:else}
-		<div class="p-4">
-			<div class="mb-3 rounded-lg border p-3">
-				<div class="text-xs text-muted-foreground">Задание · {workType || '—'}</div>
-				<div class="text-sm font-semibold">Норматив: {normTotal} мин</div>
-				<div class="text-xs text-muted-foreground">база {baseNorm} + доп {extraNorm} + Алькор {alcor}</div>
-			</div>
-
-			<div class="mb-3">
-				<div class="mb-1 text-sm font-semibold">Доп. работы</div>
-				{#each dicts?.additional_work ?? [] as w (w.code)}
-					<label class="flex items-center gap-2 py-1 text-sm">
-						<input type="checkbox" checked={report.additional_works.includes(w.code)} onchange={() => (report.additional_works.includes(w.code) ? removeWork(w.code) : addWork(w.code))} />
-						<span>{w.title}</span>
-						{#if w.norm}<span class="text-xs text-muted-foreground">+{w.norm}</span>{/if}
-					</label>
-				{/each}
-			</div>
-
-			<div class="mb-3 rounded-lg border p-3">
-				<div class="text-sm font-semibold">Результат: {resolveResult()}</div>
-				<div class="text-sm text-muted-foreground">Акт: {resolveAct() || '—'}</div>
-			</div>
-
-			<div class="mb-3">
-				<div class="mb-1 flex items-center justify-between">
-					<span class="text-sm font-semibold">Фото ({photos.length})</span>
-					<button onclick={addPhoto} class="text-sm text-primary">+ Добавить</button>
-				</div>
-				{#if photos.length}
-					<div class="grid grid-cols-3 gap-2">
-						{#each photos as p (p.sha256)}
-							<img src={p.url} alt="фото" class="h-20 w-full rounded-md object-cover" />
+				{#if phones.length}
+					<div class="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+						{#each phones as ph}
+							<a
+								href={`tel:${ph.replace(/[^\d+]/g, '')}`}
+								class="text-sm text-primary underline underline-offset-2"
+							>
+								{ph}
+							</a>
 						{/each}
 					</div>
-				{:else}
-					<p class="text-xs text-muted-foreground">Фото не добавлены</p>
 				{/if}
 			</div>
 
-			<div class="mb-3">
-				<label class="text-sm font-medium" for="comment">Комментарий</label>
-				<textarea id="comment" bind:value={report.comment} class="mt-1 w-full rounded-md border p-2 text-sm"></textarea>
+			<div class="mb-2 grid grid-cols-2 gap-2">
+				<Tile
+					label="Нет доступа"
+					tone={report.inspection_admitted === 'нет' ? 'red' : 'neutral'}
+					onclick={onNoAccess}
+				/>
+				<Tile label="Оформить отчёт" tone="orange" onclick={advanceObject} />
 			</div>
 
-			<button onclick={submit} disabled={submitting} class="w-full rounded-xl bg-green-600 py-3 text-sm font-semibold text-white disabled:opacity-50">
-				{submitting ? 'Отправка…' : 'Утвердить отчёт'}
-			</button>
+			<div class="mt-2 grid grid-cols-2 gap-2">
+				<Tile label={report.object_present === 'да' ? 'Наличие' : 'Отсутствует'} subtitle="Статус объекта" tone={report.object_present === 'да' ? 'green' : 'red'} onclick={() => (report.object_present === 'да' ? markImpossible('object_present', 'объект отсутствует') : toggle('object_present'))} />
+				<Tile label={report.object_in_operation === 'да' ? 'Эксплуатируется' : 'Не эксплуатируется'} subtitle="Статус использования" tone={report.object_in_operation === 'да' ? 'green' : 'red'} onclick={() => (report.object_in_operation === 'да' ? markImpossible('object_in_operation', 'объект не эксплуатируется') : toggle('object_in_operation'))} />
+				<Tile label={report.object_purpose === 'Бытовое' ? 'Бытовое' : 'Небытовое'} subtitle="Назначение объекта" tone={report.object_purpose === 'Бытовое' ? 'green' : 'neutral'} onclick={() => (report.object_purpose = report.object_purpose === 'Бытовое' ? 'Небытовое' : 'Бытовое')} />
+				<Tile label={report.is_connected === 'да' ? 'Подключен' : 'Не подключен'} subtitle="Статус подключения" tone={report.is_connected === 'да' ? 'green' : 'red'} onclick={() => { if (isRo) onConnected(); else if (report.is_connected === 'да') markImpossible('is_connected', 'объект не подключен'); else toggle('is_connected'); }} />
+				<Tile label={report.connected_to_mkd === 'да' ? 'Подключен к МКД' : 'Не подключен к МКД'} subtitle="Сети МКД" tone={report.connected_to_mkd === 'да' ? 'green' : 'blue'} onclick={() => toggle('connected_to_mkd')} />
+				<Tile label="Привязать к СО" subtitle={report.network_object_name || 'Тип + имя объекта'} tone="blue" onclick={() => (panel = 'network')} />
+			</div>
+
 			{#if error}<p class="mt-2 text-sm text-destructive">{error}</p>{/if}
+			<button
+				class="fixed bottom-4 left-4 z-50 inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white/95 px-5 py-3 text-sm font-semibold text-slate-900 shadow-lg"
+				onclick={goBack}
+			>
+				<ChevronLeft class="size-4" /> Назад
+			</button>
+		</div>
+	{:else if screen === 'point'}
+		<div class="p-4 pb-28">
+			<button
+				class="fixed bottom-4 left-4 z-50 inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white/95 px-5 py-3 text-sm font-semibold text-slate-900 shadow-lg"
+				onclick={() => (screen = 'object')}
+			>
+				<ChevronLeft class="size-4" /> Назад
+			</button>
+			<div
+				class="sticky top-0 z-10 -mx-4 mb-2 flex flex-wrap items-center gap-1.5 bg-background/95 px-4 py-2 backdrop-blur"
+			>
+				<span class="rounded-full bg-muted px-2.5 py-1 text-sm font-medium text-muted-foreground">{taskNumber}</span>
+				<span class="rounded-full bg-muted px-2.5 py-1 text-sm font-medium text-muted-foreground">
+					{displayWorkType(workType)}
+				</span>
+				<span class="rounded-full bg-muted px-2.5 py-1 text-sm font-medium text-muted-foreground">
+					{task.customer || 'РЛЭ'}
+				</span>
+				{#if task.due_date}
+					<span
+						class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-sm font-medium text-amber-700"
+					>
+						<CalendarDays class="size-3.5" /> {shortDue(task.due_date)}
+					</span>
+				{/if}
+			</div>
+			<div class={impossibleReason ? 'hidden' : ''}>
+			{#if pstage === 'status'}
+				<div class="rounded-xl border bg-card p-4">
+					<div class="mb-3 text-base font-semibold">Статус учёта</div>
+					<div class="grid grid-cols-2 gap-2">
+						<Button class="py-4 text-lg" onclick={() => chooseStatus('да')}>Да</Button>
+						<Button variant="outline" class="py-4 text-lg" onclick={() => chooseStatus('нет')}>Нет</Button>
+					</div>
+				</div>
+			{:else}
+				<button
+					class="flex h-14 w-full items-center justify-between gap-3 overflow-hidden rounded-lg border px-3 py-2 text-left {barTone(report.final_meter_status === 'да' ? 'success' : 'failure')}"
+					onclick={onStatusBarClick}
+				>
+					<span class="shrink-0 truncate text-sm font-semibold">Статус учёта</span>
+					<span class="line-clamp-2 text-right text-xs text-muted-foreground">
+						{report.final_meter_status === 'да'
+							? 'Визуальная проверка не выявила признаков отсутствия учёта.'
+							: 'Визуальная проверка выявила нарушение учёта'}
+						{#if statusMeterConflict}
+							<span class="ml-1 font-semibold text-red-600">Уточнить</span>
+						{/if}
+					</span>
+				</button>
+			{/if}
+
+			{#if report.final_meter_status === 'нет'}
+				{#if pstage === 'group'}
+					<div class="mt-2 rounded-xl border bg-card p-4">
+						<div class="mb-3 text-base font-semibold">Группа нарушения</div>
+						<div class="space-y-2">
+							{#each dicts?.violation_group ?? [] as g (g.code)}
+								<Button
+									variant="outline"
+									class="h-auto w-full justify-start whitespace-normal break-words py-3 text-left text-base"
+									onclick={() => chooseGroup(g.code)}
+								>
+									{g.title}
+								</Button>
+							{/each}
+						</div>
+					</div>
+				{:else if report.violation_type}
+					<button
+						class="mt-1 flex h-14 w-full items-center justify-between gap-3 overflow-hidden rounded-lg border px-3 py-2 text-left {barTone('failure')}"
+						onclick={() => editStage('group')}
+					>
+						<span class="shrink-0 truncate text-sm font-semibold">Группа нарушения</span>
+						<span class="line-clamp-2 text-right text-xs text-muted-foreground">{report.violation_type}</span>
+					</button>
+				{/if}
+
+				{#if pstage === 'violation'}
+					<div class="mt-2 rounded-xl border bg-card p-4">
+						<div class="mb-3 text-base font-semibold">Нарушение</div>
+						<div class="max-h-[45vh] space-y-1 overflow-y-auto">
+							{#each (dicts?.violation ?? []).filter((v) => v.parent_code === report.violation_type) as v (v.code)}
+								<button
+									class="block w-full rounded-md border px-3 py-2 text-left text-sm"
+									onclick={() => chooseViolation(v.title)}
+								>
+									{v.title}
+								</button>
+							{/each}
+						</div>
+					</div>
+				{:else if report.violations}
+					<button
+						class="mt-1 flex h-14 w-full items-center justify-between gap-3 overflow-hidden rounded-lg border px-3 py-2 text-left {barTone('failure')}"
+						onclick={() => editStage('violation')}
+					>
+						<span class="shrink-0 truncate text-sm font-semibold">Нарушение</span>
+						<span class="line-clamp-2 text-right text-xs text-muted-foreground">{report.violations}</span>
+					</button>
+				{/if}
+			{/if}
+
+			{#if pstage === 'meter'}
+				<div class="mt-2 rounded-xl border bg-card p-4">
+					<div class="mb-3 text-base font-semibold">Прибор учёта</div>
+					{#if report.meter_branch === 'absent'}
+						<p class="mb-3 text-sm">ПУ отсутствует — заполнено по статусу учёта.</p>
+						<div class="flex gap-2">
+							<Button variant="outline" class="flex-1" onclick={() => (pstage = 'meter_options')}>
+								Изменить
+							</Button>
+							<Button class="flex-1" onclick={goAct}>Продолжить</Button>
+						</div>
+					{:else if report.meter_branch === 'replacement'}
+						<p class="mb-3 text-sm">Самовольная замена ПУ — заполнено по статусу учёта.</p>
+						<div class="flex gap-2">
+							<Button variant="outline" class="flex-1" onclick={() => (pstage = 'meter_options')}>
+								Изменить
+							</Button>
+							<Button class="flex-1" onclick={() => (pstage = 'admission_model')}>Продолжить</Button>
+						</div>
+					{:else}
+						<div class="space-y-2">
+							<Button class="w-full py-4 text-lg" onclick={chooseMeter}>Соответствует</Button>
+							<Button
+								variant="outline"
+								class="w-full py-4 text-base"
+								onclick={() => (pstage = 'meter_options')}
+							>
+								Не соответствует
+							</Button>
+						</div>
+					{/if}
+				</div>
+			{:else if pstage === 'meter_options'}
+				<div class="mt-2 rounded-xl border bg-card p-4">
+					<div class="mb-3 text-base font-semibold">Прибор учёта: не соответствует</div>
+					<div class="space-y-2">
+						<Button variant="outline" class="w-full justify-start py-3 text-base" onclick={chooseAbsent}>
+							ПУ отсутствует
+						</Button>
+						<Button variant="outline" class="w-full justify-start py-3 text-base" onclick={chooseReplacement}>
+							Самовольная замена ПУ
+						</Button>
+						<Button variant="outline" class="w-full justify-start py-3 text-base" onclick={chooseNewVpu}>
+							Установлен новый ВПУ
+						</Button>
+					</div>
+				</div>
+			{:else if pstage === 'admission_model'}
+				<div class="mt-2 rounded-xl border bg-card p-4">
+					<div class="mb-1 text-base font-semibold">Модель нового ПУ</div>
+					<input
+						bind:value={meterSearch}
+						lang="ru"
+						inputmode="text"
+						autocomplete="off"
+						autocapitalize="off"
+						spellcheck="false"
+						class="mt-2 h-11 w-full rounded-md border px-3 text-base"
+						placeholder="Введите 2+ символа, подсказки уточняются"
+					/>
+					{#if meterSuggestions.length}
+						<div class="mt-2 overflow-hidden rounded-md border">
+							{#each meterSuggestions as m (m.model)}
+								<button
+									class="block w-full px-3 py-2 text-left text-sm {report.meter_model === m.model ? 'bg-accent' : ''}"
+									onclick={() => pickAdmissionModel(m)}
+								>
+									{m.model} <span class="text-xs text-muted-foreground">{m.phase}</span>
+								</button>
+							{/each}
+						</div>
+					{/if}
+					{#if report.meter_model}
+						<p class="mt-2 text-xs">Выбрано: {report.meter_model}</p>
+					{/if}
+					<Button
+						class="mt-3 w-full"
+						disabled={!report.meter_model}
+						onclick={() => (pstage = 'admission_serial')}
+					>
+						Далее
+					</Button>
+				</div>
+			{:else if pstage === 'admission_serial'}
+				<div class="mt-2 rounded-xl border bg-card p-4">
+					<div class="mb-3 text-base font-semibold">Номер нового ПУ</div>
+					<input
+						bind:value={report.meter_serial_number}
+						type="tel"
+						inputmode="numeric"
+						pattern="[0-9]*"
+						class="h-11 w-full rounded-md border px-3 text-base"
+						placeholder="Номер нового ПУ"
+					/>
+					{#if stageError}<p class="mt-2 text-xs text-destructive">{stageError}</p>{/if}
+					<Button class="mt-3 w-full" onclick={admissionSerialNext}>Далее</Button>
+				</div>
+			{:else if pstage === 'admission_photo'}
+				<div class="mt-2 rounded-xl border bg-card p-4">
+					<div class="mb-2 text-base font-semibold">Фото ПУ</div>
+					<p class="text-sm text-muted-foreground">Снимок откроется по кнопке «Далее».</p>
+					{#if stageError}<p class="mt-2 text-xs text-destructive">{stageError}</p>{/if}
+					<Button class="mt-3 w-full" onclick={admissionPhotoNext}>Далее</Button>
+				</div>
+			{:else if pstage === 'admission_result'}
+				<div class="mt-2 rounded-xl border bg-card p-4">
+					<div class="mb-3 text-base font-semibold">Результат ввода ПУ в эксплуатацию</div>
+					<div class="grid grid-cols-2 gap-2">
+						<Button class="py-4 text-base" onclick={() => chooseAdmission('допущен')}>ПУ допущен</Button>
+						<Button variant="outline" class="py-4 text-base" onclick={() => chooseAdmission('не допущен')}>
+							ПУ не допущен
+						</Button>
+					</div>
+				</div>
+			{:else if pstage === 'admission_reason'}
+				<div class="mt-2 rounded-xl border bg-card p-4">
+					<div class="mb-3 text-base font-semibold">Причина недопуска ПУ</div>
+					<button
+						class="w-full rounded-md border p-3 text-left text-base"
+						onclick={() => (rejectionPicker = true)}
+					>
+						{report.meter_rejection_reason || 'Выбрать'}
+					</button>
+					{#if stageError}<p class="mt-2 text-xs text-destructive">{stageError}</p>{/if}
+					<Button class="mt-3 w-full" onclick={finishRejection}>Завершить</Button>
+				</div>
+			{:else if pstage === 'seals'}
+				<div class="mt-2 rounded-xl border bg-card p-3">
+					<div class="mb-2 text-base font-semibold">Пломбы</div>
+					<div class="space-y-2">
+						{#each sealRows as row, i}
+							<div class="rounded-lg border p-2">
+								<div class="flex items-center justify-between">
+									<span class="text-xs text-muted-foreground">Пломба {i + 1}</span>
+									<button class="px-2 text-lg text-destructive" onclick={() => removeSealRow(i)}>−</button>
+								</div>
+								<div class="mt-1 grid grid-cols-2 gap-1">
+									<button
+										class="rounded border px-2 py-2 text-left text-xs"
+										onclick={() => openSealPicker(i, 'type')}
+									>
+										{row.type || 'Тип пломбы'}
+									</button>
+									<button
+										class="rounded border px-2 py-2 text-left text-xs"
+										onclick={() => openSealPicker(i, 'place')}
+									>
+										{row.place || 'Место пломбы'}
+									</button>
+									<input
+										bind:value={row.number}
+										type="tel"
+										inputmode="numeric"
+										pattern="[0-9]*"
+										class="h-10 rounded border px-2 text-sm"
+										placeholder="Номер"
+									/>
+									<button class="h-10 rounded border text-xs" onclick={() => sealPhoto(i)}>
+										{row.photo ? 'Фото ✓' : '📷 Фото'}
+									</button>
+								</div>
+							</div>
+						{/each}
+					</div>
+					<div class="mt-2 flex gap-2">
+						<Button variant="outline" class="flex-1" onclick={addSealRow}>+ Добавить пломбу</Button>
+						<Button class="flex-1" disabled={!sealsComplete()} onclick={finishSeals}>Завершить</Button>
+					</div>
+					{#if stageError}<p class="mt-2 text-xs text-destructive">{stageError}</p>{/if}
+				</div>
+			{:else if pstage === 'new_vpu_serial'}
+				<div class="mt-2 rounded-xl border bg-card p-4">
+					<div class="mb-3 text-base font-semibold">Номер нового ПУ</div>
+					<input
+						bind:value={report.meter_serial_number}
+						type="tel"
+						inputmode="numeric"
+						pattern="[0-9]*"
+						class="h-11 w-full rounded-md border px-3 text-base"
+						placeholder="Номер нового ПУ"
+					/>
+					{#if stageError}<p class="mt-2 text-xs text-destructive">{stageError}</p>{/if}
+					<Button class="mt-3 w-full" onclick={newVpuSerialNext}>Далее</Button>
+				</div>
+			{:else if meterDone}
+				<button
+					class="mt-1 flex h-14 w-full items-center justify-between gap-3 overflow-hidden rounded-lg border px-3 py-2 text-left {barTone(
+						report.meter_branch === 'absent' ||
+							(report.meter_branch === 'replacement' && report.meter_admission_result === 'не допущен')
+							? 'failure'
+							: 'success'
+					)}"
+					onclick={() => editStage('meter')}
+				>
+					<span class="truncate text-sm font-semibold">Прибор учёта</span>
+					<span class="line-clamp-2 text-right text-xs text-muted-foreground">
+						{report.meter_branch === 'absent'
+							? 'ПУ отсутствует'
+							: report.meter_branch === 'replacement'
+								? `Самовольная замена · ${report.meter_admission_result || '—'}`
+								: report.meter_branch === 'new_vpu'
+									? 'Установлен новый ВПУ'
+									: 'соответствует'}
+					</span>
+				</button>
+			{/if}
+
+			{#if report.meter_branch === 'new_vpu' && (pstage === 'act' || reportReady)}
+				<div class="mt-1 flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone('failure')}">
+					<span class="shrink-0 text-sm font-semibold">Показания</span>
+					<span class="text-right text-xs text-muted-foreground">Невозможно снять показания</span>
+				</div>
+			{/if}
+
+			{#if pstage === 'tariffs'}
+				<div class="mt-2 rounded-xl border bg-card p-4">
+					<div class="mb-3 text-base font-semibold">Число тарифов ПУ</div>
+					<div class="grid grid-cols-3 gap-2">
+						{#each [1, 2, 3] as n}
+							<Button variant="outline" class="py-4 text-lg" onclick={() => chooseTariffs(n)}>
+								{n}
+							</Button>
+						{/each}
+					</div>
+				</div>
+			{/if}
+
+			{#if pstage === 'reading'}
+				{#each Array(readingIdx - 1) as _, idx}
+					<button
+						class="mt-1 flex h-14 w-full items-center justify-between gap-3 overflow-hidden rounded-lg border px-3 py-2 text-left {barTone('success')}"
+						onclick={() => editReading(idx + 1)}
+					>
+						<span class="truncate text-sm font-semibold">Показания · тариф {idx + 1}</span>
+						<span class="line-clamp-2 text-right text-xs text-muted-foreground">{report[`t${idx + 1}`] || '—'}</span>
+					</button>
+				{/each}
+				<div class="mt-2 rounded-xl border bg-card p-4">
+					<div class="mb-3 text-base font-semibold">Показания · тариф {readingIdx}</div>
+					<input
+						bind:value={readingVal}
+						type="tel"
+						inputmode="numeric"
+						pattern="[0-9]*"
+						class="h-12 w-full rounded-md border px-3 text-lg"
+						placeholder="Введите показание"
+					/>
+					<div class="mt-2 flex gap-2">
+						<Button class="flex-1" onclick={saveReading}>Далее</Button>
+					</div>
+					{#if stageError}<p class="mt-2 text-xs text-destructive">{stageError}</p>{/if}
+				</div>
+			{:else if pstage === 'done'}
+				{#each Array(report.tariff_count || 0) as _, idx}
+					<button
+						class="mt-1 flex h-14 w-full items-center justify-between gap-3 overflow-hidden rounded-lg border px-3 py-2 text-left {barTone('success')}"
+						onclick={() => editReading(idx + 1)}
+					>
+						<span class="truncate text-sm font-semibold">Показания · тариф {idx + 1}</span>
+						<span class="line-clamp-2 text-right text-xs text-muted-foreground">{report[`t${idx + 1}`] || '—'}</span>
+					</button>
+				{/each}
+			{/if}
+
+			{#if pstage === 'act' || reportReady}
+				{#each Array(report.tariff_count || 0) as _, idx}
+					<button
+						class="mt-1 flex h-14 w-full items-center justify-between gap-3 overflow-hidden rounded-lg border px-3 py-2 text-left {barTone('success')}"
+						onclick={() => editReading(idx + 1)}
+					>
+						<span class="truncate text-sm font-semibold">Показания · тариф {idx + 1}</span>
+						<span class="line-clamp-2 text-right text-xs text-muted-foreground">
+							сняты · {report[`t${idx + 1}`] || '—'}
+						</span>
+					</button>
+				{/each}
+			{/if}
+			</div>
+
+			{#if impossibleReason}
+				<div class="mt-1 flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone('failure')}">
+					<span class="shrink-0 text-sm font-semibold">Невозможно провести проверку</span>
+					<span class="text-right text-xs text-muted-foreground">{impossibleReason}</span>
+				</div>
+			{/if}
+
+			{#if pstage === 'act' && !reportReady}
+				<div class="mt-2 space-y-2">
+					<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
+						<span class="shrink-0 text-sm font-semibold">Составлен акт</span>
+						<span class="line-clamp-2 text-right text-xs text-muted-foreground">{actLabel(report.acts)}</span>
+					</div>
+					<Button variant="outline" class="w-full" onclick={takeActPhoto}>
+						{actPhotoTaken ? '✓ Фото акта' : 'Добавить фото акта'}
+					</Button>
+				</div>
+			{/if}
+
+			{#if conflictOpen}
+				<div
+					class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+					onclick={() => (conflictOpen = false)}
+				>
+					<div class="w-full max-w-md rounded-2xl bg-background p-4" onclick={(e) => e.stopPropagation()}>
+						<h2 class="text-base font-semibold">Статус и прибор учёта расходятся</h2>
+						<p class="mt-2 text-sm text-muted-foreground">{conflictText}</p>
+						<div class="mt-3 flex gap-2">
+							<Button variant="outline" class="flex-1" onclick={() => (conflictOpen = false)}>
+								Оставить
+							</Button>
+							<Button class="flex-1" onclick={fixConflict}>Исправить статус</Button>
+						</div>
+					</div>
+				</div>
+			{/if}
+
+			{#if sealPicker}
+				<div class="fixed inset-0 z-50 flex items-end bg-black/40" onclick={() => (sealPicker = null)}>
+					<div
+						class="max-h-[70vh] w-full overflow-y-auto rounded-t-2xl bg-background p-4"
+						onclick={(e) => e.stopPropagation()}
+					>
+						<div class="mb-2 text-base font-semibold">
+							{sealPicker.field === 'type' ? 'Тип пломбы' : 'Место пломбы'}
+						</div>
+						<div class="space-y-1">
+							{#each (sealPicker.field === 'type' ? dicts?.seal_type : dicts?.seal_place) ?? [] as o (o.code)}
+								<button
+									class="block w-full rounded-md border px-3 py-2 text-left text-sm"
+									onclick={() => pickSealOption(o.title)}
+								>
+									{o.title}
+								</button>
+							{/each}
+						</div>
+					</div>
+				</div>
+			{/if}
+			{#if rejectionPicker}
+				<div class="fixed inset-0 z-50 flex items-end bg-black/40" onclick={() => (rejectionPicker = false)}>
+					<div
+						class="max-h-[70vh] w-full overflow-y-auto rounded-t-2xl bg-background p-4"
+						onclick={(e) => e.stopPropagation()}
+					>
+						<div class="mb-2 text-base font-semibold">Причина недопуска ПУ</div>
+						<div class="space-y-1">
+							{#each dicts?.meter_rejection_reason ?? [] as r (r.code)}
+								<button
+									class="block w-full rounded-md border px-3 py-2 text-left text-sm"
+									onclick={() => pickRejection(r.title)}
+								>
+									{r.title}
+								</button>
+							{/each}
+						</div>
+					</div>
+				</div>
+			{/if}
+			{#if reportReady}
+				<div id="report-tail" class="mt-2 space-y-2">
+					{#if impossibleReason}
+						<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone('failure')}">
+							<span class="shrink-0 text-sm font-semibold">Невозможно провести проверку</span>
+							<span class="text-right text-xs text-muted-foreground">{impossibleReason}</span>
+						</div>
+					{/if}
+					<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
+						<span class="shrink-0 text-sm font-semibold">Составлен акт</span>
+						<span class="line-clamp-2 text-right text-xs text-muted-foreground">{actLabel(report.acts)}</span>
+					</div>
+					<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
+						<span class="shrink-0 text-sm font-semibold">Выполнена работа</span>
+						<span class="line-clamp-2 text-right text-xs text-muted-foreground">{workDone}</span>
+					</div>
+					<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone('neutral')}">
+						<span class="shrink-0 text-sm font-semibold">Норматив</span>
+						<span class="text-right text-xs text-muted-foreground">{normTotal} мин · база {baseNorm} + отчёт {alcor}</span>
+					</div>
+
+					<div class="relative z-0 rounded-lg border p-3">
+						<div class="mb-1 flex items-center justify-between">
+							<span class="text-sm font-semibold">Место ПУ</span>
+							{#if puLat != null && puLng != null}
+								<button class="text-sm text-primary" onclick={() => (pickerOpen = true)}>Уточнить</button>
+							{/if}
+						</div>
+						{#if puLat != null && puLng != null}
+							<PointMap lat={puLat} lng={puLng} color={puAdjusted ? '#FEA201' : '#22c55e'} />
+						{:else}
+							<div class="text-xs text-muted-foreground">У точки нет координат — уточните на карте</div>
+						{/if}
+					</div>
+
+					<div class="flex w-full gap-2">
+						<Button variant="outline" class="h-14 min-w-0 flex-1 whitespace-normal text-center text-sm leading-tight" onclick={() => (commentOpen = true)}>
+							Добавить комментарий
+						</Button>
+						<Button class="h-14 min-w-0 flex-1 whitespace-normal text-center text-sm leading-tight" onclick={submit} disabled={submitting}>
+							{#if submitting}Отправка…{:else}Утвердить<br />отчёт{/if}
+						</Button>
+					</div>
+					{#if error}<p class="mt-2 text-sm text-destructive">{error}</p>{/if}
+				</div>
+			{/if}
+		</div>
+	{:else}
+		<div class="p-4 pb-28">
+			<div class="mb-3 space-y-2">
+				<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
+					<span class="shrink-0 text-sm font-semibold">Составлен акт</span>
+					<span class="line-clamp-2 text-right text-xs text-muted-foreground">{actLabel(report.acts)}</span>
+				</div>
+				<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
+					<span class="shrink-0 text-sm font-semibold">Выполнена работа</span>
+					<span class="line-clamp-2 text-right text-xs text-muted-foreground">{workDone}</span>
+				</div>
+				<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone('neutral')}">
+					<span class="shrink-0 text-sm font-semibold">Норматив</span>
+					<span class="text-right text-xs text-muted-foreground">{normTotal} мин · база {baseNorm} + отчёт {alcor}</span>
+				</div>
+			</div>
+
+			<div class="relative z-0 mb-3 rounded-lg border p-3">
+				<div class="mb-1 flex items-center justify-between">
+					<span class="text-sm font-semibold">Место ПУ</span>
+					{#if puLat != null && puLng != null}
+						<button class="text-sm text-primary" onclick={() => (pickerOpen = true)}>Уточнить</button>
+					{/if}
+				</div>
+				{#if puLat != null && puLng != null}
+					<PointMap lat={puLat} lng={puLng} color={puAdjusted ? '#FEA201' : '#22c55e'} />
+					{#if puAdjusted}
+						<div class="mt-1 text-xs text-amber-700">Точка уточнена — на карте будет оранжевой</div>
+					{:else}
+						<div class="mt-1 text-xs text-muted-foreground">Проверьте, что маркер стоит на месте ПУ</div>
+					{/if}
+				{:else}
+					<div class="text-xs text-muted-foreground">У точки нет координат — уточните на карте</div>
+				{/if}
+			</div>
+
+			<div class="flex gap-2">
+				<Button variant="outline" class="flex-1" onclick={() => (commentOpen = true)}>
+					Добавить комментарий
+				</Button>
+				<Button class="flex-1" onclick={submit} disabled={submitting}>
+					{submitting ? 'Отправка…' : 'Утвердить отчёт'}
+				</Button>
+			</div>
+			{#if error}<p class="mt-2 text-sm text-destructive">{error}</p>{/if}
+
+			<button
+				class="fixed bottom-4 left-4 z-50 inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white/95 px-5 py-3 text-sm font-semibold text-slate-900 shadow-lg"
+				onclick={() => (screen = 'object')}
+			>
+				<ChevronLeft class="size-4" /> Назад
+			</button>
 		</div>
 	{/if}
 {/if}
 
-<Panels {panel} {report} {dicts} {models} {workType} onPhoto={addPhoto} onClose={() => (panel = null)} />
+<Panels {panel} {report} {dicts} {models} {workType} onPhoto={(type) => addPhoto(type)} onClose={() => (panel = null)} />
+
+{#if commentOpen}
+	<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onclick={() => (commentOpen = false)}>
+		<div class="w-full max-w-md rounded-2xl bg-background p-4" onclick={(e) => e.stopPropagation()}>
+			<h2 class="text-base font-semibold">Комментарий</h2>
+			<textarea
+				bind:value={report.comment}
+				rows="4"
+				class="mt-2 w-full rounded-md border p-2 text-sm"
+				placeholder="Комментарий к отчёту"
+			></textarea>
+			<div class="mt-2 flex gap-2">
+				<Button variant="outline" class="flex-1" onclick={() => addPhoto('act')}>📷 Фото</Button>
+				<Button class="flex-1" onclick={() => (commentOpen = false)}>Готово</Button>
+			</div>
+		</div>
+	</div>
+{/if}
+
+{#if pickerOpen && puLat != null && puLng != null}
+	<PointPicker
+		lat={puLat}
+		lng={puLng}
+		onSave={(a, b) => {
+			puLat = a;
+			puLng = b;
+			puAdjusted = true;
+			pickerOpen = false;
+		}}
+		onClose={() => (pickerOpen = false)}
+	/>
+{/if}

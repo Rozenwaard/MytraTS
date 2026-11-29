@@ -1,5 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import { getToken, mobileAuth } from './auth.svelte';
+import { mobileApiUrl } from './client';
 import { enqueuePhoto } from './queue';
 import { CameraStream, dataUrlToBlob } from './camera';
 import type { GeoResult } from './geo';
@@ -7,6 +8,7 @@ import type { GeoResult } from './geo';
 export interface TakenPhoto {
 	sha256: string;
 	url: string; // локальный objectURL для превью
+	type?: string;
 }
 
 export interface PhotoContext {
@@ -27,6 +29,8 @@ export async function takePhoto(
 	if (Capacitor.isNativePlatform()) {
 		const res = await CameraStream.start({ skirtText, lat: geo?.lat ?? 0, lng: geo?.lng ?? 0 });
 		if (!res || res.cancelled) return null;
+		// Дать CameraX время освободить preview surface, иначе WebView может подвиснуть.
+		await new Promise((r) => setTimeout(r, 200));
 		blob = dataUrlToBlob(res.dataUrl ?? '');
 	} else {
 		const file = await pickPhoto();
@@ -99,7 +103,7 @@ async function uploadPhoto(clientOpId: string, taskNumber: string, blob: Blob, p
 	const ext = blob.type === 'image/webp' ? 'webp' : 'jpg';
 	form.append('file', blob, `photo.${ext}`);
 	const token = getToken();
-	const res = await fetch('/api/m/1/photos', {
+	const res = await fetch(mobileApiUrl('/api/m/1/photos'), {
 		method: 'POST',
 		headers: token ? { Authorization: `Bearer ${token}` } : {},
 		body: form

@@ -35,7 +35,10 @@ WORK_TYPES = ("Проверка", "Инструментальная провер
 ALCOR_TITLE = "Выполнение задания в Алькоре"
 
 # Виды справочников мобильного отчёта (rks_dict.kind).
-DICT_KINDS = ("act_type", "additional_work", "return_reason", "violation_group")
+DICT_KINDS = (
+    "act_type", "additional_work", "return_reason", "violation_group",
+    "violation", "meter_ownership", "seal_type", "seal_place", "meter_rejection_reason",
+)
 
 # RKS-работы = работы РЛЭ (work_catalog.customer='РЛЭ'). Записи ПСК — на вырост, в РКС не используем.
 

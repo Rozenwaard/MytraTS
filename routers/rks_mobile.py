@@ -36,7 +36,8 @@ REPORT_FIELDS = [
     "has_current_transformer", "has_voltage_transformer", "violations", "violation_type", "acts",
     "done_day", "co_executor", "task_report", "lat", "lng", "h3_res12", "satellites", "is_mock", "comment",
     "additional_works", "contract", "result", "seal_place", "seal_type", "seal_number",
-    "seal_installed", "new_vpu_installed",
+    "seal_installed", "new_vpu_installed", "pu_lat", "pu_lng", "pu_source", "tariff_count",
+    "meter_branch", "meter_serial_number", "meter_admission_result", "meter_rejection_reason", "seals_json",
 ]
 
 
@@ -106,10 +107,18 @@ async def api_rks_enroll_code(request: Request, db_session: AsyncSession,
 @post("/m/1/enroll")
 async def api_m_enroll(request: Request, db_session: AsyncSession,
                        data: dict = Body(media_type=RequestEncodingType.JSON)) -> Response:
+    """Привязка/перепривязка устройства по коду из бэкофиса.
+
+    - новое устройство → создаём запись;
+    - устройство было отвязано (active=0) → переиспользуем запись под нового сотрудника;
+    - устройство активно и принадлежит другому → 409, развязка только в бэкофисе;
+    - устройство активно и то же сотрудник → ротация токена (идемпотентный повтор).
+    """
     code = (data.get("code") or "").strip().upper()
     device_id = (data.get("device_id") or "").strip()
     platform = (data.get("platform") or "").strip()
     app_version = (data.get("app_version") or "").strip()
+    current_token = _extract_token(request)
     if not code or not device_id:
         return Response(content=json.dumps({"error": "Код и device_id обязательны"}, ensure_ascii=False),
                         media_type="application/json", status_code=400)
@@ -120,27 +129,62 @@ async def api_m_enroll(request: Request, db_session: AsyncSession,
         if enr is None or enr["used"] or (enr["expires_at"] and enr["expires_at"] < _now()):
             return Response(content=json.dumps({"error": "Код недействителен или истёк"}, ensure_ascii=False),
                             media_type="application/json", status_code=400)
-        existing = (await sand_session.execute(text(
-            "SELECT id FROM rks_devices WHERE device_id = :d"), {"d": device_id})).mappings().first()
-        if existing is not None:
-            return Response(content=json.dumps({"error": "Устройство уже привязано"}, ensure_ascii=False),
-                            media_type="application/json", status_code=400)
 
+        existing = (await sand_session.execute(text(
+            "SELECT * FROM rks_devices WHERE device_id = :d"), {"d": device_id})).mappings().first()
+
+        now = _now()
         token = secrets.token_urlsafe(32)
-        await sand_session.execute(text(
-            "INSERT INTO rks_devices (user_id, device_id, token, platform, app_version, created_at, last_seen_at, active) "
-            "VALUES (:user_id, :device_id, :token, :platform, :app_version, :created_at, :last_seen_at, 1)"),
-            {"user_id": enr["user_id"], "device_id": device_id, "token": token,
-             "platform": platform, "app_version": app_version,
-             "created_at": _now(), "last_seen_at": _now()})
+        rebound = False
+        old_user_id = None
+
+        if existing is not None and existing["active"]:
+            old_user_id = existing["user_id"]
+            same_user = existing["user_id"] == enr["user_id"]
+            # Перепривязку инициирует само устройство (кнопка в шапке) — в запросе
+            # приходит его действующий токен. Чужой код без токена не пускаем.
+            owns_device = bool(current_token) and current_token == existing["token"]
+            if not same_user and not owns_device:
+                owner = (await db_session.execute(text(
+                    "SELECT full_name FROM users WHERE id = :uid"),
+                    {"uid": existing["user_id"]})).mappings().first()
+                owner_name = owner["full_name"] if owner else "другому сотруднику"
+                return Response(content=json.dumps(
+                    {"error": f"Устройство уже привязано к {owner_name}. Отвяжите его в бэкофисе.",
+                     "bound": True}, ensure_ascii=False),
+                    media_type="application/json", status_code=409)
+            rebound = not same_user
+            await sand_session.execute(text(
+                "UPDATE rks_devices SET user_id = :uid, token = :t, platform = :p, app_version = :a, "
+                "last_seen_at = :ts WHERE id = :id"),
+                {"uid": enr["user_id"], "t": token, "p": platform, "a": app_version,
+                 "ts": now, "id": existing["id"]})
+        elif existing is not None:
+            # Отвязанное устройство: передаём другому сотруднику / возвращаем тому же.
+            rebound = existing["user_id"] != enr["user_id"]
+            await sand_session.execute(text(
+                "UPDATE rks_devices SET user_id = :uid, token = :t, platform = :p, app_version = :a, "
+                "created_at = :ts, last_seen_at = :ts, active = 1 WHERE id = :id"),
+                {"uid": enr["user_id"], "t": token, "p": platform, "a": app_version,
+                 "ts": now, "id": existing["id"]})
+        else:
+            await sand_session.execute(text(
+                "INSERT INTO rks_devices (user_id, device_id, token, platform, app_version, created_at, last_seen_at, active) "
+                "VALUES (:user_id, :device_id, :token, :platform, :app_version, :created_at, :last_seen_at, 1)"),
+                {"user_id": enr["user_id"], "device_id": device_id, "token": token,
+                 "platform": platform, "app_version": app_version,
+                 "created_at": now, "last_seen_at": now})
+
         await sand_session.execute(text(
             "UPDATE rks_enrollments SET used = 1, used_at = :ts WHERE id = :id"),
-            {"ts": _now(), "id": enr["id"]})
+            {"ts": now, "id": enr["id"]})
         await sand_session.execute(text(
             "INSERT INTO rks_event_log (device_id, event_type, payload, created_at) "
             "VALUES (:device_id, 'enroll', :payload, :created_at)"),
-            {"device_id": device_id, "payload": json.dumps({"user_id": enr["user_id"]}, ensure_ascii=False),
-             "created_at": _now()})
+            {"device_id": device_id,
+             "payload": json.dumps({"user_id": enr["user_id"], "from_user_id": old_user_id,
+                                    "rebind": rebound}, ensure_ascii=False),
+             "created_at": now})
         await sand_session.commit()
 
     user = (await db_session.execute(text(
@@ -148,6 +192,27 @@ async def api_m_enroll(request: Request, db_session: AsyncSession,
     return Response(content=json.dumps(
         {"token": token, "user": {"full_name": user["full_name"], "staff_id": user["staff_id"]}}, ensure_ascii=False),
         media_type="application/json")
+
+
+@post("/m/1/logout")
+async def api_m_logout(request: Request, db_session: AsyncSession) -> Response:
+    """Выход: деактивирует устройство на сервере (токен перестаёт работать)."""
+    async with sand_session_factory() as sand_session:
+        auth = await _auth_device(request, db_session, sand_session)
+        if auth is None:
+            return Response(content=json.dumps({"error": "Не авторизовано"}, ensure_ascii=False),
+                            media_type="application/json", status_code=401)
+        now = _now()
+        await sand_session.execute(text(
+            "UPDATE rks_devices SET active = 0, last_seen_at = :ts WHERE id = :id"),
+            {"ts": now, "id": auth["device"]["id"]})
+        await sand_session.execute(text(
+            "INSERT INTO rks_event_log (device_id, event_type, payload, created_at) "
+            "VALUES (:device_id, 'logout', :payload, :created_at)"),
+            {"device_id": auth["device"]["device_id"], "payload": "{}", "created_at": now})
+        await sand_session.commit()
+    return Response(content=json.dumps({"success": True}, ensure_ascii=False),
+                    media_type="application/json")
 
 @get("/m/1/sync")
 async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
@@ -159,7 +224,7 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
         full_name = auth["user"]["full_name"]
 
         rows = (await sand_session.execute(text(
-            "SELECT t.*, p.meter_serial, p.address, p.meter_model, p.phase, "
+            "SELECT t.*, p.meter_serial, p.address, p.meter_model, p.phase, p.admin_district, p.lat, p.lng, p.coord_source, "
             "c.consumer_name, c.contract_number, c.energy_object_code, c.fl_yul, c.phone, "
             "(SELECT r.result FROM rks_mobile_reports r WHERE r.task_number = t.task_number "
             " ORDER BY r.submitted_at DESC LIMIT 1) AS last_result, "
@@ -189,7 +254,7 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
         dicts = {}
         for kind in DICT_KINDS:
             dicts[kind] = [dict(r) for r in (await sand_session.execute(text(
-                "SELECT code, title FROM rks_dict WHERE kind = :k ORDER BY id"),
+                "SELECT code, title, parent_code FROM rks_dict WHERE kind = :k ORDER BY id"),
                 {"k": kind})).mappings().all()]
 
     # Нормативы — work_catalog (mytra.db): база по виду работ + допработы + Алькор.
@@ -214,10 +279,12 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
         "SELECT meter_model, phase FROM meter_model_phase ORDER BY meter_model"))).mappings().all()]
 
     tasks = [{
-        "task_number": r["task_number"], "work_type": r["work_type"],
+        "task_number": r["task_number"], "work_type": r["work_type"], "customer": "РЛЭ",
         "task_type": r["task_type"], "phase": r["phase"],
         "due_date": r["due_date"], "status": r["status"],
         "subscriber_name": r["consumer_name"], "address": r["address"],
+        "admin_district": r["admin_district"], "lat": r["lat"], "lng": r["lng"],
+        "coord_source": r["coord_source"],
         "meter_serial": r["meter_serial"], "meter_model": r["meter_model"],
         "contract_number": r["contract_number"], "energy_object_code": r["energy_object_code"], "fl_yul": r["fl_yul"], "phone": r["phone"],
         "last_result": r["last_result"], "nedopusk_count": r["nedopusk_count"],
@@ -287,6 +354,16 @@ async def api_m_reports(request: Request, db_session: AsyncSession,
         await sand_session.execute(text(
             "UPDATE rks_task SET status = :st WHERE task_number = :tn"),
             {"st": new_task_status, "tn": task_number})
+
+        # Место ПУ, уточнённое исполнителем в отчёте, сразу становится актуальной
+        # привязкой точки (даже если отчёт — недопуск; задание остаётся в работе).
+        pu_lat = data.get("pu_lat")
+        pu_lng = data.get("pu_lng")
+        if pu_lat is not None and pu_lng is not None:
+            await sand_session.execute(text(
+                "UPDATE rks_consumer_point SET lat = :lat, lng = :lng, coord_source = 'report', "
+                "coord_updated_at = :ts WHERE id = (SELECT point_id FROM rks_task WHERE task_number = :tn)"),
+                {"lat": pu_lat, "lng": pu_lng, "ts": _now(), "tn": task_number})
 
         await sand_session.execute(text(
             "INSERT INTO rks_event_log (device_id, event_type, payload, created_at) "
@@ -397,7 +474,89 @@ async def api_mytrago_workers(request: Request, db_session: AsyncSession) -> Res
                     media_type="application/json")
 
 
+def _can_manage_devices(user, target_dept: str | None) -> bool:
+    """Админ/специалист — любое устройство; остальные — только своё отделение."""
+    return user.effective_role in ADMIN_ROLES or (target_dept is not None and target_dept == user.dept)
+
+
+@get("/rks/devices", guards=[require_auth])
+async def api_rks_devices(request: Request, db_session: AsyncSession) -> Response:
+    """Привязанные устройства для раздела MytraGo."""
+    user = await get_current_user(request, db_session)
+    if not user:
+        raise NotAuthorizedException()
+
+    async with sand_session_factory() as sand_session:
+        devices = (await sand_session.execute(text(
+            "SELECT * FROM rks_devices ORDER BY COALESCE(last_seen_at, created_at) DESC"))).mappings().all()
+
+    user_ids = sorted({d["user_id"] for d in devices if d["user_id"] is not None})
+    users: dict[int, dict] = {}
+    if user_ids:
+        names = ", ".join(f":u{i}" for i in range(len(user_ids)))
+        params = {f"u{i}": uid for i, uid in enumerate(user_ids)}
+        rows = (await db_session.execute(text(
+            f"SELECT id, full_name, staff_id, dept FROM users WHERE id IN ({names})"), params)).mappings().all()
+        users = {r["id"]: dict(r) for r in rows}
+
+    out = []
+    for d in devices:
+        u = users.get(d["user_id"])
+        if not _can_manage_devices(user, u["dept"] if u else None):
+            continue
+        out.append({
+            "id": d["id"],
+            "user_id": d["user_id"],
+            "full_name": u["full_name"] if u else None,
+            "staff_id": u["staff_id"] if u else None,
+            "dept": u["dept"] if u else None,
+            "device_id": d["device_id"],
+            "platform": d["platform"],
+            "app_version": d["app_version"],
+            "created_at": d["created_at"],
+            "last_seen_at": d["last_seen_at"],
+            "active": d["active"],
+        })
+
+    return Response(content=json.dumps({"devices": out}, ensure_ascii=False),
+                    media_type="application/json")
+
+
+@post("/rks/devices/{device_pk:int}/unbind", guards=[require_auth])
+async def api_rks_unbind(request: Request, db_session: AsyncSession, device_pk: int) -> Response:
+    """Отвязка устройства: потерян телефон или сотрудник уволился."""
+    user = await get_current_user(request, db_session)
+    if not user:
+        raise NotAuthorizedException()
+
+    async with sand_session_factory() as sand_session:
+        dev = (await sand_session.execute(text(
+            "SELECT * FROM rks_devices WHERE id = :id"), {"id": device_pk})).mappings().first()
+        if dev is None:
+            return Response(content=json.dumps({"error": "Устройство не найдено"}, ensure_ascii=False),
+                            media_type="application/json", status_code=404)
+
+        target = (await db_session.execute(text(
+            "SELECT dept FROM users WHERE id = :uid"), {"uid": dev["user_id"]})).mappings().first()
+        if not _can_manage_devices(user, target["dept"] if target else None):
+            raise NotAuthorizedException()
+
+        now = _now()
+        await sand_session.execute(text(
+            "UPDATE rks_devices SET active = 0, last_seen_at = :ts WHERE id = :id"),
+            {"ts": now, "id": device_pk})
+        await sand_session.execute(text(
+            "INSERT INTO rks_event_log (device_id, event_type, payload, created_at) "
+            "VALUES (:device_id, 'unbind', :payload, :created_at)"),
+            {"device_id": dev["device_id"], "payload": json.dumps({"by_user_id": user.id}, ensure_ascii=False),
+             "created_at": now})
+        await sand_session.commit()
+
+    return Response(content=json.dumps({"success": True}, ensure_ascii=False),
+                    media_type="application/json")
+
+
 mobile_router = Router("/api", route_handlers=[
-    api_rks_enroll_code, api_m_enroll, api_m_sync, api_m_reports, api_m_photos,
-    api_m_return, api_mytrago_workers,
+    api_rks_enroll_code, api_m_enroll, api_m_logout, api_m_sync, api_m_reports, api_m_photos,
+    api_m_return, api_mytrago_workers, api_rks_devices, api_rks_unbind,
 ])

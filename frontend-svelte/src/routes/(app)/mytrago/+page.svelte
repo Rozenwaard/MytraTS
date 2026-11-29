@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { createQuery } from '@tanstack/svelte-query';
 	import { toStore, fromStore } from 'svelte/store';
+	import { onMount } from 'svelte';
 	import { queryClient } from '$lib/query';
-	import { fetchMytragoWorkers, enrollCode, type MytragoWorker } from '$lib/api/rks';
+	import { fetchMytragoWorkers, fetchMytragoDevices, enrollCode, unbindDevice, type MytragoWorker, type MytragoDevice } from '$lib/api/rks';
 	import { toast } from '$lib/store/toast.svelte';
 	import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '$lib/components/ui/table';
 	import { Button } from '$lib/components/ui/button';
@@ -19,6 +20,34 @@
 	const result = fromStore(query);
 	const workers = $derived(result.current.data?.workers ?? []);
 	const loading = $derived(result.current.isPending);
+
+	const devicesQuery = createQuery<{ devices: MytragoDevice[] }>(
+		toStore(() => ({
+			queryKey: ['mytrago-devices'],
+			queryFn: () => fetchMytragoDevices()
+		}))
+	);
+	const devicesResult = fromStore(devicesQuery);
+	const devices = $derived(devicesResult.current.data?.devices ?? []);
+	const devicesByUser = $derived.by(() => {
+		const map = new Map<number, MytragoDevice>();
+		for (const d of devices) {
+			if (!map.has(d.user_id)) map.set(d.user_id, d);
+		}
+		return map;
+	});
+
+	function formatTs(ts: string | null): string {
+		if (!ts) return '—';
+		const d = new Date(ts.replace(' ', 'T'));
+		if (Number.isNaN(d.getTime())) return ts;
+		const p = (n: number) => String(n).padStart(2, '0');
+		return `${p(d.getDate())}.${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`;
+	}
+
+	function deviceOf(userId: number): MytragoDevice | undefined {
+		return devicesByUser.get(userId);
+	}
 
 	type SortKey = 'full_name' | 'staff_id' | 'position' | 'dept' | 'locale';
 
@@ -73,10 +102,91 @@
 	function closeEnroll() {
 		enroll = null;
 	}
+
+	let appVersion = $state<{
+		versionName: string | null;
+		versionCode: number;
+		sha256?: string;
+		uploaded_at?: string;
+	} | null>(null);
+	let apkFile = $state<File | null>(null);
+	let apkUploading = $state(false);
+
+	async function loadAppVersion() {
+		try {
+			const res = await fetch('/api/mytrago/version', { credentials: 'include' });
+			if (res.ok) appVersion = await res.json();
+		} catch {
+			/* нет версии — не критично */
+		}
+	}
+
+	onMount(loadAppVersion);
+
+	async function uploadApk() {
+		if (!apkFile) return;
+		apkUploading = true;
+		try {
+			const form = new FormData();
+			form.append('file', apkFile);
+			const res = await fetch('/api/mytrago/apk', {
+				method: 'POST',
+				body: form,
+				credentials: 'include'
+			});
+			const body = (await res.json().catch(() => ({}))) as { error?: string };
+			if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+			toast('APK загружен');
+			apkFile = null;
+			await loadAppVersion();
+		} catch (e) {
+			toast(e instanceof Error ? e.message : 'Ошибка загрузки APK');
+		} finally {
+			apkUploading = false;
+		}
+	}
+
+	let unbinding = $state<number | null>(null);
+
+	async function unbind(w: MytragoWorker, d: MytragoDevice) {
+		if (!confirm(`Отвязать устройство сотрудника ${w.full_name}?`)) return;
+		unbinding = d.id;
+		try {
+			await unbindDevice(d.id);
+			toast('Устройство отвязано');
+			queryClient.invalidateQueries({ queryKey: ['mytrago-devices'] });
+		} catch (e) {
+			toast(e instanceof Error ? e.message : 'Ошибка отвязки');
+		} finally {
+			unbinding = null;
+		}
+	}
 </script>
 
 <div class="h-full overflow-auto p-4">
 	<div class="mx-auto max-w-6xl space-y-4">
+		<Card>
+			<CardHeader>
+				<CardDescription>Обновление приложения (APK)</CardDescription>
+			</CardHeader>
+			<CardContent class="space-y-2">
+				<p class="text-sm">
+					Текущая версия: <b>{appVersion?.versionName ?? '—'}</b> ({appVersion?.versionCode ?? 0})
+					{#if appVersion?.uploaded_at}· {appVersion.uploaded_at}{/if}
+				</p>
+				<input
+					type="file"
+					accept=".apk,application/vnd.android.package-archive"
+					class="block w-full text-sm"
+					onchange={(e) => (apkFile = e.currentTarget.files?.[0] ?? null)}
+				/>
+				<p class="text-xs text-muted-foreground">Версия определяется автоматически по времени загрузки.</p>
+				<Button onclick={uploadApk} disabled={!apkFile || apkUploading}>
+					{apkUploading ? 'Загрузка…' : 'Загрузить APK'}
+				</Button>
+			</CardContent>
+		</Card>
+
 		<Card>
 			<CardHeader>
 				<CardDescription>Выдайте код привязки устройства сотруднику.</CardDescription>
@@ -93,6 +203,7 @@
 								<TableHead class="cursor-pointer select-none" onclick={() => toggleSort('position')}>Должность {sortIndicator('position')}</TableHead>
 								<TableHead class="cursor-pointer select-none" onclick={() => toggleSort('dept')}>Отделение {sortIndicator('dept')}</TableHead>
 								<TableHead class="cursor-pointer select-none" onclick={() => toggleSort('locale')}>Офис {sortIndicator('locale')}</TableHead>
+								<TableHead>Устройство</TableHead>
 								<TableHead class="text-right"></TableHead>
 							</TableRow>
 						</TableHeader>
@@ -104,10 +215,35 @@
 									<TableCell class="max-w-64 truncate" title={w.position}>{w.position}</TableCell>
 									<TableCell class="max-w-64 truncate" title={w.dept}>{w.dept}</TableCell>
 									<TableCell class="whitespace-nowrap">{w.locale ?? '—'}</TableCell>
+									<TableCell class="whitespace-nowrap text-xs">
+										{#if deviceOf(w.id)}
+											{@const d = deviceOf(w.id)!}
+											<div class="flex items-center gap-1.5">
+												<span class="inline-block size-2 rounded-full {d.active ? 'bg-green-500' : 'bg-gray-300'}"></span>
+												<span>{d.active ? 'привязано' : 'отвязано'}</span>
+											</div>
+											<div class="text-muted-foreground">
+												{d.active ? 'был(а) ' : ''}{formatTs(d.active ? d.last_seen_at : d.created_at)}
+											</div>
+										{:else}
+											<span class="text-muted-foreground">—</span>
+										{/if}
+									</TableCell>
 									<TableCell class="whitespace-nowrap text-right">
-										<Button size="sm" disabled={issuing === w.id} onclick={() => issueCode(w)}>
-											{issuing === w.id ? '…' : 'Выдать код'}
-										</Button>
+										{#if deviceOf(w.id)?.active}
+											<Button
+												size="sm"
+												variant="outline"
+												disabled={unbinding === deviceOf(w.id)?.id}
+												onclick={() => unbind(w, deviceOf(w.id)!)}
+											>
+												{unbinding === deviceOf(w.id)?.id ? '…' : 'Отвязать'}
+											</Button>
+										{:else}
+											<Button size="sm" disabled={issuing === w.id} onclick={() => issueCode(w)}>
+												{issuing === w.id ? '…' : 'Выдать код'}
+											</Button>
+										{/if}
 									</TableCell>
 								</TableRow>
 							{/each}

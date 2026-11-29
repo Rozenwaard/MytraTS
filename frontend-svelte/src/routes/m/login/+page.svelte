@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { onMount, tick } from 'svelte';
 	import { Html5Qrcode } from 'html5-qrcode';
 	import { Capacitor } from '@capacitor/core';
@@ -17,6 +18,8 @@
 	let scanning = $state(false);
 	let nativeScan = $state(false);
 	let scanner: Html5Qrcode | null = null;
+	const expired = $derived(page.url.searchParams.get('expired') === '1');
+	const rebind = $derived(page.url.searchParams.get('rebind') === '1');
 
 	onMount(() => {
 		deviceId = getDeviceId();
@@ -169,11 +172,26 @@
 		<span class="text-3xl font-semibold tracking-tight">MytraGo</span>
 	</div>
 
+	{#if rebind}
+		<p class="mb-2 text-lg font-semibold">Перепривязка устройства</p>
+		<p class="mb-4 max-w-sm text-center text-xs text-muted-foreground">
+			Отсканируйте код, выданный в бэкофисе новому сотруднику
+		</p>
+	{:else if expired}
+		<p class="mb-4 max-w-sm rounded-md bg-amber-50 p-2 text-center text-sm text-amber-700">
+			Устройство отвязано. Привяжите его заново.
+		</p>
+	{/if}
+
 	<Button class="w-full max-w-sm py-6 text-lg" onclick={startScan} disabled={scanning || loading}>
 		{loading ? 'Привязка…' : 'Сканировать QR-код'}
 	</Button>
 
 	<p class="mt-4 text-xs text-muted-foreground">Наведите камеру на QR-код, выданный в бэкофисе</p>
+
+	{#if rebind}
+		<Button variant="ghost" class="mt-2" onclick={() => goto('/m/tasks')}>Отмена</Button>
+	{/if}
 
 	{#if error}
 		<p class="mt-4 max-w-sm text-center text-sm text-destructive">{error}</p>

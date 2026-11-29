@@ -2,35 +2,114 @@
 	import { goto } from '$app/navigation';
 	import { browser } from '$app/environment';
 	import { page } from '$app/state';
-	import { clearMobileAuth, loadMobileAuth, mobileAuth } from '$lib/mobile/auth.svelte';
+	import { loadMobileAuth, mobileAuth } from '$lib/mobile/auth.svelte';
 	import { setupAutoFlush } from '$lib/mobile/queue';
+	import { mobileApi } from '$lib/mobile/client';
+	import { AppUpdater, type AppVersionInfo } from '$lib/mobile/updater';
+	import { Capacitor } from '@capacitor/core';
+	import { onMount } from 'svelte';
+	import Settings from '@lucide/svelte/icons/settings';
 
 	let { children } = $props();
+	let menuOpen = $state(false);
+	let updating = $state(false);
+	let appVersion = $state('');
+
+	async function refreshVersion() {
+		if (!Capacitor.isNativePlatform()) return;
+		try {
+			appVersion = (await AppUpdater.getVersion()).versionName;
+		} catch {
+			/* версия недоступна */
+		}
+	}
+
+	onMount(refreshVersion);
 	const isLogin = $derived(page.url.pathname === '/m/login');
 	const isEnroll = $derived(page.url.pathname === '/m/enroll');
+	const isRebind = $derived(isLogin && page.url.searchParams.get('rebind') === '1');
 
 	$effect(() => {
 		if (!browser) return;
 		setupAutoFlush();
 		loadMobileAuth();
 		if (!mobileAuth.token && !isLogin && !isEnroll) goto('/m/login');
-		else if (mobileAuth.token && (isLogin || isEnroll)) goto('/m/tasks');
+		else if (mobileAuth.token && (isLogin || isEnroll) && !isRebind) goto('/m/tasks');
 	});
-
-	function logout() {
-		clearMobileAuth();
-		goto('/m/login');
+	async function checkUpdate() {
+		menuOpen = false;
+		if (!Capacitor.isNativePlatform()) {
+			alert('Обновление доступно только в приложении');
+			return;
+		}
+		updating = true;
+		try {
+			const info = await mobileApi<AppVersionInfo>('/api/mytrago/version');
+			const current = await AppUpdater.getVersion();
+			if ((info.versionCode ?? 0) > current.versionCode && info.url) {
+				await AppUpdater.install({ url: info.url, sha256: info.sha256 });
+			} else {
+				alert(`Установлена последняя версия: ${current.versionName}`);
+			}
+		} catch (e) {
+			alert('Не удалось проверить обновление: ' + (e instanceof Error ? e.message : String(e)));
+		} finally {
+			updating = false;
+		}
 	}
 </script>
 
 <div class="flex min-h-screen justify-center bg-muted/40">
 	<div class="relative w-full max-w-md bg-background shadow-sm">
 		{#if mobileAuth.token && !isLogin}
-			<header class="flex items-center justify-between border-b px-4 py-3">
-				<span class="text-sm font-semibold">MytraGo · {mobileAuth.fullName ?? ''}</span>
-				<button onclick={logout} class="text-sm text-muted-foreground hover:text-foreground">Выйти</button>
+			<header class="relative flex items-center justify-between border-b px-4 py-3">
+				<span class="max-w-64 truncate text-sm font-semibold">MytraGo · {mobileAuth.fullName ?? ''}</span>
+				<button
+					onclick={() => {
+						menuOpen = !menuOpen;
+						if (menuOpen) refreshVersion();
+					}}
+					class="rounded p-1 text-muted-foreground hover:text-foreground"
+					aria-label="Настройки"
+				>
+					<Settings class="size-5" />
+				</button>
+				{#if menuOpen}
+					<button
+						class="fixed inset-0 z-40 cursor-default"
+						aria-label="Закрыть меню"
+						onclick={() => (menuOpen = false)}
+					></button>
+					<div class="absolute right-3 top-12 z-50 w-56 rounded-md border bg-background p-1 shadow-lg">
+						<button
+							class="w-full rounded px-3 py-2 text-left text-sm hover:bg-accent"
+							onclick={() => {
+								menuOpen = false;
+								goto('/m/login?rebind=1');
+							}}
+						>
+							Перепривязать
+						</button>
+						<button
+							class="w-full rounded px-3 py-2 text-left text-sm hover:bg-accent disabled:opacity-50"
+							disabled={updating}
+							onclick={checkUpdate}
+						>
+							{updating ? 'Обновление…' : 'Обновить приложение'}
+						</button>
+						<div class="border-t px-3 py-2 text-xs text-muted-foreground">
+							Версия {appVersion || '—'}
+						</div>
+					</div>
+				{/if}
 			</header>
 		{/if}
 		{@render children()}
+		{#if updating}
+			<div class="fixed inset-0 z-[200] flex flex-col items-center justify-center bg-black/40">
+				<div class="size-12 animate-spin rounded-full border-4 border-white/40 border-t-white"></div>
+				<p class="mt-3 text-sm font-medium text-white">Загрузка обновления…</p>
+			</div>
+		{/if}
 	</div>
 </div>

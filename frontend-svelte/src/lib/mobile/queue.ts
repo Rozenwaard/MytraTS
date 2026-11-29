@@ -1,5 +1,5 @@
 import { getToken } from './auth.svelte';
-import { mobileApi, MobileApiError } from './client';
+import { mobileApi, mobileApiUrl, MobileApiError } from './client';
 
 // Офлайн-очередь (IndexedDB): неотправленные отчёты и фото, повтор при reconnect.
 
@@ -133,7 +133,7 @@ export async function flushQueue(): Promise<{ reports: number; photos: number }>
 			form.append('task_number', p.task_number);
 			form.append('photo_type', p.photo_type ?? 'general');
 			form.append('file', p.blob, 'photo.webp');
-			const res = await fetch('/api/m/1/photos', {
+			const res = await fetch(mobileApiUrl('/api/m/1/photos'), {
 				method: 'POST',
 				headers: await authHeaders(),
 				body: form

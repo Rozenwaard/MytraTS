@@ -29,6 +29,7 @@ from routers.tickets import tickets_router
 from routers.ulr import ulr_router
 from routers.rks import rks_router
 from routers.rks_mobile import mobile_router
+from routers.mytrago_update import mytrago_update_router
 from routers.upload import upload_router
 from routers.users import users_router
 
@@ -65,10 +66,11 @@ app = Litestar(
         ulr_router,
         rks_router,
         mobile_router,
+        mytrago_update_router,
     ],
     plugins=[sqlalchemy_plugin],
     middleware=[session_config.middleware],
     cors_config=cors_config,
     exception_handlers={NotFoundException: lambda r, e: Response(content=json.dumps({"error": "Not found"}), media_type="application/json", status_code=404)},
-    request_max_body_size=65 * 1024 * 1024,
+    request_max_body_size=120 * 1024 * 1024,
 )

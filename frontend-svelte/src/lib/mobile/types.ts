@@ -5,6 +5,7 @@ export interface MobileDictItem {
 	title: string;
 	norm?: number;
 	kind?: string | null;
+	parent_code?: string | null;
 }
 
 export interface MobileDicts {
@@ -12,17 +13,27 @@ export interface MobileDicts {
 	additional_work: MobileDictItem[];
 	return_reason: MobileDictItem[];
 	violation_group: MobileDictItem[];
+	violation: MobileDictItem[];
+	meter_ownership: MobileDictItem[];
+	seal_type: MobileDictItem[];
+	seal_place: MobileDictItem[];
+	meter_rejection_reason: MobileDictItem[];
 }
 
 export interface MobileTask {
 	task_number: string;
 	work_type: string;
+	customer: string | null;
 	task_type: string | null;
 	phase: string | null;
 	due_date: string | null;
 	status: string;
 	subscriber_name: string | null;
 	address: string | null;
+	admin_district: string | null;
+	lat: number | null;
+	lng: number | null;
+	coord_source: string | null;
 	meter_serial: string | null;
 	meter_model: string | null;
 	contract_number: string | null;

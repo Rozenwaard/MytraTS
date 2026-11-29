@@ -1,5 +1,5 @@
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
-import { getToken } from './auth.svelte';
+import { clearMobileAuth, getToken } from './auth.svelte';
 
 export class MobileApiError extends Error {
 	status: number;
@@ -14,6 +14,10 @@ export class MobileApiError extends Error {
 // База для запросов. Web-PWA: оставляем '' → относительные /api/* (Vite-proxy / same-origin).
 // Capacitor: собираем с PUBLIC_API_URL=https://домен.ru (абсолютный URL бэка).
 const BASE = import.meta.env.VITE_API_URL ?? import.meta.env.PUBLIC_API_URL ?? '';
+
+export function mobileApiUrl(path: string): string {
+	return `${BASE}${path}`;
+}
 
 type RawResponse = { status: number; text: string };
 
@@ -55,6 +59,14 @@ export async function mobileApi<T>(path: string, init?: RequestInit): Promise<T>
 		throw new Error(
 			`Сеть недоступна для ${url} — ${e instanceof Error ? e.message : String(e)}. Проверьте интернет на телефоне.`
 		);
+	}
+
+	if (status === 401) {
+		// Устройство отвязали в бэкофисе (или токен отозван) — возвращаемся на привязку.
+		clearMobileAuth();
+		if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/m/login')) {
+			window.location.replace('/m/login?expired=1');
+		}
 	}
 
 	if (status >= 400) {
