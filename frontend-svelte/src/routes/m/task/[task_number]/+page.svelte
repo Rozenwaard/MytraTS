@@ -828,6 +828,9 @@
 			{#if pstage === 'meter'}
 				<div class="mt-2 rounded-xl border bg-card p-4">
 					<div class="mb-3 text-base font-semibold">Прибор учёта</div>
+					<div class="mb-3 rounded-md bg-muted/60 px-3 py-2 text-sm">
+						Номер зарегистрированного ПУ: <b>{task.meter_serial || 'не указан'}</b>
+					</div>
 					{#if report.meter_branch === 'absent'}
 						<p class="mb-3 text-sm">ПУ отсутствует — заполнено по статусу учёта.</p>
 						<div class="flex gap-2">
@@ -860,6 +863,9 @@
 			{:else if pstage === 'meter_options'}
 				<div class="mt-2 rounded-xl border bg-card p-4">
 					<div class="mb-3 text-base font-semibold">Прибор учёта: не соответствует</div>
+					<div class="mb-3 rounded-md bg-muted/60 px-3 py-2 text-sm">
+						Номер зарегистрированного ПУ: <b>{task.meter_serial || 'не указан'}</b>
+					</div>
 					<div class="space-y-2">
 						<Button variant="outline" class="w-full justify-start py-3 text-base" onclick={chooseAbsent}>
 							ПУ отсутствует
