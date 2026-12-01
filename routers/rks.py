@@ -181,7 +181,7 @@ async def api_rks_execution(request: Request, db_session: AsyncSession) -> Respo
             rows.append({
                 "task_number": r["task_number"], "task_source": "rks", "task_type": r["task_type"],
                 "work_type_in_task": r["work_type"], "created_at": r["created_at"],
-                "due_date": r["due_date"], "customer": None,
+                "due_date": r["due_date"], "customer": "РЛЭ",
                 "visit_reason": r["letter_number"], "subscriber_type": r["fl_yul"],
                 "grid": "СЭС", "personal_account": r["energy_object_code"] or r["contract_number"],
                 "service_object_type": None, "subscriber_name": r["consumer_name"],
