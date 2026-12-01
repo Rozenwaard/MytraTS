@@ -38,7 +38,7 @@
 	} = $props();
 </script>
 
-<div class="flex h-[220px] flex-col rounded-xl border border-border bg-card shadow-xs">
+<div class="flex min-h-[220px] flex-col rounded-xl border border-border bg-card shadow-xs">
 	<div class="flex shrink-0 items-center gap-2.5 border-b px-4 py-3">
 		{#if icon}
 			{@const Icon = icon}
