@@ -2,7 +2,7 @@
 	import { createQuery } from '@tanstack/svelte-query';
 	import { toStore, fromStore } from 'svelte/store';
 	import { queryClient } from '$lib/query';
-	import { fetchRksExecution, updateRksExecution, bulkAssign, createRksReestr, resetRksReestr, changeRksTaskReport, fetchRksOptions, fetchObjectPoints, addPoint, removeControl, assignmentLabel, type RksTask, type RksOptions, type ObjectPoint } from '$lib/api/rks';
+	import { fetchRksExecution, updateRksExecution, bulkAssign, createRksReestr, resetRksReestr, changeRksTaskReport, fetchRksOptions, fetchObjectPoints, addPoint, removeControl, assignmentLabel, fetchRksTaskReport, fetchRksTaskPhotos, type RksTask, type RksOptions, type ObjectPoint, type RksTaskReport, type RksTaskPhoto } from '$lib/api/rks';
 	import {
 		Table,
 		TableBody,
@@ -27,6 +27,9 @@
 	import Search from '@lucide/svelte/icons/search';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Ban from '@lucide/svelte/icons/ban';
+	import FileText from '@lucide/svelte/icons/file-text';
+	import Images from '@lucide/svelte/icons/images';
+	import X from '@lucide/svelte/icons/x';
 	import type { Component } from 'svelte';
 	import { gridDisk } from 'h3-js';
 
@@ -346,6 +349,16 @@
 	let expanded = $state<Set<string>>(new Set());
 	let selected = $state<Set<string>>(new Set());
 
+	let reportOpen = $state(false);
+	let reportLoading = $state(false);
+	let reportTask = $state('');
+	let reportData = $state<RksTaskReport | null>(null);
+	let photosOpen = $state(false);
+	let photosLoading = $state(false);
+	let photosTask = $state('');
+	let photos = $state<RksTaskPhoto[]>([]);
+	let photoPreview = $state<string | null>(null);
+
 	const allSelected = $derived(rows.length > 0 && rows.every((r) => selected.has(r.task_number ?? '')));
 
 	function toggleExpanded(id: string) {
@@ -365,6 +378,102 @@
 	function toggleAll() {
 		if (allSelected) selected = new Set();
 		else selected = new Set(rows.map((r) => r.task_number ?? '').filter(Boolean));
+	}
+
+	const REPORT_BARS: [string, string][] = [
+		['result', 'Результат'],
+		['status', 'Статус'],
+		['done_day', 'Дата работ'],
+		['object_detected', 'Наличие объекта'],
+		['object_present', 'Объект присутствует'],
+		['object_in_operation', 'Эксплуатация'],
+		['object_purpose', 'Соответствие назначению'],
+		['is_connected', 'Подключение'],
+		['connected_to_mkd', 'Подключён к МКД'],
+		['inspection_admitted', 'Допуск'],
+		['network_object_type', 'Тип сетевого объекта'],
+		['network_object_name', 'Сетевой объект'],
+		['meter_installation_place', 'Место ПУ'],
+		['meter_inspection_results', 'Проверка ПУ'],
+		['meter_branch', 'Ветка ПУ'],
+		['meter_serial_number', 'Номер ПУ'],
+		['meter_admission_result', 'Допуск ПУ'],
+		['meter_rejection_reason', 'Причина недопуска'],
+		['meter_model', 'Модель ПУ'],
+		['meter_type', 'Тип ПУ'],
+		['meter_ownership', 'Принадлежность ПУ'],
+		['tariff_count', 'Число тарифов'],
+		['t1', 'T1'],
+		['t2', 'T2'],
+		['t3', 'T3'],
+		['final_meter_status', 'Итог по ПУ'],
+		['seal_place', 'Место пломбы'],
+		['seal_type', 'Тип пломбы'],
+		['seal_number', 'Номер пломбы'],
+		['seal_installed', 'Пломба установлена'],
+		['seals_json', 'Пломбы'],
+		['violations', 'Нарушения'],
+		['violation_type', 'Тип нарушения'],
+		['acts', 'Акты'],
+		['additional_works', 'Доп. работы'],
+		['contract', 'Договор'],
+		['comment', 'Комментарий']
+	];
+
+	function reportText(value: unknown): string {
+		if (value === null || value === undefined || value === '') return '';
+		if (typeof value === 'object') {
+			try {
+				return JSON.stringify(value);
+			} catch {
+				return String(value);
+			}
+		}
+		return String(value);
+	}
+
+	function reportTone(value: unknown): string {
+		const s = reportText(value).toLowerCase();
+		if (!s) return 'border-l-slate-300';
+		if (s.includes('не допущ') || s.includes('недопуск') || s.startsWith('нет') || s.includes('отсутств')) {
+			return 'border-l-rose-500 bg-rose-50/60';
+		}
+		if (s.startsWith('да') || s.includes('допущ') || s.includes('соответств') || s.includes('установлен')) {
+			return 'border-l-emerald-500 bg-emerald-50/60';
+		}
+		return 'border-l-brand-brown bg-muted/40';
+	}
+
+	async function openReport(row: RksTask) {
+		if (!row.task_number) return;
+		reportTask = row.task_number;
+		reportOpen = true;
+		reportLoading = true;
+		reportData = null;
+		try {
+			reportData = await fetchRksTaskReport(row.task_number);
+		} catch (e) {
+			toast(e instanceof Error ? e.message : 'Ошибка отчёта');
+			reportOpen = false;
+		} finally {
+			reportLoading = false;
+		}
+	}
+
+	async function openPhotos(row: RksTask) {
+		if (!row.task_number) return;
+		photosTask = row.task_number;
+		photosOpen = true;
+		photosLoading = true;
+		photos = [];
+		try {
+			photos = await fetchRksTaskPhotos(row.task_number);
+		} catch (e) {
+			toast(e instanceof Error ? e.message : 'Ошибка фото');
+			photosOpen = false;
+		} finally {
+			photosLoading = false;
+		}
 	}
 
 	const isLocked = (row: RksTask) => !!row.reestr_number;
@@ -730,6 +839,14 @@
 										{/each}
 									</div>
 									<div class="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
+										<Button size="sm" variant="outline" onclick={(e) => { e.stopPropagation(); openReport(row); }}>
+											<FileText class="size-4" />
+											Отчёт
+										</Button>
+										<Button size="sm" variant="outline" onclick={(e) => { e.stopPropagation(); openPhotos(row); }}>
+											<Images class="size-4" />
+											Фото
+										</Button>
 										{#if row.reestr_number && row.reestr_number !== 'Отклонён'}
 											<Button size="sm" variant="destructive" onclick={() => resetReestr(row)}>
 												<Trash2 class="size-4" />
@@ -813,6 +930,87 @@
 					{addPointBusy ? 'Добавляем…' : 'Добавить'}
 				</Button>
 			</div>
+		</div>
+	</div>
+{/if}
+
+{#if reportOpen}
+	<button type="button" class="fixed inset-0 z-40 bg-black/50" aria-label="Закрыть отчёт" onclick={() => (reportOpen = false)}></button>
+	<div class="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4">
+		<div class="pointer-events-auto flex max-h-[90vh] w-full max-w-3xl flex-col rounded-lg border bg-card shadow-lg" role="dialog" aria-modal="true">
+			<div class="flex items-center justify-between border-b px-5 py-3">
+				<div>
+					<h2 class="text-lg font-semibold">Отчёт по заданию {reportTask}</h2>
+					{#if reportData?.submitted_at}<p class="text-xs text-muted-foreground">Отправлен: {reportData.submitted_at}</p>{/if}
+				</div>
+				<Button variant="ghost" size="sm" onclick={() => (reportOpen = false)} aria-label="Закрыть">
+					<X class="size-4" />
+				</Button>
+			</div>
+			<div class="overflow-y-auto p-5">
+				{#if reportLoading}
+					<p class="text-sm text-muted-foreground">Загрузка отчёта…</p>
+				{:else if !reportData}
+					<p class="text-sm text-muted-foreground">По этому заданию отчёта ещё нет.</p>
+				{:else}
+					<div class="space-y-1.5">
+						{#each REPORT_BARS as [key, label]}
+							{@const value = reportText(reportData[key])}
+							{#if value}
+								<div class={`flex items-center justify-between gap-4 rounded-md border border-l-4 px-3 py-2 text-sm ${reportTone(reportData[key])}`}>
+									<span class="text-muted-foreground">{label}</span>
+									<span class="text-right font-medium">{value}</span>
+								</div>
+							{/if}
+						{/each}
+					</div>
+				{/if}
+			</div>
+		</div>
+	</div>
+{/if}
+
+{#if photosOpen}
+	<button type="button" class="fixed inset-0 z-40 bg-black/50" aria-label="Закрыть фото" onclick={() => { photosOpen = false; photoPreview = null; }}></button>
+	<div class="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4">
+		<div class="pointer-events-auto flex max-h-[90vh] w-full max-w-4xl flex-col rounded-lg border bg-card shadow-lg" role="dialog" aria-modal="true">
+			<div class="flex items-center justify-between border-b px-5 py-3">
+				<h2 class="text-lg font-semibold">Фото по заданию {photosTask}</h2>
+				<Button variant="ghost" size="sm" onclick={() => { photosOpen = false; photoPreview = null; }} aria-label="Закрыть">
+					<X class="size-4" />
+				</Button>
+			</div>
+			<div class="overflow-y-auto p-5">
+				{#if photosLoading}
+					<p class="text-sm text-muted-foreground">Загрузка фото…</p>
+				{:else if photos.length === 0}
+					<p class="text-sm text-muted-foreground">По этому заданию фото ещё нет.</p>
+				{:else}
+					<div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+						{#each photos as photo (photo.id)}
+							<button type="button" class="group overflow-hidden rounded-lg border bg-muted/30 text-left" onclick={() => (photoPreview = photo.url)}>
+								<img src={photo.url} alt={photo.photo_type ?? 'Фото'} class="h-40 w-full object-cover transition group-hover:scale-[1.02]" loading="lazy" />
+								<div class="flex items-center justify-between gap-2 px-2 py-1.5 text-xs">
+									<span class="truncate">{photo.photo_type ?? 'фото'}</span>
+									<span class="text-muted-foreground">{photo.width ?? '?'}×{photo.height ?? '?'}</span>
+								</div>
+							</button>
+						{/each}
+					</div>
+				{/if}
+			</div>
+		</div>
+	</div>
+{/if}
+
+{#if photoPreview}
+	<button type="button" class="fixed inset-0 z-[60] bg-black/80" aria-label="Закрыть фото" onclick={() => (photoPreview = null)}></button>
+	<div class="pointer-events-none fixed inset-0 z-[70] flex items-center justify-center p-4">
+		<div class="pointer-events-auto relative max-h-[92vh] max-w-[92vw]">
+			<img src={photoPreview} alt="Фото" class="max-h-[92vh] max-w-[92vw] rounded-lg object-contain shadow-2xl" />
+			<Button variant="secondary" size="sm" class="absolute right-2 top-2" onclick={() => (photoPreview = null)} aria-label="Закрыть">
+				<X class="size-4" />
+			</Button>
 		</div>
 	</div>
 {/if}

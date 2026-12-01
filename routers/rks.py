@@ -1,6 +1,7 @@
 """РКС — эксперимент: загрузка РКС.xlsx + РКС УЛР.xlsx, накопление потребителей/заданий (sand.db)."""
 import json
 from datetime import datetime
+from pathlib import Path
 
 from litestar import Router
 from litestar.connection import Request
@@ -14,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from data.config import sand_session_factory
 from deps import get_current_user, require_auth
-from services.rks import (STATUS_ASSIGNED, STATUS_CREATED, STATUS_DONE, STATUS_SENT,
+from services.rks import (PHOTOS_DIR, STATUS_ASSIGNED, STATUS_CREATED, STATUS_DONE, STATUS_SENT,
                           WORK_TYPES, ingest_rks, parse_rks, parse_rks_ulr)
 
 ADMIN_ROLES = ("администратор", "специалист")
@@ -202,6 +203,64 @@ async def api_rks_execution(request: Request, db_session: AsyncSession) -> Respo
 
     return Response(content=json.dumps({"rows": rows}, ensure_ascii=False),
                     media_type="application/json")
+
+
+@get("/rks/tasks/{task_number:str}/report", guards=[require_auth])
+async def api_rks_task_report_get(request: Request, task_number: str,
+                                  db_session: AsyncSession) -> Response:
+    await _require_admin(request, db_session)
+    async with sand_session_factory() as sand_session:
+        row = (await sand_session.execute(text(
+            "SELECT * FROM rks_mobile_reports WHERE task_number = :tn "
+            "ORDER BY submitted_at DESC, rowid DESC LIMIT 1"), {"tn": task_number})).mappings().first()
+    if not row:
+        return Response(content=json.dumps({"report": None}, ensure_ascii=False),
+                        media_type="application/json")
+    report = {}
+    for key, value in dict(row).items():
+        report[key] = value.isoformat() if hasattr(value, "isoformat") else value
+    return Response(content=json.dumps({"report": report}, ensure_ascii=False),
+                    media_type="application/json")
+
+
+@get("/rks/tasks/{task_number:str}/photos", guards=[require_auth])
+async def api_rks_task_photos(request: Request, task_number: str,
+                              db_session: AsyncSession) -> Response:
+    await _require_admin(request, db_session)
+    async with sand_session_factory() as sand_session:
+        rows = (await sand_session.execute(text(
+            "SELECT id, photo_type, width, height, created_at, sha256 "
+            "FROM rks_mobile_photos WHERE task_number = :tn ORDER BY id"), {"tn": task_number})).mappings().all()
+    photos = []
+    for r in rows:
+        photos.append({
+            "id": r["id"], "photo_type": r["photo_type"], "width": r["width"],
+            "height": r["height"], "created_at": r["created_at"],
+            "url": f"/api/rks/photos/{r['id']}",
+        })
+    return Response(content=json.dumps({"photos": photos}, ensure_ascii=False),
+                    media_type="application/json")
+
+
+@get("/rks/photos/{photo_id:int}", guards=[require_auth])
+async def api_rks_photo(request: Request, photo_id: int,
+                        db_session: AsyncSession) -> Response:
+    await _require_admin(request, db_session)
+    async with sand_session_factory() as sand_session:
+        row = (await sand_session.execute(text(
+            "SELECT path FROM rks_mobile_photos WHERE id = :id"), {"id": photo_id})).mappings().first()
+    if not row or not row["path"]:
+        return Response(content=b"", media_type="image/jpeg", status_code=404)
+    base = Path(PHOTOS_DIR).resolve()
+    path = (base / row["path"]).resolve()
+    try:
+        path.relative_to(base)
+    except ValueError:
+        return Response(content=b"", media_type="image/jpeg", status_code=404)
+    if not path.is_file():
+        return Response(content=b"", media_type="image/jpeg", status_code=404)
+    media = "image/webp" if path.suffix.lower() == ".webp" else "image/jpeg"
+    return Response(content=path.read_bytes(), media_type=media)
 
 
 @patch("/rks/execution", guards=[require_auth])
@@ -517,7 +576,8 @@ async def api_rks_bulk_assign(
 rks_router = Router("/api", route_handlers=[
     api_rks_upload, api_rks_summary, api_rks_consumers, api_rks_tasks,
     api_rks_execution, api_rks_update_execution, api_rks_bulk_assign, api_rks_options,
-    api_rks_reestr, api_rks_reestr_reset, api_rks_task_report,
+    api_rks_reestr, api_rks_reestr_reset, api_rks_task_report, api_rks_task_report_get,
+    api_rks_task_photos, api_rks_photo,
     api_rks_change_due_date, api_rks_object_points, api_rks_add_point,
     api_rks_remove_control,
 ])

@@ -118,6 +118,35 @@ export async function fetchRksExecution(): Promise<{ rows: RksTask[] }> {
 	return res.json();
 }
 
+export type RksTaskReport = Record<string, string | number | null>;
+
+export type RksTaskPhoto = {
+	id: number;
+	photo_type: string | null;
+	width: number | null;
+	height: number | null;
+	created_at: string | null;
+	url: string;
+};
+
+export async function fetchRksTaskReport(taskNumber: string): Promise<RksTaskReport | null> {
+	const res = await fetch(`/api/rks/tasks/${encodeURIComponent(taskNumber)}/report`, {
+		credentials: 'include'
+	});
+	if (!res.ok) throw new Error('Не удалось получить отчёт');
+	const body = (await res.json()) as { report: RksTaskReport | null };
+	return body.report;
+}
+
+export async function fetchRksTaskPhotos(taskNumber: string): Promise<RksTaskPhoto[]> {
+	const res = await fetch(`/api/rks/tasks/${encodeURIComponent(taskNumber)}/photos`, {
+		credentials: 'include'
+	});
+	if (!res.ok) throw new Error('Не удалось получить фото');
+	const body = (await res.json()) as { photos: RksTaskPhoto[] };
+	return body.photos;
+}
+
 export async function updateRksExecution(fields: {
 	task_number: string;
 	executor: string | null;
