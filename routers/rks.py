@@ -183,7 +183,7 @@ async def api_rks_execution(request: Request, db_session: AsyncSession) -> Respo
                 "work_type_in_task": r["work_type"], "created_at": r["created_at"],
                 "due_date": r["due_date"], "customer": None,
                 "visit_reason": r["letter_number"], "subscriber_type": r["fl_yul"],
-                "grid": None, "personal_account": r["energy_object_code"] or r["contract_number"],
+                "grid": "СЭС", "personal_account": r["energy_object_code"] or r["contract_number"],
                 "service_object_type": None, "subscriber_name": r["consumer_name"],
                 "address": r["address"], "admin_district": r["admin_district"], "h3_res12": r["h3_res12"], "lat": r["lat"], "lng": r["lng"],
                 "meter_model": r["meter_model"],
