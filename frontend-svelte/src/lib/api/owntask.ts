@@ -1,0 +1,94 @@
+import type { RksTask, RksOptions, RksTaskReport, RksTaskPhoto, ObjectPoint } from './rks';
+
+export type OwnTask = RksTask;
+export type OwnOptions = RksOptions;
+export type OwnTaskReport = RksTaskReport;
+export type OwnTaskPhoto = RksTaskPhoto;
+export type OwnObjectPoint = ObjectPoint;
+
+export async function fetchOwnExecution(): Promise<{ rows: OwnTask[] }> {
+	const res = await fetch('/api/owntask/execution', { credentials: 'include' });
+	if (!res.ok) throw new Error('Не удалось получить задания');
+	return res.json();
+}
+
+export async function updateOwnExecution(fields: {
+	task_number: string;
+	executor: string | null;
+	co_executor: string | null;
+	task_report: string | null;
+	done_day: string | null;
+	violations: string | null;
+	due_date?: string | null;
+}): Promise<{ success: boolean; status: string }> {
+	const res = await fetch('/api/owntask/execution', {
+		method: 'PATCH',
+		credentials: 'include',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify(fields)
+	});
+	if (!res.ok) {
+		const body = (await res.json().catch(() => ({}))) as { error?: string };
+		throw new Error(body.error ?? 'Ошибка сохранения');
+	}
+	return res.json();
+}
+
+export async function bulkAssignOwn(taskNumbers: string[], executors: string[]): Promise<{ success: boolean; updated: number }> {
+	const res = await fetch('/api/owntask/execution/assign', {
+		method: 'POST',
+		credentials: 'include',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ task_numbers: taskNumbers, executors })
+	});
+	if (!res.ok) {
+		const body = (await res.json().catch(() => ({}))) as { error?: string };
+		throw new Error(body.error ?? 'Ошибка назначения');
+	}
+	return res.json();
+}
+
+export async function changeOwnTaskReport(taskNumber: string, taskReport: string): Promise<{ success: boolean }> {
+	const res = await fetch('/api/owntask/execution', {
+		method: 'PATCH',
+		credentials: 'include',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ task_number: taskNumber, task_report: taskReport })
+	});
+	if (!res.ok) throw new Error('Ошибка замены вида работ');
+	return res.json();
+}
+
+export async function fetchOwnOptions(): Promise<OwnOptions> {
+	const res = await fetch('/api/owntask/options', { credentials: 'include' });
+	if (!res.ok) throw new Error('Не удалось получить справочники');
+	return res.json();
+}
+
+export async function fetchOwnObjectPoints(_taskNumber: string): Promise<{ points: OwnObjectPoint[] }> {
+	return { points: [] };
+}
+
+export async function addOwnPoint(_taskNumber: string, _tuId: string): Promise<{ success: boolean; task_number: string }> {
+	throw new Error('Добавление точек для owntask пока не поддерживается');
+}
+
+export async function removeOwnControl(_taskNumber: string): Promise<{ success: boolean; deleted: number }> {
+	throw new Error('Снятие с контроля для owntask пока не поддерживается');
+}
+
+export async function createOwnReestr(_taskNumbers: string[]): Promise<{ success: boolean; reestrs: string[]; skipped: number }> {
+	throw new Error('Реестр для owntask пока не поддерживается');
+}
+
+export async function resetOwnReestr(_taskNumbers: string[]): Promise<{ success: boolean; cleared: number }> {
+	throw new Error('Реестр для owntask пока не поддерживается');
+}
+
+export async function fetchOwnTaskReport(_taskNumber: string): Promise<OwnTaskReport | null> {
+	return null;
+}
+
+export async function fetchOwnTaskPhotos(_taskNumber: string): Promise<OwnTaskPhoto[]> {
+	return [];
+}

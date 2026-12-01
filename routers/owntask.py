@@ -1,0 +1,158 @@
+"""Вкладка «Задания» для owntask (РЛЭ/НлЭС)."""
+import json
+
+from litestar import Router
+from litestar.connection import Request
+from litestar.enums import RequestEncodingType
+from litestar.exceptions import NotAuthorizedException
+from litestar.handlers import get, patch, post
+from litestar.params import Body
+from litestar.response import Response
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from data.config import sand_session_factory
+from deps import get_current_user, require_auth
+
+ADMIN_ROLES = ("администратор", "специалист")
+WORKER_DEPTS = ("Всеволожское отделение", "Сертоловское отделение")
+
+
+async def _require_admin(request: Request, db_session: AsyncSession) -> None:
+    user = await get_current_user(request, db_session)
+    if not user:
+        raise NotAuthorizedException()
+    if user.effective_role in ADMIN_ROLES:
+        return
+    if user.effective_role in ("оператор", "работник", "менеджер") and user.dept in WORKER_DEPTS:
+        return
+    raise NotAuthorizedException()
+
+
+async def _executor_options(db_session: AsyncSession) -> list[str]:
+    rows = await db_session.execute(text(
+        "SELECT full_name FROM users WHERE position IN "
+        "('Инженер 1 категории','Инженер 2 категории','Контролёр') "
+        "AND dept IN ('Всеволожское отделение', 'Сертоловское отделение') ORDER BY full_name"))
+    return [r[0] for r in rows]
+
+
+@get("/owntask/execution", guards=[require_auth])
+async def api_own_execution(request: Request, db_session: AsyncSession) -> Response:
+    await _require_admin(request, db_session)
+    executors = await _executor_options(db_session)
+    async with sand_session_factory() as sand_session:
+        rows = (await sand_session.execute(text(
+            "SELECT * FROM owntask ORDER BY id"))).mappings().all()
+
+    work_options = [{"id": None, "short": "Проверка", "needs_co": False}]
+    out = []
+    for r in rows:
+        executor = r["assignee"]
+        out.append({
+            "task_number": r["task_number"], "task_source": "own", "task_type": r["task_type"],
+            "work_type_in_task": r["work_type"], "created_at": r["created_at"],
+            "due_date": r["due_date"], "customer": r["customer"],
+            "visit_reason": r["note"], "subscriber_type": r["fl_yul"],
+            "grid": r["grid"], "personal_account": r["contract_number"],
+            "service_object_type": r["object_type"], "subscriber_name": r["consumer_name"],
+            "address": r["address"], "admin_district": r["settlement"] or r["district"],
+            "h3_res12": r["h3_res12"], "lat": r["lat"], "lng": r["lng"],
+            "meter_model": r["meter_model"], "meter_installation_place": r["meter_installation_place"],
+            "meter_serial_number": r["meter_serial"], "violations": None,
+            "meter_type": r["meter_model"], "has_current_transformer": None,
+            "meter_status": r["tu_id"], "executor": executor,
+            "assignees": [executor] if executor else [],
+            "executor_organization": "РЛЭ", "co_executor": None,
+            "task_report": r["work_type"] if r["status"] in ("Выполнено", "Отправлено") else None,
+            "done_day": None, "reestr_number": None, "status": r["status"],
+            "contract_status": None, "norm": None,
+            "work_type_options": work_options, "executor_options": executors,
+            "co_executor_required": False,
+        })
+    return Response(content=json.dumps({"rows": out}, ensure_ascii=False),
+                    media_type="application/json")
+
+
+@get("/owntask/options", guards=[require_auth])
+async def api_own_options(request: Request, db_session: AsyncSession) -> Response:
+    await _require_admin(request, db_session)
+    executors = await _executor_options(db_session)
+    return Response(content=json.dumps({
+        "customers": ["РЛЭ"],
+        "subdivisions": {},
+        "work_types": [{"short": "Проверка", "title": "Проверка", "customer": "РЛЭ"}],
+        "assignment_types": {},
+        "executors": executors,
+    }, ensure_ascii=False), media_type="application/json")
+
+
+@patch("/owntask/execution", guards=[require_auth])
+async def api_own_update(request: Request, db_session: AsyncSession,
+                         data: dict = Body(media_type=RequestEncodingType.JSON)) -> Response:
+    await _require_admin(request, db_session)
+    task_number = (data.get("task_number") or "").strip()
+    if not task_number:
+        return Response(content=json.dumps({"error": "Не указан номер задания"}, ensure_ascii=False),
+                        media_type="application/json", status_code=400)
+
+    sets = []
+    params: dict = {"tn": task_number}
+    if "executor" in data:
+        executor = (data.get("executor") or "").strip() or None
+        sets.append("assignee = :assignee")
+        sets.append("status = :status")
+        params["assignee"] = executor
+        params["status"] = "Назначено" if executor else "Создано"
+    if data.get("task_report"):
+        sets.append("work_type = :work_type")
+        params["work_type"] = data["task_report"]
+    if "due_date" in data:
+        sets.append("due_date = :due_date")
+        params["due_date"] = data.get("due_date") or None
+    if "done_day" in data:
+        done = (data.get("done_day") or "").strip()
+        sets.append("status = :done_status")
+        params["done_status"] = "Выполнено" if done else "Создано"
+    if not sets:
+        return Response(content=json.dumps({"success": True, "status": "Создано"}, ensure_ascii=False),
+                        media_type="application/json")
+
+    sets.append("updated_at = datetime('now')")
+    async with sand_session_factory() as sand_session:
+        await sand_session.execute(text(
+            f"UPDATE owntask SET {', '.join(sets)} WHERE task_number = :tn"), params)
+        await sand_session.commit()
+        status = (await sand_session.execute(text(
+            "SELECT status FROM owntask WHERE task_number = :tn"), {"tn": task_number})).scalar()
+    return Response(content=json.dumps({"success": True, "status": status}, ensure_ascii=False),
+                    media_type="application/json")
+
+
+@post("/owntask/execution/assign", guards=[require_auth])
+async def api_own_bulk_assign(request: Request, db_session: AsyncSession,
+                              data: dict = Body(media_type=RequestEncodingType.JSON)) -> Response:
+    await _require_admin(request, db_session)
+    task_numbers = [str(t).strip() for t in data.get("task_numbers", []) if t]
+    executors = [str(e).strip() for e in data.get("executors", []) if e]
+    if not executors:
+        single = (data.get("executor") or "").strip()
+        if single:
+            executors = [single]
+    if not task_numbers or not executors:
+        return Response(content=json.dumps({"error": "Не выбраны строки или исполнители"}, ensure_ascii=False),
+                        media_type="application/json", status_code=400)
+    names = ", ".join(f":t{i}" for i in range(len(task_numbers)))
+    params = {f"t{i}": tn for i, tn in enumerate(task_numbers)}
+    async with sand_session_factory() as sand_session:
+        result = await sand_session.execute(text(
+            f"UPDATE owntask SET assignee = :a, status = 'Назначено', updated_at = datetime('now') "
+            f"WHERE task_number IN ({names})"), {"a": executors[0], **params})
+        await sand_session.commit()
+    return Response(content=json.dumps({"success": True, "updated": result.rowcount}, ensure_ascii=False),
+                    media_type="application/json")
+
+
+own_task_router = Router("/api", route_handlers=[
+    api_own_execution, api_own_options, api_own_update, api_own_bulk_assign,
+])

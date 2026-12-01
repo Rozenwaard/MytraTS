@@ -29,6 +29,7 @@ from routers.tickets import tickets_router
 from routers.ulr import ulr_router
 from routers.rks import rks_router
 from routers.rks_mobile import mobile_router
+from routers.owntask import own_task_router
 from routers.mytrago_update import mytrago_update_router
 from routers.upload import upload_router
 from routers.users import users_router
@@ -65,6 +66,7 @@ app = Litestar(
         help_router,
         ulr_router,
         rks_router,
+        own_task_router,
         mobile_router,
         mytrago_update_router,
     ],

@@ -10,6 +10,9 @@
 	import { Card, CardContent, CardDescription, CardHeader } from '$lib/components/ui/card';
 	import X from '@lucide/svelte/icons/x';
 	import QRCode from 'qrcode';
+	import OwnExecution from '$lib/components/owntask/execution.svelte';
+
+	let tab = $state<'tasks' | 'app'>('tasks');
 
 	const query = createQuery<{ workers: MytragoWorker[] }>(
 		toStore(() => ({
@@ -163,6 +166,29 @@
 	}
 </script>
 
+<div class="flex h-full flex-col">
+	<div class="flex shrink-0 gap-1 border-b px-4 pt-2">
+		<button
+			type="button"
+			class={`border-b-2 px-4 py-2 text-sm font-medium ${tab === 'tasks' ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+			onclick={() => (tab = 'tasks')}
+		>
+			Задания
+		</button>
+		<button
+			type="button"
+			class={`border-b-2 px-4 py-2 text-sm font-medium ${tab === 'app' ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+			onclick={() => (tab = 'app')}
+		>
+			Приложение
+		</button>
+	</div>
+
+	{#if tab === 'tasks'}
+		<div class="min-h-0 flex-1 overflow-hidden">
+			<OwnExecution />
+		</div>
+	{:else}
 <div class="h-full overflow-auto p-4">
 	<div class="mx-auto max-w-6xl space-y-4">
 		<Card>
@@ -253,6 +279,8 @@
 			</CardContent>
 		</Card>
 	</div>
+</div>
+	{/if}
 </div>
 
 {#if enroll}
