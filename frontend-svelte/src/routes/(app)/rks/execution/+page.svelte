@@ -792,8 +792,7 @@
 								<div class="grid grid-cols-1 gap-x-6 gap-y-4 py-2 sm:grid-cols-2 lg:grid-cols-4">
 										{#each GROUPS as group (group.title)}
 											<div class="space-y-2">
-												{#each group.fields as f (f.label)}
-													<div class="text-sm">
+												{#each group.fields as f (f.label)}													<div class="text-sm">
 														{#if f.edit === 'checkbox'}
 															<label class="flex items-center gap-1.5">
 																<input type="checkbox" class="size-4 cursor-pointer accent-primary" checked={row.violations === 'Да'} disabled={isLocked(row)} onchange={(e) => save(row, { violations: (e.currentTarget as HTMLInputElement).checked ? 'Да' : 'Нет' })} />
@@ -835,18 +834,22 @@
 														{/if}
 													</div>
 												{/each}
+												{#if group.title === 'Исполнение'}
+													<div class="mt-2 flex flex-wrap gap-2">
+														<Button size="sm" variant="outline" onclick={(e) => { e.stopPropagation(); openReport(row); }}>
+															<FileText class="size-4" />
+															Отчёт
+														</Button>
+														<Button size="sm" variant="outline" onclick={(e) => { e.stopPropagation(); openPhotos(row); }}>
+															<Images class="size-4" />
+															Фото
+														</Button>
+													</div>
+												{/if}
 											</div>
 										{/each}
 									</div>
 									<div class="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
-										<Button size="sm" variant="outline" onclick={(e) => { e.stopPropagation(); openReport(row); }}>
-											<FileText class="size-4" />
-											Отчёт
-										</Button>
-										<Button size="sm" variant="outline" onclick={(e) => { e.stopPropagation(); openPhotos(row); }}>
-											<Images class="size-4" />
-											Фото
-										</Button>
 										{#if row.reestr_number && row.reestr_number !== 'Отклонён'}
 											<Button size="sm" variant="destructive" onclick={() => resetReestr(row)}>
 												<Trash2 class="size-4" />
