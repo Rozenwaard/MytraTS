@@ -95,7 +95,7 @@
 		screen = 'point';
 	}
 	let actPhotoTaken = $state(false);
-	let actNoticeHidden = $state(false);
+	let actNoticeAcknowledged = $state(false);
 	let photoBusy = false;
 
 	async function takeActPhoto() {
@@ -485,7 +485,7 @@
 		if (task) {
 			puLat = task.lat;
 			puLng = task.lng;
-			actNoticeHidden = false;
+			actNoticeAcknowledged = false;
 		}
 	}
 
@@ -679,12 +679,12 @@
 					<span
 						class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-sm font-medium text-amber-700"
 					>
-						<CalendarDays class="size-3.5" /> {shortDue(task.due_date)}
+						<CalendarDays class="size-3.5 text-[#ae8d6e]" /> {shortDue(task.due_date)}
 					</span>
 				{/if}
 				{#each task.tags ?? [] as tag (tag)}
 					<span class="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-sm font-medium {tagTone(tag)}">
-						<TagIcon class="size-3.5" /> #{tag}
+						<TagIcon class="size-3.5 text-[#8f8740]" /> #{tag}
 					</span>
 				{/each}
 			</div>
@@ -753,12 +753,12 @@
 					<span
 						class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-sm font-medium text-amber-700"
 					>
-						<CalendarDays class="size-3.5" /> {shortDue(task.due_date)}
+						<CalendarDays class="size-3.5 text-[#ae8d6e]" /> {shortDue(task.due_date)}
 					</span>
 				{/if}
 				{#each task.tags ?? [] as tag (tag)}
 					<span class="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-sm font-medium {tagTone(tag)}">
-						<TagIcon class="size-3.5" /> #{tag}
+						<TagIcon class="size-3.5 text-[#8f8740]" /> #{tag}
 					</span>
 				{/each}
 			</div>
@@ -1132,21 +1132,17 @@
 			{/if}
 
 			{#if pstage === 'act' && !reportReady}
-				{#if !actNoticeHidden}
-					<div class="mt-2 flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-						<span>Используйте бланк {task.customer || 'РЛЭ'}</span>
-						<Button size="sm" variant="outline" class="shrink-0 bg-white/70" onclick={() => (actNoticeHidden = true)}>ОК</Button>
+				{#if actNoticeAcknowledged}
+					<div class="mt-2 space-y-2">
+						<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
+							<span class="shrink-0 text-sm font-semibold">Составлен акт</span>
+							<span class="line-clamp-2 text-right text-xs text-muted-foreground">{actLabel(report.acts)}</span>
+						</div>
+						<Button variant="outline" class="w-full" onclick={takeActPhoto}>
+							{actPhotoTaken ? '✓ Фото акта' : 'Добавить фото акта'}
+						</Button>
 					</div>
 				{/if}
-				<div class="mt-2 space-y-2">
-					<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
-						<span class="shrink-0 text-sm font-semibold">Составлен акт</span>
-						<span class="line-clamp-2 text-right text-xs text-muted-foreground">{actLabel(report.acts)}</span>
-					</div>
-					<Button variant="outline" class="w-full" onclick={takeActPhoto}>
-						{actPhotoTaken ? '✓ Фото акта' : 'Добавить фото акта'}
-					</Button>
-				</div>
 			{/if}
 
 			{#if conflictOpen}
@@ -1210,17 +1206,12 @@
 				</div>
 			{/if}
 			{#if reportReady}
+				{#if actNoticeAcknowledged}
 				<div id="report-tail" class="mt-2 space-y-2">
 					{#if impossibleReason}
 						<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone('failure')}">
 							<span class="shrink-0 text-sm font-semibold">Невозможно провести проверку</span>
 							<span class="text-right text-xs text-muted-foreground">{impossibleReason}</span>
-						</div>
-					{/if}
-					{#if !actNoticeHidden}
-						<div class="flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-							<span>Используйте бланк {task.customer || 'РЛЭ'}</span>
-							<Button size="sm" variant="outline" class="shrink-0 bg-white/70" onclick={() => (actNoticeHidden = true)}>ОК</Button>
 						</div>
 					{/if}
 					<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
@@ -1260,17 +1251,13 @@
 					</div>
 					{#if error}<p class="mt-2 text-sm text-destructive">{error}</p>{/if}
 				</div>
+				{/if}
 			{/if}
 		</div>
 	{:else}
 		<div class="p-4 pb-28">
+			{#if actNoticeAcknowledged}
 			<div class="mb-3 space-y-2">
-				{#if !actNoticeHidden}
-					<div class="flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-						<span>Используйте бланк {task.customer || 'РЛЭ'}</span>
-						<Button size="sm" variant="outline" class="shrink-0 bg-white/70" onclick={() => (actNoticeHidden = true)}>ОК</Button>
-					</div>
-				{/if}
 				<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
 					<span class="shrink-0 text-sm font-semibold">Составлен акт</span>
 					<span class="line-clamp-2 text-right text-xs text-muted-foreground">{actLabel(report.acts)}</span>
@@ -1320,11 +1307,23 @@
 			>
 				<ChevronLeft class="size-4" /> Назад
 			</button>
+			{/if}
 		</div>
 	{/if}
 {/if}
 
 <Panels {panel} {report} {dicts} {models} {workType} onPhoto={(type) => addPhoto(type)} onClose={() => (panel = null)} />
+
+{#if !actNoticeAcknowledged && (pstage === 'act' || reportReady || screen === 'report')}
+	<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+		<div class="w-full max-w-sm rounded-xl border bg-background p-4 shadow-xl" role="dialog" aria-modal="true">
+			<p class="text-base font-semibold">Используйте бланк {task?.customer || 'РЛЭ'}.</p>
+			<div class="mt-4 flex justify-end">
+				<Button onclick={() => (actNoticeAcknowledged = true)}>ОК</Button>
+			</div>
+		</div>
+	</div>
+{/if}
 
 {#if commentOpen}
 	<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onclick={() => (commentOpen = false)}>
