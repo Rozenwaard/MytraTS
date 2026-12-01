@@ -44,6 +44,7 @@ export interface MobileTask {
 	nedopusk_count: number;
 	letter_number: string | null;
 	note: string | null;
+	tags: string[];
 	norm: number;
 }
 

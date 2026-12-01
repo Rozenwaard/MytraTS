@@ -245,6 +245,15 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
                 f"UPDATE rks_task SET status = :st WHERE task_number IN ({names})"),
                 {"st": STATUS_MP, **params})
 
+        own_rows = (await sand_session.execute(text(
+            "SELECT o.*, "
+            "(SELECT r.result FROM rks_mobile_reports r WHERE r.task_number = o.task_number "
+            " ORDER BY r.submitted_at DESC LIMIT 1) AS last_result, "
+            "(SELECT COUNT(*) FROM rks_mobile_reports r WHERE r.task_number = o.task_number "
+            " AND r.result = 'недопуск') AS nedopusk_count "
+            "FROM owntask o WHERE o.assignee = :fn AND o.status IN ('Назначено', 'В работе') "
+            "ORDER BY o.id"), {"fn": full_name})).mappings().all()
+
         await sand_session.execute(text(
             "UPDATE rks_devices SET last_seen_at = :ts WHERE id = :id"),
             {"ts": _now(), "id": auth["device"]["id"]})
@@ -289,8 +298,33 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
         "contract_number": r["contract_number"], "energy_object_code": r["energy_object_code"], "fl_yul": r["fl_yul"], "phone": r["phone"],
         "last_result": r["last_result"], "nedopusk_count": r["nedopusk_count"],
         "letter_number": r["letter_number"], "note": r["note"],
+        "tags": [],
         "norm": base_by_short.get(resolve_short(r["work_type"], r["task_type"], r["phase"]), 0),
     } for r in rows]
+
+    for r in own_rows:
+        try:
+            tags = json.loads(r["tag"]) if r["tag"] else []
+            if not isinstance(tags, list):
+                tags = [str(tags)]
+        except Exception:
+            tags = [x.strip() for x in str(r["tag"] or "").split(",") if x.strip()]
+        tags = [str(t).strip() for t in tags if str(t).strip()]
+        tasks.append({
+            "task_number": r["task_number"], "work_type": r["work_type"], "customer": "РЛЭ",
+            "task_type": r["task_type"], "phase": r["phase"],
+            "due_date": r["due_date"], "status": r["status"],
+            "subscriber_name": r["consumer_name"], "address": r["address"],
+            "admin_district": r["settlement"] or r["district"],
+            "lat": r["lat"], "lng": r["lng"], "coord_source": r["coord_source"],
+            "meter_serial": r["meter_serial"], "meter_model": r["meter_model"],
+            "contract_number": r["contract_number"], "energy_object_code": r["tu_id"],
+            "fl_yul": r["fl_yul"], "phone": r["phone_mobile"] or r["phone_notify"],
+            "last_result": r["last_result"], "nedopusk_count": r["nedopusk_count"],
+            "letter_number": r["note"], "note": r["note"],
+            "tags": tags,
+            "norm": base_by_short.get(resolve_short(r["work_type"], r["task_type"], r["phase"]), 0),
+        })
 
     return Response(content=json.dumps(
         {"tasks": tasks, "dicts": dicts, "alcor": alcor,
@@ -319,19 +353,31 @@ async def api_m_reports(request: Request, db_session: AsyncSession,
         task_row = (await sand_session.execute(text(
             "SELECT status FROM rks_task WHERE task_number = :tn"),
             {"tn": task_number})).mappings().first()
+        own_task = None
         if task_row is None:
-            return Response(content=json.dumps({"error": "Задание не найдено", "closed": True}, ensure_ascii=False),
-                            media_type="application/json", status_code=404)
-        if task_row["status"] in (STATUS_DONE, STATUS_SENT):
-            return Response(content=json.dumps({"error": "Задание уже выполнено или отправлено", "closed": True}, ensure_ascii=False),
-                            media_type="application/json", status_code=409)
-        # Работник должен быть в наборе исполнителей задания.
-        is_assigned = (await sand_session.execute(text(
-            "SELECT 1 FROM rks_task_assignees WHERE task_number = :tn AND assignee = :fn"),
-            {"tn": task_number, "fn": auth["user"]["full_name"]})).scalar()
-        if not is_assigned:
-            return Response(content=json.dumps({"error": "Задание передано другому исполнителю", "closed": True}, ensure_ascii=False),
-                            media_type="application/json", status_code=409)
+            own_task = (await sand_session.execute(text(
+                "SELECT status, assignee FROM owntask WHERE task_number = :tn"),
+                {"tn": task_number})).mappings().first()
+            if own_task is None:
+                return Response(content=json.dumps({"error": "Задание не найдено", "closed": True}, ensure_ascii=False),
+                                media_type="application/json", status_code=404)
+            if own_task["status"] in ("Выполнено", "Отправлено"):
+                return Response(content=json.dumps({"error": "Задание уже выполнено или отправлено", "closed": True}, ensure_ascii=False),
+                                media_type="application/json", status_code=409)
+            if own_task["assignee"] != auth["user"]["full_name"]:
+                return Response(content=json.dumps({"error": "Задание передано другому исполнителю", "closed": True}, ensure_ascii=False),
+                                media_type="application/json", status_code=409)
+        else:
+            if task_row["status"] in (STATUS_DONE, STATUS_SENT):
+                return Response(content=json.dumps({"error": "Задание уже выполнено или отправлено", "closed": True}, ensure_ascii=False),
+                                media_type="application/json", status_code=409)
+            # Работник должен быть в наборе исполнителей задания.
+            is_assigned = (await sand_session.execute(text(
+                "SELECT 1 FROM rks_task_assignees WHERE task_number = :tn AND assignee = :fn"),
+                {"tn": task_number, "fn": auth["user"]["full_name"]})).scalar()
+            if not is_assigned:
+                return Response(content=json.dumps({"error": "Задание передано другому исполнителю", "closed": True}, ensure_ascii=False),
+                                media_type="application/json", status_code=409)
 
         dup = (await sand_session.execute(text(
             "SELECT client_op_id FROM rks_mobile_reports WHERE client_op_id = :cid"),
@@ -351,19 +397,31 @@ async def api_m_reports(request: Request, db_session: AsyncSession,
 
         report_status = (data.get("status") or "").strip()
         new_task_status = STATUS_DONE if report_status == "выполнено" else STATUS_IN_WORK
-        await sand_session.execute(text(
-            "UPDATE rks_task SET status = :st WHERE task_number = :tn"),
-            {"st": new_task_status, "tn": task_number})
+        if own_task is not None:
+            await sand_session.execute(text(
+                "UPDATE owntask SET status = :st, updated_at = :ts WHERE task_number = :tn"),
+                {"st": "Выполнено" if report_status == "выполнено" else "В работе",
+                 "ts": _now(), "tn": task_number})
+        else:
+            await sand_session.execute(text(
+                "UPDATE rks_task SET status = :st WHERE task_number = :tn"),
+                {"st": new_task_status, "tn": task_number})
 
         # Место ПУ, уточнённое исполнителем в отчёте, сразу становится актуальной
         # привязкой точки (даже если отчёт — недопуск; задание остаётся в работе).
         pu_lat = data.get("pu_lat")
         pu_lng = data.get("pu_lng")
         if pu_lat is not None and pu_lng is not None:
-            await sand_session.execute(text(
-                "UPDATE rks_consumer_point SET lat = :lat, lng = :lng, coord_source = 'report', "
-                "coord_updated_at = :ts WHERE id = (SELECT point_id FROM rks_task WHERE task_number = :tn)"),
-                {"lat": pu_lat, "lng": pu_lng, "ts": _now(), "tn": task_number})
+            if own_task is not None:
+                await sand_session.execute(text(
+                    "UPDATE owntask SET lat = :lat, lng = :lng, coord_source = 'report', "
+                    "coord_updated_at = :ts WHERE task_number = :tn"),
+                    {"lat": pu_lat, "lng": pu_lng, "ts": _now(), "tn": task_number})
+            else:
+                await sand_session.execute(text(
+                    "UPDATE rks_consumer_point SET lat = :lat, lng = :lng, coord_source = 'report', "
+                    "coord_updated_at = :ts WHERE id = (SELECT point_id FROM rks_task WHERE task_number = :tn)"),
+                    {"lat": pu_lat, "lng": pu_lng, "ts": _now(), "tn": task_number})
 
         await sand_session.execute(text(
             "INSERT INTO rks_event_log (device_id, event_type, payload, created_at) "

@@ -9,6 +9,7 @@
 	import { displayWorkType } from '$lib/mobile/worktype';
 	import MapIcon from '@lucide/svelte/icons/map';
 	import CalendarDays from '@lucide/svelte/icons/calendar-days';
+	import TagIcon from '@lucide/svelte/icons/tag';
 	import Ban from '@lucide/svelte/icons/ban';
 	import { Button } from '$lib/components/ui/button';
 
@@ -19,21 +20,25 @@
 	let search = $state('');
 	let workFilter = $state('');
 	let districtFilter = $state('');
+	let tagFilter = $state('');
 	let filtersOpen = $state(false);
 	let draftWork = $state('');
 	let draftDistrict = $state('');
+	let draftTag = $state('');
 
-	const activeFilterCount = $derived((workFilter ? 1 : 0) + (districtFilter ? 1 : 0));
+	const activeFilterCount = $derived((workFilter ? 1 : 0) + (districtFilter ? 1 : 0) + (tagFilter ? 1 : 0));
 
 	function openFilters() {
 		draftWork = workFilter;
 		draftDistrict = districtFilter;
+		draftTag = tagFilter;
 		filtersOpen = true;
 	}
 
 	function applyFilters() {
 		workFilter = draftWork;
 		districtFilter = draftDistrict;
+		tagFilter = draftTag;
 		filtersOpen = false;
 	}
 
@@ -41,6 +46,7 @@
 		search = '';
 		workFilter = '';
 		districtFilter = '';
+		tagFilter = '';
 	}
 
 	async function load(showSpinner = true) {
@@ -79,7 +85,12 @@
 			a.localeCompare(b, 'ru')
 		)
 	);
-	const hasFilters = $derived(!!search.trim() || !!workFilter || !!districtFilter);
+	const tagOptions = $derived(
+		[...new Set(visibleTasks.flatMap((t) => t.tags ?? []).filter((v): v is string => !!v))].sort((a, b) =>
+			a.localeCompare(b, 'ru')
+		)
+	);
+	const hasFilters = $derived(!!search.trim() || !!workFilter || !!districtFilter || !!tagFilter);
 	const unfinishedCount = $derived(visibleTasks.length);
 
 	function formatShortDue(value: string | null): string {
@@ -93,6 +104,7 @@
 		return visibleTasks.filter((t) => {
 			if (workFilter && t.work_type !== workFilter) return false;
 			if (districtFilter && t.admin_district !== districtFilter) return false;
+			if (tagFilter && !(t.tags ?? []).includes(tagFilter)) return false;
 			if (!q) return true;
 			return [t.address, t.task_number, t.energy_object_code]
 				.filter(Boolean)
@@ -172,7 +184,7 @@
 			</button>
 		</div>
 
-		{#if workFilter || districtFilter}
+		{#if workFilter || districtFilter || tagFilter}
 			<div class="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
 				{#if workFilter}
 					<span class="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1">
@@ -184,6 +196,12 @@
 					<span class="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1">
 						{districtFilter}
 						<button onclick={() => (districtFilter = '')} aria-label="Убрать фильтр">×</button>
+					</span>
+				{/if}
+				{#if tagFilter}
+					<span class="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1">
+						#{tagFilter}
+						<button onclick={() => (tagFilter = '')} aria-label="Убрать фильтр">×</button>
 					</span>
 				{/if}
 				<button class="text-primary" onclick={clearAll}>Сбросить</button>
@@ -220,24 +238,29 @@
 					class="cursor-pointer rounded-lg border bg-card p-3 transition-colors hover:bg-accent"
 				>
 					<div class="flex items-start justify-between gap-2">
-						<div class="flex min-w-0 items-center gap-1.5">
+						<div class="flex min-w-0 flex-wrap items-center gap-1.5">
 							<span class="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
 								{t.task_number}
 							</span>
 							<span class="min-w-0 text-sm font-semibold">{displayWorkType(t.work_type)}</span>
 						</div>
-						<div class="flex shrink-0 flex-col items-end gap-1">
-							<span class="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
-								{t.customer || 'РЛЭ'}
+						<span class="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+							{t.customer || 'РЛЭ'}
+						</span>
+					</div>
+					<div class="mt-1 flex flex-wrap items-center gap-1.5">
+						{#if t.due_date}
+							<span
+								class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700"
+							>
+								<CalendarDays class="size-3" /> {formatShortDue(t.due_date)}
 							</span>
-							{#if t.due_date}
-								<span
-									class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700"
-								>
-									<CalendarDays class="size-3" /> {formatShortDue(t.due_date)}
-								</span>
-							{/if}
-						</div>
+						{/if}
+						{#each t.tags ?? [] as tag (tag)}
+							<span class="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+								<TagIcon class="size-3" /> #{tag}
+							</span>
+						{/each}
 					</div>
 					<div class="mt-1 text-sm">{t.subscriber_name || '—'}</div>
 					<div class="text-xs text-muted-foreground">{t.address || '—'}</div>
@@ -315,6 +338,26 @@
 				</div>
 
 				<div class="mb-4">
+					<div class="mb-1 text-xs font-semibold text-muted-foreground">ТЭГ</div>
+					<button
+						class="flex w-full items-center justify-between py-2 text-left text-sm"
+						onclick={() => (draftTag = '')}
+					>
+						<span>Все теги</span>
+						{#if !draftTag}<span class="text-primary">✓</span>{/if}
+					</button>
+					{#each tagOptions as tag}
+						<button
+							class="flex w-full items-center justify-between py-2 text-left text-sm"
+							onclick={() => (draftTag = tag)}
+						>
+							<span>#{tag}</span>
+							{#if draftTag === tag}<span class="text-primary">✓</span>{/if}
+						</button>
+					{/each}
+				</div>
+
+				<div class="mb-4">
 					<div class="mb-1 text-xs font-semibold text-muted-foreground">ПОСЕЛЕНИЕ</div>
 					<button
 						class="flex w-full items-center justify-between py-2 text-left text-sm"
@@ -341,6 +384,7 @@
 						onclick={() => {
 							draftWork = '';
 							draftDistrict = '';
+							draftTag = '';
 						}}
 					>
 						Сбросить

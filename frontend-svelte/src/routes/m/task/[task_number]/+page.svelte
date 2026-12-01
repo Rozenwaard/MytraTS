@@ -18,6 +18,7 @@
 	import { validPhones } from '$lib/mobile/phone';
 	import { displayWorkType } from '$lib/mobile/worktype';
 	import CalendarDays from '@lucide/svelte/icons/calendar-days';
+	import TagIcon from '@lucide/svelte/icons/tag';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 
 	const taskNumber = $derived(page.params.task_number ?? '');
@@ -678,6 +679,11 @@
 						<CalendarDays class="size-3.5" /> {shortDue(task.due_date)}
 					</span>
 				{/if}
+				{#each task.tags ?? [] as tag (tag)}
+					<span class="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-sm font-medium text-muted-foreground">
+						<TagIcon class="size-3.5" /> #{tag}
+					</span>
+				{/each}
 			</div>
 			<div class="mb-3">
 				<div class="text-sm font-semibold">{task.subscriber_name ?? '—'}</div>
@@ -747,6 +753,11 @@
 						<CalendarDays class="size-3.5" /> {shortDue(task.due_date)}
 					</span>
 				{/if}
+				{#each task.tags ?? [] as tag (tag)}
+					<span class="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-sm font-medium text-muted-foreground">
+						<TagIcon class="size-3.5" /> #{tag}
+					</span>
+				{/each}
 			</div>
 			<div class={impossibleReason ? 'hidden' : ''}>
 			{#if pstage === 'status'}
