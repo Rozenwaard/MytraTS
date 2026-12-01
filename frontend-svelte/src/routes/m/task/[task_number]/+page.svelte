@@ -672,7 +672,7 @@
 				<span class="rounded-full bg-muted px-2.5 py-1 text-sm font-medium text-muted-foreground">
 					{displayWorkType(workType)}
 				</span>
-				<span class="rounded-full bg-muted px-2.5 py-1 text-sm font-medium text-muted-foreground">
+				<span class="rounded-full border border-[#85956e] bg-[#85956e] px-2.5 py-1 text-sm font-medium text-white">
 					{task.customer || 'РЛЭ'}
 				</span>
 				{#if task.due_date}
@@ -746,7 +746,7 @@
 				<span class="rounded-full bg-muted px-2.5 py-1 text-sm font-medium text-muted-foreground">
 					{displayWorkType(workType)}
 				</span>
-				<span class="rounded-full bg-muted px-2.5 py-1 text-sm font-medium text-muted-foreground">
+				<span class="rounded-full border border-[#85956e] bg-[#85956e] px-2.5 py-1 text-sm font-medium text-white">
 					{task.customer || 'РЛЭ'}
 				</span>
 				{#if task.due_date}
@@ -1316,10 +1316,10 @@
 
 {#if !actNoticeAcknowledged && (pstage === 'act' || reportReady || screen === 'report')}
 	<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-		<div class="w-full max-w-sm rounded-xl border bg-background p-4 shadow-xl" role="dialog" aria-modal="true">
-			<p class="text-base font-semibold">Используйте бланк {task?.customer || 'РЛЭ'}.</p>
-			<div class="mt-4 flex justify-end">
-				<Button onclick={() => (actNoticeAcknowledged = true)}>ОК</Button>
+		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-5 py-4 shadow-2xl" role="dialog" aria-modal="true">
+			<div class="flex items-center justify-between gap-3">
+				<p class="text-lg font-semibold leading-tight">Используйте бланк {task?.customer || 'РЛЭ'}</p>
+				<Button class="shrink-0" onclick={() => (actNoticeAcknowledged = true)}>ОК</Button>
 			</div>
 		</div>
 	</div>

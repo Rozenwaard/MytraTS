@@ -243,15 +243,15 @@
 							<span
 								class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700"
 							>
-								<CalendarDays class="size-3" /> {formatShortDue(t.due_date)}
+								<CalendarDays class="size-3 text-[#ae8d6e]" /> {formatShortDue(t.due_date)}
 							</span>
 						{/if}
-						<span class="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+						<span class="rounded-full border border-[#85956e] bg-[#85956e] px-2 py-0.5 text-[11px] text-white">
 							{t.customer || 'РЛЭ'}
 						</span>
 						{#each t.tags ?? [] as tag (tag)}
 							<span class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] {tagTone(tag)}">
-								<TagIcon class="size-3" /> #{tag}
+								<TagIcon class="size-3 text-[#8f8740]" /> #{tag}
 							</span>
 						{/each}
 					</div>
