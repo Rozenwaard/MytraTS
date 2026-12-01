@@ -668,23 +668,23 @@
 		{@const phones = validPhones(task.phone)}
 		<div class="p-4 pb-24">
 			<div class="mb-3 flex flex-wrap items-center gap-1.5">
-				<span class="rounded-full bg-muted px-2.5 py-1 text-sm font-medium text-muted-foreground">{taskNumber}</span>
-				<span class="rounded-full bg-muted px-2.5 py-1 text-sm font-medium text-muted-foreground">
+				<span class="rounded-full bg-muted px-2.5 py-1 text-[15px] font-medium text-muted-foreground">{taskNumber}</span>
+				<span class="rounded-full bg-muted px-2.5 py-1 text-[15px] font-medium text-muted-foreground">
 					{displayWorkType(workType)}
 				</span>
-				<span class="rounded-full border border-[#85956e] bg-[#85956e] px-2.5 py-1 text-sm font-medium text-white">
+				<span class="rounded-full border border-[#85956e] bg-[#85956e] px-2.5 py-1 text-[15px] font-semibold text-white">
 					{task.customer || 'РЛЭ'}
 				</span>
 				{#if task.due_date}
 					<span
-						class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-sm font-medium text-amber-700"
+						class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-[15px] font-medium text-amber-700"
 					>
 						<CalendarDays class="size-3.5 text-[#ae8d6e]" /> {shortDue(task.due_date)}
 					</span>
 				{/if}
 				{#each task.tags ?? [] as tag (tag)}
-					<span class="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-sm font-medium {tagTone(tag)}">
-						<TagIcon class="size-3.5 text-[#8f8740]" /> #{tag}
+					<span class="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[15px] font-medium {tagTone(tag)}">
+						<TagIcon class="size-3.5 text-[#8f8740]" /> {tag}
 					</span>
 				{/each}
 			</div>
@@ -742,23 +742,23 @@
 			<div
 				class="sticky top-0 z-10 -mx-4 mb-2 flex flex-wrap items-center gap-1.5 bg-background/95 px-4 py-2 backdrop-blur"
 			>
-				<span class="rounded-full bg-muted px-2.5 py-1 text-sm font-medium text-muted-foreground">{taskNumber}</span>
-				<span class="rounded-full bg-muted px-2.5 py-1 text-sm font-medium text-muted-foreground">
+				<span class="rounded-full bg-muted px-2.5 py-1 text-[15px] font-medium text-muted-foreground">{taskNumber}</span>
+				<span class="rounded-full bg-muted px-2.5 py-1 text-[15px] font-medium text-muted-foreground">
 					{displayWorkType(workType)}
 				</span>
-				<span class="rounded-full border border-[#85956e] bg-[#85956e] px-2.5 py-1 text-sm font-medium text-white">
+				<span class="rounded-full border border-[#85956e] bg-[#85956e] px-2.5 py-1 text-[15px] font-semibold text-white">
 					{task.customer || 'РЛЭ'}
 				</span>
 				{#if task.due_date}
 					<span
-						class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-sm font-medium text-amber-700"
+						class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-[15px] font-medium text-amber-700"
 					>
 						<CalendarDays class="size-3.5 text-[#ae8d6e]" /> {shortDue(task.due_date)}
 					</span>
 				{/if}
 				{#each task.tags ?? [] as tag (tag)}
-					<span class="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-sm font-medium {tagTone(tag)}">
-						<TagIcon class="size-3.5 text-[#8f8740]" /> #{tag}
+					<span class="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[15px] font-medium {tagTone(tag)}">
+						<TagIcon class="size-3.5 text-[#8f8740]" /> {tag}
 					</span>
 				{/each}
 			</div>

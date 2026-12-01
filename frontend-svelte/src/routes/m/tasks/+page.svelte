@@ -201,7 +201,7 @@
 				{/if}
 				{#if tagFilter}
 					<span class="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1">
-						#{tagFilter}
+						{tagFilter}
 						<button onclick={() => (tagFilter = '')} aria-label="Убрать фильтр">×</button>
 					</span>
 				{/if}
@@ -241,41 +241,40 @@
 					<div class="flex flex-wrap items-center gap-1.5">
 						{#if t.due_date}
 							<span
-								class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700"
+								class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[12px] font-medium text-amber-700"
 							>
 								<CalendarDays class="size-3 text-[#ae8d6e]" /> {formatShortDue(t.due_date)}
 							</span>
 						{/if}
-						<span class="rounded-full border border-[#85956e] bg-[#85956e] px-2 py-0.5 text-[11px] text-white">
+						<span class="rounded-full border border-[#85956e] bg-[#85956e] px-2 py-0.5 text-[12px] font-semibold text-white">
 							{t.customer || 'РЛЭ'}
 						</span>
 						{#each t.tags ?? [] as tag (tag)}
-							<span class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] {tagTone(tag)}">
-								<TagIcon class="size-3 text-[#8f8740]" /> #{tag}
+							<span class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[12px] {tagTone(tag)}">
+								<TagIcon class="size-3 text-[#8f8740]" /> {tag}
 							</span>
 						{/each}
 					</div>
 					<div class="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
-						<span class="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+						<span class="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[12px] text-muted-foreground">
 							{t.task_number}
 						</span>
-						<span class="min-w-0 text-sm font-semibold">{displayWorkType(t.work_type)}</span>
+						<span class="min-w-0 text-[15px] font-semibold">{displayWorkType(t.work_type)}</span>
 					</div>
-					<div class="mt-1 text-sm">{t.subscriber_name || '—'}</div>
-					<div class="text-xs text-muted-foreground">{t.address || '—'}</div>
-					{#if t.admin_district}
-						<div class="text-xs text-muted-foreground">{t.admin_district}</div>
-					{/if}
-					<div class="mt-1 flex flex-wrap gap-x-3 gap-y-1">
-						{#each phones as ph}
-							<a
-								href={`tel:${ph.replace(/[^\d+]/g, '')}`}
-								onclick={(e) => e.stopPropagation()}
-								class="text-sm text-primary underline underline-offset-2"
-							>
-								{ph}
-							</a>
-						{/each}
+					<div class="mt-2 border-t pt-2">
+						<div class="text-sm">{t.subscriber_name || '—'}</div>
+						<div class="text-xs text-muted-foreground">{t.address || '—'}</div>
+						<div class="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+							{#each phones as ph}
+								<a
+									href={`tel:${ph.replace(/[^\d+]/g, '')}`}
+									onclick={(e) => e.stopPropagation()}
+									class="text-sm text-primary underline underline-offset-2"
+								>
+									{ph}
+								</a>
+							{/each}
+						</div>
 					</div>
 					<div class="mt-2 flex items-center justify-between border-t pt-2">
 						<button
@@ -283,7 +282,7 @@
 								e.stopPropagation();
 								returnObjectNotFound(t.task_number);
 							}}
-							class="text-xs text-destructive underline underline-offset-2"
+							class="text-xs font-medium text-amber-600 underline underline-offset-2"
 						>
 							Объект не найден
 						</button>
@@ -350,7 +349,7 @@
 							class="flex w-full items-center justify-between py-2 text-left text-sm"
 							onclick={() => (draftTag = tag)}
 						>
-							<span>#{tag}</span>
+							<span>{tag}</span>
 							{#if draftTag === tag}<span class="text-primary">✓</span>{/if}
 						</button>
 					{/each}
