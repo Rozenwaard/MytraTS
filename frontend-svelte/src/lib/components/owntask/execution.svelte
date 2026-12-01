@@ -2,7 +2,7 @@
 	import { createQuery } from '@tanstack/svelte-query';
 	import { toStore, fromStore } from 'svelte/store';
 	import { queryClient } from '$lib/query';
-	import { fetchOwnExecution as fetchRksExecution, updateOwnExecution as updateRksExecution, bulkAssignOwn as bulkAssign, createOwnReestr as createRksReestr, resetOwnReestr as resetRksReestr, changeOwnTaskReport as changeRksTaskReport, fetchOwnOptions as fetchRksOptions, fetchOwnObjectPoints as fetchObjectPoints, addOwnPoint as addPoint, removeOwnControl as removeControl, fetchOwnTaskReport as fetchRksTaskReport, fetchOwnTaskPhotos as fetchRksTaskPhotos, type OwnTask as RksTask, type OwnOptions as RksOptions, type OwnObjectPoint as ObjectPoint, type OwnTaskReport as RksTaskReport, type OwnTaskPhoto as RksTaskPhoto } from '$lib/api/owntask';
+	import { fetchOwnExecution as fetchRksExecution, updateOwnExecution as updateRksExecution, bulkAssignOwn as bulkAssign, createOwnReestr as createRksReestr, resetOwnReestr as resetRksReestr, changeOwnTaskReport as changeRksTaskReport, fetchOwnOptions as fetchRksOptions, fetchOwnObjectPoints as fetchObjectPoints, addOwnPoint as addPoint, removeOwnControl as removeControl, fetchOwnTaskReport as fetchRksTaskReport, fetchOwnTaskPhotos as fetchRksTaskPhotos, fetchOwnTags, addOwnTag, tagOwnTasks, type OwnTask as RksTask, type OwnOptions as RksOptions, type OwnObjectPoint as ObjectPoint, type OwnTaskReport as RksTaskReport, type OwnTaskPhoto as RksTaskPhoto } from '$lib/api/owntask';
 	import { assignmentLabel } from '$lib/api/rks';
 	import {
 		Table,
@@ -149,6 +149,12 @@
 	let assignOpen = $state(false);
 	let assignExecutors = $state<string[]>([]);
 	let assignBusy = $state(false);
+	let tagOpen = $state(false);
+	let tagValue = $state('');
+	let tagNew = $state('');
+	let tagOptions = $state<string[]>([]);
+	let tagBusy = $state(false);
+	let tagLoading = $state(false);
 
 	function resetFilters() {
 		searchQuery = '';
@@ -180,8 +186,8 @@
 			a.localeCompare(b, 'ru')
 		)
 	);
-	const tagOptions = $derived(
-		[...new Set(rows.map((r) => r.tag).filter((v): v is string => !!v))].sort((a, b) =>
+	const tagFilterOptions = $derived(
+		[...new Set(rows.flatMap((r) => r.tags ?? (r.tag ? [r.tag] : [])).filter((v): v is string => !!v))].sort((a, b) =>
 			a.localeCompare(b, 'ru')
 		)
 	);
@@ -259,6 +265,45 @@
 		}
 	}
 
+	async function openTagModal() {
+		if (selected.size === 0) return;
+		tagOpen = true;
+		tagLoading = true;
+		tagNew = '';
+		try {
+			tagOptions = await fetchOwnTags();
+			tagValue = tagOptions[0] ?? '';
+		} catch (e) {
+			toast(e instanceof Error ? e.message : 'Ошибка загрузки тегов');
+			tagOpen = false;
+		} finally {
+			tagLoading = false;
+		}
+	}
+
+	async function submitTag() {
+		const tag = tagNew.trim() || tagValue;
+		if (!tag || tag.length > 7) {
+			toast('Тег должен быть от 1 до 7 символов');
+			return;
+		}
+		tagBusy = true;
+		try {
+			let value = tag;
+			if (tagNew.trim()) value = await addOwnTag(tag);
+			const res = await tagOwnTasks([...selected], value);
+			toast(`Подписано заданий: ${res.updated}`);
+			tagOpen = false;
+			tagNew = '';
+			selected = new Set();
+			await queryClient.invalidateQueries({ queryKey: ['owntask-execution'] });
+		} catch (e) {
+			toast(e instanceof Error ? e.message : 'Ошибка подписывания');
+		} finally {
+			tagBusy = false;
+		}
+	}
+
 	const filteredRows = $derived.by(() => {
 		const q = searchQuery.trim().toLowerCase();
 		const wf = workTypeFilter;
@@ -271,7 +316,7 @@
 			if (sf && r.status !== sf) return false;
 			if (ef && !(r.assignees ?? []).includes(ef)) return false;
 			if (df && r.admin_district !== df) return false;
-			if (tf === '__none__' ? !!r.tag : tf && r.tag !== tf) return false;
+			if (tf === '__none__' ? !!(r.tags?.length || r.tag) : tf && !(r.tags ?? []).includes(tf)) return false;
 			if (!q) return true;
 			const reason = (r.visit_reason ?? '').toLowerCase();
 			const name = (r.subscriber_name ?? '').toLowerCase();
@@ -638,7 +683,7 @@
 			<select bind:value={tagFilter} class="h-8 rounded-md border border-input bg-background px-2 text-sm">
 				<option value="">Все теги</option>
 				<option value="__none__">Без тега</option>
-				{#each tagOptions as t}
+				{#each tagFilterOptions as t}
 					<option value={t}>{t}</option>
 				{/each}
 			</select>
@@ -667,6 +712,9 @@
 			</Button>
 			<Button variant="default" size="sm" disabled={assignTarget.length === 0} onclick={() => (assignOpen = true)}>
 				Назначить
+			</Button>
+			<Button variant="outline" size="sm" disabled={selected.size === 0} onclick={openTagModal}>
+				Подписать
 			</Button>
 		</div>
 	</div>
@@ -715,6 +763,37 @@
 					<Button variant="outline" size="sm" onclick={() => (assignOpen = false)}>Отмена</Button>
 					<Button size="sm" disabled={assignExecutors.length === 0 || assignBusy} onclick={submitAssign}>
 						{assignBusy ? 'Назначение…' : 'Назначить'}
+					</Button>
+				</div>
+			</div>
+		</div>
+	{/if}
+
+	{#if tagOpen}
+		<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+			<div class="w-full max-w-sm rounded-lg border bg-card p-4 shadow-lg">
+				<div class="mb-3 text-sm font-semibold">Подписать тегом ({selected.size})</div>
+				{#if tagLoading}
+					<p class="text-sm text-muted-foreground">Загрузка тегов…</p>
+				{:else}
+					<div class="mb-3 max-h-52 space-y-1 overflow-auto">
+						{#each tagOptions as t (t)}
+							<label class="flex items-center gap-2 py-1 text-sm">
+								<input type="radio" class="size-4 cursor-pointer accent-primary" bind:group={tagValue} value={t} />
+								<span>{t}</span>
+							</label>
+						{/each}
+						{#if tagOptions.length === 0}
+							<p class="text-sm text-muted-foreground">В справочнике пока нет тегов.</p>
+						{/if}
+					</div>
+					<Input bind:value={tagNew} maxlength={7} placeholder="Новый тег, до 7 символов" />
+					<p class="mt-1 text-xs text-muted-foreground">Новый тег добавится в справочник вашего подразделения.</p>
+				{/if}
+				<div class="mt-3 flex justify-end gap-2">
+					<Button variant="outline" size="sm" onclick={() => (tagOpen = false)}>Отмена</Button>
+					<Button size="sm" disabled={tagBusy || tagLoading || (!tagValue && !tagNew.trim())} onclick={submitTag}>
+						{tagBusy ? 'Подписываем…' : 'Подписать'}
 					</Button>
 				</div>
 			</div>

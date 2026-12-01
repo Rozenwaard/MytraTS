@@ -48,11 +48,19 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
     out = []
     for r in rows:
         executor = r["assignee"]
+        try:
+            tags = json.loads(r["tag"]) if r["tag"] else []
+            if not isinstance(tags, list):
+                tags = [str(tags)]
+        except Exception:
+            tags = [x.strip() for x in str(r["tag"] or "").split(",") if x.strip()]
+        tags = [str(t).strip() for t in tags if str(t).strip()]
         out.append({
             "task_number": r["task_number"], "task_source": "own", "task_type": r["task_type"],
             "work_type_in_task": r["work_type"], "created_at": r["created_at"],
             "due_date": r["due_date"], "customer": r["customer"],
-            "visit_reason": r["note"], "tag": r["tag"], "subscriber_type": r["fl_yul"],
+            "visit_reason": r["note"], "tag": ", ".join(tags) if tags else None,
+            "tags": tags, "subscriber_type": r["fl_yul"],
             "grid": r["grid"], "personal_account": r["contract_number"],
             "service_object_type": r["object_type"], "subscriber_name": r["consumer_name"],
             "address": r["address"], "admin_district": r["settlement"] or r["district"],
@@ -152,6 +160,87 @@ async def api_own_bulk_assign(request: Request, db_session: AsyncSession,
                     media_type="application/json")
 
 
+@get("/owntask/tags", guards=[require_auth])
+async def api_own_tags(request: Request, db_session: AsyncSession) -> Response:
+    await _require_admin(request, db_session)
+    user = await get_current_user(request, db_session)
+    dept = (user.dept if user else None) or "Отдел организации"
+    async with sand_session_factory() as sand_session:
+        await sand_session.execute(text(
+            "INSERT OR IGNORE INTO own_tag (department, tag, created_at) "
+            "VALUES (:dept, 'Неопрос', datetime('now'))"), {"dept": dept})
+        rows = (await sand_session.execute(text(
+            "SELECT tag FROM own_tag WHERE department = :dept ORDER BY tag"), {"dept": dept})).all()
+        await sand_session.commit()
+    return Response(content=json.dumps({"tags": [r[0] for r in rows]}, ensure_ascii=False),
+                    media_type="application/json")
+
+
+@post("/owntask/tags", guards=[require_auth])
+async def api_own_add_tag(request: Request, db_session: AsyncSession,
+                          data: dict = Body(media_type=RequestEncodingType.JSON)) -> Response:
+    await _require_admin(request, db_session)
+    user = await get_current_user(request, db_session)
+    dept = (user.dept if user else None) or "Отдел организации"
+    tag = (data.get("tag") or "").strip()
+    if not tag:
+        return Response(content=json.dumps({"error": "Пустой тег"}, ensure_ascii=False),
+                        media_type="application/json", status_code=400)
+    if len(tag) > 7:
+        return Response(content=json.dumps({"error": "Тег не длиннее 7 символов"}, ensure_ascii=False),
+                        media_type="application/json", status_code=400)
+    async with sand_session_factory() as sand_session:
+        await sand_session.execute(text(
+            "INSERT OR IGNORE INTO own_tag (department, tag, created_at) "
+            "VALUES (:dept, :tag, datetime('now'))"), {"dept": dept, "tag": tag})
+        await sand_session.commit()
+    return Response(content=json.dumps({"success": True, "tag": tag, "department": dept}, ensure_ascii=False),
+                    media_type="application/json")
+
+
+@post("/owntask/execution/tag", guards=[require_auth])
+async def api_own_tag_tasks(request: Request, db_session: AsyncSession,
+                            data: dict = Body(media_type=RequestEncodingType.JSON)) -> Response:
+    await _require_admin(request, db_session)
+    user = await get_current_user(request, db_session)
+    dept = (user.dept if user else None) or "Отдел организации"
+    tag = (data.get("tag") or "").strip()
+    task_numbers = [str(t).strip() for t in data.get("task_numbers", []) if t]
+    if not tag or len(tag) > 7:
+        return Response(content=json.dumps({"error": "Тег должен быть от 1 до 7 символов"}, ensure_ascii=False),
+                        media_type="application/json", status_code=400)
+    if not task_numbers:
+        return Response(content=json.dumps({"error": "Не выбраны задания"}, ensure_ascii=False),
+                        media_type="application/json", status_code=400)
+    async with sand_session_factory() as sand_session:
+        await sand_session.execute(text(
+            "INSERT OR IGNORE INTO own_tag (department, tag, created_at) "
+            "VALUES (:dept, :tag, datetime('now'))"), {"dept": dept, "tag": tag})
+        names = ", ".join(f":t{i}" for i in range(len(task_numbers)))
+        rows = (await sand_session.execute(text(
+            f"SELECT id, tag FROM owntask WHERE task_number IN ({names})"),
+            {f"t{i}": tn for i, tn in enumerate(task_numbers)})).all()
+        updated = 0
+        for row_id, raw in rows:
+            try:
+                tags = json.loads(raw) if raw else []
+                if not isinstance(tags, list):
+                    tags = [str(tags)]
+            except Exception:
+                tags = [x.strip() for x in str(raw or "").split(",") if x.strip()]
+            tags = [str(t).strip() for t in tags if str(t).strip()]
+            if tag not in tags:
+                tags.append(tag)
+            await sand_session.execute(text(
+                "UPDATE owntask SET tag=:tag, updated_at=datetime('now') WHERE id=:id"),
+                {"tag": json.dumps(tags, ensure_ascii=False), "id": row_id})
+            updated += 1
+        await sand_session.commit()
+    return Response(content=json.dumps({"success": True, "updated": updated}, ensure_ascii=False),
+                    media_type="application/json")
+
+
 own_task_router = Router("/api", route_handlers=[
     api_own_execution, api_own_options, api_own_update, api_own_bulk_assign,
+    api_own_tags, api_own_add_tag, api_own_tag_tasks,
 ])

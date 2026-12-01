@@ -59,6 +59,42 @@ export async function changeOwnTaskReport(taskNumber: string, taskReport: string
 	return res.json();
 }
 
+export async function fetchOwnTags(): Promise<string[]> {
+	const res = await fetch('/api/owntask/tags', { credentials: 'include' });
+	if (!res.ok) throw new Error('Не удалось получить теги');
+	const body = (await res.json()) as { tags: string[] };
+	return body.tags;
+}
+
+export async function addOwnTag(tag: string): Promise<string> {
+	const res = await fetch('/api/owntask/tags', {
+		method: 'POST',
+		credentials: 'include',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ tag })
+	});
+	if (!res.ok) {
+		const body = (await res.json().catch(() => ({}))) as { error?: string };
+		throw new Error(body.error ?? 'Ошибка добавления тега');
+	}
+	const body = (await res.json()) as { tag: string };
+	return body.tag;
+}
+
+export async function tagOwnTasks(taskNumbers: string[], tag: string): Promise<{ success: boolean; updated: number }> {
+	const res = await fetch('/api/owntask/execution/tag', {
+		method: 'POST',
+		credentials: 'include',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ task_numbers: taskNumbers, tag })
+	});
+	if (!res.ok) {
+		const body = (await res.json().catch(() => ({}))) as { error?: string };
+		throw new Error(body.error ?? 'Ошибка подписывания');
+	}
+	return res.json();
+}
+
 export async function fetchOwnOptions(): Promise<OwnOptions> {
 	const res = await fetch('/api/owntask/options', { credentials: 'include' });
 	if (!res.ok) throw new Error('Не удалось получить справочники');
