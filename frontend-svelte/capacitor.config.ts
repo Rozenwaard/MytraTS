@@ -9,6 +9,9 @@ const config = {
 	appId: 'ru.mytra.rks',
 	appName: 'MytraGo',
 	webDir: 'build',
+	android: {
+		allowMixedContent: true
+	},
 	// server: { url: 'http://192.168.1.10:5174', cleartext: true },
 	plugins: {
 		CapacitorGeolocation: {},
