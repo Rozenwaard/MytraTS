@@ -31,7 +31,8 @@ async def _require_admin(request: Request, db_session: AsyncSession) -> None:
 
 async def _executor_options(db_session: AsyncSession) -> list[str]:
     rows = await db_session.execute(text(
-        "SELECT full_name FROM users ORDER BY full_name"))
+        "SELECT full_name FROM users WHERE position IN "
+        "('Инженер 1 категории','Инженер 2 категории','Контролёр') ORDER BY full_name"))
     return [r[0] for r in rows]
 
 
