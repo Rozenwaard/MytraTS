@@ -65,7 +65,7 @@
 				{ key: 'created_at', label: 'Создано' },
 				{ key: 'visit_reason', label: 'Основание' },
 				{ key: 'task_type', label: 'Вид задания' },
-				{ key: 'grid', label: 'Сеть' }
+				{ key: 'tag', label: 'Тэг' }
 			]
 		},
 		{
@@ -75,7 +75,7 @@
 				{ key: 'contract_status', label: 'Тариф' },
 				{ key: 'service_object_type', label: 'Объект' },
 				{ key: 'personal_account', label: 'Номер ЭО' },
-				{ key: 'meter_status', label: 'Номер ТУ' }
+				{ key: 'grid', label: 'Сеть' }
 			]
 		},
 		{
@@ -142,6 +142,7 @@
 	let statusFilter = $state('');
 	let executorFilter = $state('');
 	let districtFilter = $state('');
+	let tagFilter = $state('');
 	let nearbyOpen = $state(false);
 	let nearbyZoom = $state(5);
 	let nearbyRef = $state<string | null>(null);
@@ -155,6 +156,7 @@
 		statusFilter = '';
 		executorFilter = '';
 		districtFilter = '';
+		tagFilter = '';
 		selected = new Set();
 	}
 
@@ -175,6 +177,11 @@
 	);
 	const districtOptions = $derived(
 		[...new Set(rows.map((r) => r.admin_district).filter((v): v is string => !!v))].sort((a, b) =>
+			a.localeCompare(b, 'ru')
+		)
+	);
+	const tagOptions = $derived(
+		[...new Set(rows.map((r) => r.tag).filter((v): v is string => !!v))].sort((a, b) =>
 			a.localeCompare(b, 'ru')
 		)
 	);
@@ -258,11 +265,13 @@
 		const sf = statusFilter;
 		const ef = executorFilter;
 		const df = districtFilter;
+		const tf = tagFilter;
 		return rows.filter((r) => {
 			if (wf && r.work_type_in_task !== wf) return false;
 			if (sf && r.status !== sf) return false;
 			if (ef && !(r.assignees ?? []).includes(ef)) return false;
 			if (df && r.admin_district !== df) return false;
+			if (tf === '__none__' ? !!r.tag : tf && r.tag !== tf) return false;
 			if (!q) return true;
 			const reason = (r.visit_reason ?? '').toLowerCase();
 			const name = (r.subscriber_name ?? '').toLowerCase();
@@ -309,6 +318,7 @@
 		void workTypeFilter;
 		void statusFilter;
 		void executorFilter;
+		void tagFilter;
 		page = 1;
 	});
 
@@ -616,13 +626,20 @@
 				<Search class="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
 				<Input bind:value={searchQuery} placeholder="Основание, Потребитель, Адрес, №ЭО" class="bg-background pl-8" />
 			</div>
-			<Button variant="outline" size="sm" disabled={!searchQuery && !workTypeFilter && !statusFilter && !executorFilter} onclick={resetFilters}>
+			<Button variant="outline" size="sm" disabled={!searchQuery && !workTypeFilter && !statusFilter && !executorFilter && !districtFilter && !tagFilter} onclick={resetFilters}>
 				Сбросить
 			</Button>
 			<select bind:value={workTypeFilter} class="h-8 rounded-md border border-input bg-background px-2 text-sm">
 				<option value="">Все поручения</option>
 				{#each workTypeOptions as w}
 					<option value={w}>{w}</option>
+				{/each}
+			</select>
+			<select bind:value={tagFilter} class="h-8 rounded-md border border-input bg-background px-2 text-sm">
+				<option value="">Все теги</option>
+				<option value="__none__">Без тега</option>
+				{#each tagOptions as t}
+					<option value={t}>{t}</option>
 				{/each}
 			</select>
 			<select bind:value={statusFilter} class="h-8 rounded-md border border-input bg-background px-2 text-sm">

@@ -52,7 +52,7 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
             "task_number": r["task_number"], "task_source": "own", "task_type": r["task_type"],
             "work_type_in_task": r["work_type"], "created_at": r["created_at"],
             "due_date": r["due_date"], "customer": r["customer"],
-            "visit_reason": r["note"], "subscriber_type": r["fl_yul"],
+            "visit_reason": r["note"], "tag": r["tag"], "subscriber_type": r["fl_yul"],
             "grid": r["grid"], "personal_account": r["contract_number"],
             "service_object_type": r["object_type"], "subscriber_name": r["consumer_name"],
             "address": r["address"], "admin_district": r["settlement"] or r["district"],

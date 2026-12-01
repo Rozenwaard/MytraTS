@@ -34,6 +34,7 @@ export type RksTask = {
 	due_date: string | null;
 	customer: string | null;
 	visit_reason: string | null;
+	tag?: string | null;
 	subscriber_type: string | null;
 	grid: string | null;
 	personal_account: string | null;
