@@ -2,7 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { browser } from '$app/environment';
 	import { page } from '$app/state';
-	import { loadMobileAuth, mobileAuth } from '$lib/mobile/auth.svelte';
+	import { loadMobileAuth, mobileAuth, getToken } from '$lib/mobile/auth.svelte';
 	import { setupAutoFlush } from '$lib/mobile/queue';
 	import { mobileApi } from '$lib/mobile/client';
 	import { AppUpdater, type AppVersionInfo } from '$lib/mobile/updater';
@@ -14,6 +14,8 @@
 	let menuOpen = $state(false);
 	let updating = $state(false);
 	let appVersion = $state('');
+	let updateAvailable = $state<AppVersionInfo | null>(null);
+	let updateDismissed = $state(false);
 
 	async function refreshVersion() {
 		if (!Capacitor.isNativePlatform()) return;
@@ -24,7 +26,37 @@
 		}
 	}
 
-	onMount(refreshVersion);
+	async function checkAvailableUpdate() {
+		if (!Capacitor.isNativePlatform() || !getToken()) return;
+		try {
+			const info = await mobileApi<AppVersionInfo>('/api/mytrago/version');
+			const current = await AppUpdater.getVersion();
+			if ((info.versionCode ?? 0) > current.versionCode && info.url) {
+				updateAvailable = info;
+				updateDismissed = false;
+			}
+		} catch {
+			/* нет сети — не мешаем работе */
+		}
+	}
+
+	async function installAvailable() {
+		if (!updateAvailable?.url) return;
+		updating = true;
+		try {
+			await AppUpdater.install({ url: updateAvailable.url, sha256: updateAvailable.sha256 });
+			updateAvailable = null;
+		} catch (e) {
+			alert('Не удалось обновить: ' + (e instanceof Error ? e.message : String(e)));
+		} finally {
+			updating = false;
+		}
+	}
+
+	onMount(() => {
+		refreshVersion();
+		void checkAvailableUpdate();
+	});
 	const isLogin = $derived(page.url.pathname === '/m/login');
 	const isEnroll = $derived(page.url.pathname === '/m/enroll');
 	const isRebind = $derived(isLogin && page.url.searchParams.get('rebind') === '1');
@@ -103,6 +135,15 @@
 					</div>
 				{/if}
 			</header>
+		{/if}
+		{#if updateAvailable && !updateDismissed}
+			<div class="mx-3 mt-2 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+				<span class="min-w-0 flex-1">Доступна версия {updateAvailable.versionName ?? ''}</span>
+				<button class="shrink-0 rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground" onclick={installAvailable}>
+					Обновить
+				</button>
+				<button class="shrink-0 px-1 text-lg leading-none text-amber-700" aria-label="Позже" onclick={() => (updateDismissed = true)}>×</button>
+			</div>
 		{/if}
 		{@render children()}
 		{#if updating}

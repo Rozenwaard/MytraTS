@@ -255,13 +255,13 @@
 							</span>
 						{/each}
 					</div>
-					<div class="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
+					<div class="mt-2 flex min-w-0 flex-wrap items-center gap-1.5 border-t pt-2">
 						<span class="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[12px] text-muted-foreground">
 							{t.task_number}
 						</span>
 						<span class="min-w-0 text-[15px] font-semibold">{displayWorkType(t.work_type)}</span>
 					</div>
-					<div class="mt-2 border-t pt-2">
+					<div class="mt-2">
 						<div class="text-sm">{t.subscriber_name || '—'}</div>
 						<div class="text-xs text-muted-foreground">{t.address || '—'}</div>
 						<div class="mt-1 flex flex-wrap gap-x-3 gap-y-1">
