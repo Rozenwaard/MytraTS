@@ -19,6 +19,7 @@
 	import { displayWorkType } from '$lib/mobile/worktype';
 	import CalendarDays from '@lucide/svelte/icons/calendar-days';
 	import TagIcon from '@lucide/svelte/icons/tag';
+	import { tagTone } from '$lib/mobile/tags';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 
 	const taskNumber = $derived(page.params.task_number ?? '');
@@ -94,6 +95,7 @@
 		screen = 'point';
 	}
 	let actPhotoTaken = $state(false);
+	let actNoticeHidden = $state(false);
 	let photoBusy = false;
 
 	async function takeActPhoto() {
@@ -483,6 +485,7 @@
 		if (task) {
 			puLat = task.lat;
 			puLng = task.lng;
+			actNoticeHidden = false;
 		}
 	}
 
@@ -680,7 +683,7 @@
 					</span>
 				{/if}
 				{#each task.tags ?? [] as tag (tag)}
-					<span class="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-sm font-medium text-muted-foreground">
+					<span class="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-sm font-medium {tagTone(tag)}">
 						<TagIcon class="size-3.5" /> #{tag}
 					</span>
 				{/each}
@@ -754,7 +757,7 @@
 					</span>
 				{/if}
 				{#each task.tags ?? [] as tag (tag)}
-					<span class="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-sm font-medium text-muted-foreground">
+					<span class="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-sm font-medium {tagTone(tag)}">
 						<TagIcon class="size-3.5" /> #{tag}
 					</span>
 				{/each}
@@ -1129,6 +1132,12 @@
 			{/if}
 
 			{#if pstage === 'act' && !reportReady}
+				{#if !actNoticeHidden}
+					<div class="mt-2 flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+						<span>Используйте бланк {task.customer || 'РЛЭ'}</span>
+						<Button size="sm" variant="outline" class="shrink-0 bg-white/70" onclick={() => (actNoticeHidden = true)}>ОК</Button>
+					</div>
+				{/if}
 				<div class="mt-2 space-y-2">
 					<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
 						<span class="shrink-0 text-sm font-semibold">Составлен акт</span>
@@ -1208,6 +1217,12 @@
 							<span class="text-right text-xs text-muted-foreground">{impossibleReason}</span>
 						</div>
 					{/if}
+					{#if !actNoticeHidden}
+						<div class="flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+							<span>Используйте бланк {task.customer || 'РЛЭ'}</span>
+							<Button size="sm" variant="outline" class="shrink-0 bg-white/70" onclick={() => (actNoticeHidden = true)}>ОК</Button>
+						</div>
+					{/if}
 					<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
 						<span class="shrink-0 text-sm font-semibold">Составлен акт</span>
 						<span class="line-clamp-2 text-right text-xs text-muted-foreground">{actLabel(report.acts)}</span>
@@ -1250,6 +1265,12 @@
 	{:else}
 		<div class="p-4 pb-28">
 			<div class="mb-3 space-y-2">
+				{#if !actNoticeHidden}
+					<div class="flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+						<span>Используйте бланк {task.customer || 'РЛЭ'}</span>
+						<Button size="sm" variant="outline" class="shrink-0 bg-white/70" onclick={() => (actNoticeHidden = true)}>ОК</Button>
+					</div>
+				{/if}
 				<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
 					<span class="shrink-0 text-sm font-semibold">Составлен акт</span>
 					<span class="line-clamp-2 text-right text-xs text-muted-foreground">{actLabel(report.acts)}</span>

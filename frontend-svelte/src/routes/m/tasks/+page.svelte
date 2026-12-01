@@ -7,6 +7,7 @@
 	import type { MobileTask, SyncResponse } from '$lib/mobile/types';
 	import { validPhones } from '$lib/mobile/phone';
 	import { displayWorkType } from '$lib/mobile/worktype';
+	import { tagTone } from '$lib/mobile/tags';
 	import MapIcon from '@lucide/svelte/icons/map';
 	import CalendarDays from '@lucide/svelte/icons/calendar-days';
 	import TagIcon from '@lucide/svelte/icons/tag';
@@ -237,18 +238,7 @@
 					tabindex="0"
 					class="cursor-pointer rounded-lg border bg-card p-3 transition-colors hover:bg-accent"
 				>
-					<div class="flex items-start justify-between gap-2">
-						<div class="flex min-w-0 flex-wrap items-center gap-1.5">
-							<span class="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
-								{t.task_number}
-							</span>
-							<span class="min-w-0 text-sm font-semibold">{displayWorkType(t.work_type)}</span>
-						</div>
-						<span class="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
-							{t.customer || 'РЛЭ'}
-						</span>
-					</div>
-					<div class="mt-1 flex flex-wrap items-center gap-1.5">
+					<div class="flex flex-wrap items-center gap-1.5">
 						{#if t.due_date}
 							<span
 								class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700"
@@ -256,11 +246,20 @@
 								<CalendarDays class="size-3" /> {formatShortDue(t.due_date)}
 							</span>
 						{/if}
+						<span class="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+							{t.customer || 'РЛЭ'}
+						</span>
 						{#each t.tags ?? [] as tag (tag)}
-							<span class="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+							<span class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] {tagTone(tag)}">
 								<TagIcon class="size-3" /> #{tag}
 							</span>
 						{/each}
+					</div>
+					<div class="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
+						<span class="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+							{t.task_number}
+						</span>
+						<span class="min-w-0 text-sm font-semibold">{displayWorkType(t.work_type)}</span>
 					</div>
 					<div class="mt-1 text-sm">{t.subscriber_name || '—'}</div>
 					<div class="text-xs text-muted-foreground">{t.address || '—'}</div>
