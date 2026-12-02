@@ -22,11 +22,9 @@ async def _require_admin(request: Request, db_session: AsyncSession) -> None:
     user = await get_current_user(request, db_session)
     if not user:
         raise NotAuthorizedException()
-    if user.effective_role in ADMIN_ROLES:
-        return
-    if user.effective_role in ("оператор", "работник", "менеджер") and user.dept in WORKER_DEPTS:
-        return
-    raise NotAuthorizedException()
+    # MytraGo доступен всем работникам; ограничение по подразделению остаётся
+    # только для справочника тегов (он выбирается по dept пользователя).
+    return
 
 
 async def _executor_options(db_session: AsyncSession) -> list[str]:
@@ -240,7 +238,26 @@ async def api_own_tag_tasks(request: Request, db_session: AsyncSession,
                     media_type="application/json")
 
 
+@post("/owntask/execution/recall", guards=[require_auth])
+async def api_own_recall(request: Request, db_session: AsyncSession,
+                         data: dict = Body(media_type=RequestEncodingType.JSON)) -> Response:
+    await _require_admin(request, db_session)
+    task_numbers = [str(t).strip() for t in data.get("task_numbers", []) if t]
+    if not task_numbers:
+        return Response(content=json.dumps({"error": "Не выбраны задания"}, ensure_ascii=False),
+                        media_type="application/json", status_code=400)
+    names = ", ".join(f":t{i}" for i in range(len(task_numbers)))
+    params = {f"t{i}": tn for i, tn in enumerate(task_numbers)}
+    async with sand_session_factory() as sand_session:
+        result = await sand_session.execute(text(
+            f"UPDATE owntask SET assignee = NULL, status = 'Создано', updated_at = datetime('now') "
+            f"WHERE task_number IN ({names})"), params)
+        await sand_session.commit()
+    return Response(content=json.dumps({"success": True, "updated": result.rowcount}, ensure_ascii=False),
+                    media_type="application/json")
+
+
 own_task_router = Router("/api", route_handlers=[
     api_own_execution, api_own_options, api_own_update, api_own_bulk_assign,
-    api_own_tags, api_own_add_tag, api_own_tag_tasks,
+    api_own_tags, api_own_add_tag, api_own_tag_tasks, api_own_recall,
 ])

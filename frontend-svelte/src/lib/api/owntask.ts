@@ -95,6 +95,20 @@ export async function tagOwnTasks(taskNumbers: string[], tag: string): Promise<{
 	return res.json();
 }
 
+export async function recallOwnTasks(taskNumbers: string[]): Promise<{ success: boolean; updated: number }> {
+	const res = await fetch('/api/owntask/execution/recall', {
+		method: 'POST',
+		credentials: 'include',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ task_numbers: taskNumbers })
+	});
+	if (!res.ok) {
+		const body = (await res.json().catch(() => ({}))) as { error?: string };
+		throw new Error(body.error ?? 'Ошибка отзыва');
+	}
+	return res.json();
+}
+
 export async function fetchOwnOptions(): Promise<OwnOptions> {
 	const res = await fetch('/api/owntask/options', { credentials: 'include' });
 	if (!res.ok) throw new Error('Не удалось получить справочники');

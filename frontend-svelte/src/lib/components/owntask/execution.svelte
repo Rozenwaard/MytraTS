@@ -2,7 +2,7 @@
 	import { createQuery } from '@tanstack/svelte-query';
 	import { toStore, fromStore } from 'svelte/store';
 	import { queryClient } from '$lib/query';
-	import { fetchOwnExecution as fetchRksExecution, updateOwnExecution as updateRksExecution, bulkAssignOwn as bulkAssign, createOwnReestr as createRksReestr, resetOwnReestr as resetRksReestr, changeOwnTaskReport as changeRksTaskReport, fetchOwnOptions as fetchRksOptions, fetchOwnObjectPoints as fetchObjectPoints, addOwnPoint as addPoint, removeOwnControl as removeControl, fetchOwnTaskReport as fetchRksTaskReport, fetchOwnTaskPhotos as fetchRksTaskPhotos, fetchOwnTags, addOwnTag, tagOwnTasks, type OwnTask as RksTask, type OwnOptions as RksOptions, type OwnObjectPoint as ObjectPoint, type OwnTaskReport as RksTaskReport, type OwnTaskPhoto as RksTaskPhoto } from '$lib/api/owntask';
+	import { fetchOwnExecution as fetchRksExecution, updateOwnExecution as updateRksExecution, bulkAssignOwn as bulkAssign, createOwnReestr as createRksReestr, resetOwnReestr as resetRksReestr, changeOwnTaskReport as changeRksTaskReport, fetchOwnOptions as fetchRksOptions, fetchOwnObjectPoints as fetchObjectPoints, addOwnPoint as addPoint, removeOwnControl as removeControl, fetchOwnTaskReport as fetchRksTaskReport, fetchOwnTaskPhotos as fetchRksTaskPhotos, fetchOwnTags, addOwnTag, tagOwnTasks, recallOwnTasks, type OwnTask as RksTask, type OwnOptions as RksOptions, type OwnObjectPoint as ObjectPoint, type OwnTaskReport as RksTaskReport, type OwnTaskPhoto as RksTaskPhoto } from '$lib/api/owntask';
 	import { assignmentLabel } from '$lib/api/rks';
 	import {
 		Table,
@@ -155,6 +155,7 @@
 	let tagOptions = $state<string[]>([]);
 	let tagBusy = $state(false);
 	let tagLoading = $state(false);
+	let recallBusy = $state(false);
 
 	function resetFilters() {
 		searchQuery = '';
@@ -304,6 +305,22 @@
 		}
 	}
 
+	async function recallSelected() {
+		if (selected.size === 0) return;
+		if (!confirm(`Отозвать выбранные задания (${selected.size}) с мобилки?`)) return;
+		recallBusy = true;
+		try {
+			const res = await recallOwnTasks([...selected]);
+			toast(`Отозвано: ${res.updated}`);
+			selected = new Set();
+			await queryClient.invalidateQueries({ queryKey: ['owntask-execution'] });
+		} catch (e) {
+			toast(e instanceof Error ? e.message : 'Ошибка отзыва');
+		} finally {
+			recallBusy = false;
+		}
+	}
+
 	const filteredRows = $derived.by(() => {
 		const q = searchQuery.trim().toLowerCase();
 		const wf = workTypeFilter;
@@ -413,7 +430,30 @@
 	let photosLoading = $state(false);
 	let photosTask = $state('');
 	let photos = $state<RksTaskPhoto[]>([]);
-	let photoPreview = $state<string | null>(null);
+	let photoIndex = $state<number | null>(null);
+
+	const PHOTO_LABELS: Record<string, string> = {
+		general: 'Фото',
+		object: 'Объект',
+		meter: 'Прибор учёта',
+		readings: 'Показания',
+		act: 'Акт',
+		nedopusk: 'Недопуск',
+		connection: 'Подключение',
+		seal: 'Пломба',
+		violation: 'Нарушение',
+		absence: 'Отсутствие',
+		non_operation: 'Неэксплуатация'
+	};
+
+	function photoLabel(type: string | null): string {
+		return PHOTO_LABELS[type ?? ''] ?? type ?? 'Фото';
+	}
+
+	function stepPhoto(delta: number) {
+		if (photoIndex == null || photos.length === 0) return;
+		photoIndex = (photoIndex + delta + photos.length) % photos.length;
+	}
 
 	const allSelected = $derived(rows.length > 0 && rows.every((r) => selected.has(r.task_number ?? '')));
 
@@ -715,6 +755,15 @@
 			</Button>
 			<Button variant="outline" size="sm" disabled={selected.size === 0} onclick={openTagModal}>
 				Подписать
+			</Button>
+			<Button
+				variant="outline"
+				size="sm"
+				class="text-destructive"
+				disabled={selected.size === 0 || recallBusy}
+				onclick={recallSelected}
+			>
+				{recallBusy ? 'Отзыв…' : 'Отозвать'}
 			</Button>
 		</div>
 	</div>
@@ -1067,12 +1116,12 @@
 {/if}
 
 {#if photosOpen}
-	<button type="button" class="fixed inset-0 z-40 bg-black/50" aria-label="Закрыть фото" onclick={() => { photosOpen = false; photoPreview = null; }}></button>
+	<button type="button" class="fixed inset-0 z-40 bg-black/50" aria-label="Закрыть фото" onclick={() => { photosOpen = false; photoIndex = null; }}></button>
 	<div class="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4">
 		<div class="pointer-events-auto flex max-h-[90vh] w-full max-w-4xl flex-col rounded-lg border bg-card shadow-lg" role="dialog" aria-modal="true">
 			<div class="flex items-center justify-between border-b px-5 py-3">
 				<h2 class="text-lg font-semibold">Фото по заданию {photosTask}</h2>
-				<Button variant="ghost" size="sm" onclick={() => { photosOpen = false; photoPreview = null; }} aria-label="Закрыть">
+				<Button variant="ghost" size="sm" onclick={() => { photosOpen = false; photoIndex = null; }} aria-label="Закрыть">
 					<X class="size-4" />
 				</Button>
 			</div>
@@ -1083,11 +1132,11 @@
 					<p class="text-sm text-muted-foreground">По этому заданию фото ещё нет.</p>
 				{:else}
 					<div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
-						{#each photos as photo (photo.id)}
-							<button type="button" class="group overflow-hidden rounded-lg border bg-muted/30 text-left" onclick={() => (photoPreview = photo.url)}>
-								<img src={photo.url} alt={photo.photo_type ?? 'Фото'} class="h-40 w-full object-cover transition group-hover:scale-[1.02]" loading="lazy" />
+						{#each photos as photo, i (photo.id)}
+							<button type="button" class="group overflow-hidden rounded-lg border bg-muted/30 text-left" onclick={() => (photoIndex = i)}>
+								<img src={photo.url} alt={photoLabel(photo.photo_type)} class="h-40 w-full object-cover transition group-hover:scale-[1.02]" loading="lazy" />
 								<div class="flex items-center justify-between gap-2 px-2 py-1.5 text-xs">
-									<span class="truncate">{photo.photo_type ?? 'фото'}</span>
+									<span class="truncate">{photoLabel(photo.photo_type)}</span>
 									<span class="text-muted-foreground">{photo.width ?? '?'}×{photo.height ?? '?'}</span>
 								</div>
 							</button>
@@ -1099,12 +1148,23 @@
 	</div>
 {/if}
 
-{#if photoPreview}
-	<button type="button" class="fixed inset-0 z-[60] bg-black/80" aria-label="Закрыть фото" onclick={() => (photoPreview = null)}></button>
+{#if photoIndex != null && photos[photoIndex]}
+	<button type="button" class="fixed inset-0 z-[60] bg-black/80" aria-label="Закрыть фото" onclick={() => (photoIndex = null)}></button>
 	<div class="pointer-events-none fixed inset-0 z-[70] flex items-center justify-center p-4">
 		<div class="pointer-events-auto relative max-h-[92vh] max-w-[92vw]">
-			<img src={photoPreview} alt="Фото" class="max-h-[92vh] max-w-[92vw] rounded-lg object-contain shadow-2xl" />
-			<Button variant="secondary" size="sm" class="absolute right-2 top-2" onclick={() => (photoPreview = null)} aria-label="Закрыть">
+			<img src={photos[photoIndex].url} alt={photoLabel(photos[photoIndex].photo_type)} class="max-h-[92vh] max-w-[92vw] rounded-lg object-contain shadow-2xl" />
+			{#if photos.length > 1}
+				<Button variant="secondary" size="icon" class="absolute left-2 top-1/2 -translate-y-1/2" onclick={() => stepPhoto(-1)} aria-label="Предыдущее фото">
+					<ChevronLeft class="size-5" />
+				</Button>
+				<Button variant="secondary" size="icon" class="absolute right-2 top-1/2 -translate-y-1/2" onclick={() => stepPhoto(1)} aria-label="Следующее фото">
+					<ChevronRight class="size-5" />
+				</Button>
+			{/if}
+			<div class="absolute left-2 top-2 rounded-md bg-black/60 px-2 py-1 text-xs text-white">
+				{photoLabel(photos[photoIndex].photo_type)} · {photoIndex + 1}/{photos.length}
+			</div>
+			<Button variant="secondary" size="sm" class="absolute right-2 top-2" onclick={() => (photoIndex = null)} aria-label="Закрыть">
 				<X class="size-4" />
 			</Button>
 		</div>
