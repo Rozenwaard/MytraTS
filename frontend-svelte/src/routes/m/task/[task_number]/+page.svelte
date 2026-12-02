@@ -27,7 +27,7 @@
 	let task = $state<MobileTask | null>(null);
 	let dicts = $state<MobileDicts | null>(null);
 	let alcor = $state(0);
-	let screen = $state<'object' | 'point' | 'report'>('object');
+	let screen = $state<'object' | 'point' | 'report'>('point');
 	let panel = $state<string | null>(null);
 	let error = $state('');
 	let submitting = $state(false);
@@ -923,7 +923,28 @@
 					</span>
 				{/each}
 			</div>
-			<div class={impossibleReason ? 'hidden' : ''}>
+			<div class="mb-3">
+				<div class="text-sm font-semibold">{task.subscriber_name ?? '—'}</div>
+				<div class="text-xs text-muted-foreground">{task.address ?? '—'}</div>
+			</div>
+			<div class="mb-2 grid grid-cols-2 gap-2">
+				<button class="h-14 rounded-lg border text-base font-semibold {entryFound ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-red-300 bg-red-50 text-red-700'}" onclick={tapFound}>
+					{entryFound ? 'Объект найден' : 'Объект отсутствует'}
+				</button>
+				<button class="h-14 rounded-lg border text-base font-semibold {report.inspection_admitted === 'нет' ? 'border-red-300 bg-red-50 text-red-700' : 'border-slate-300 bg-white text-slate-800'}" onclick={onNoAccess}>
+					Нет доступа
+				</button>
+				<button class="h-14 rounded-lg border text-base font-semibold {entryPresent ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-red-300 bg-red-50 text-red-700'}" onclick={tapPresent}>
+					{entryPresent ? 'Объект в наличии' : 'Объект отсутствует'}
+				</button>
+				<button class="h-14 rounded-lg border text-base font-semibold {entryConnected ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-red-300 bg-red-50 text-red-700'}" onclick={tapConnected}>
+					{entryConnected ? 'Объект подключен' : 'Объект не подключен'}
+				</button>
+			</div>
+			<button class="mb-2 flex h-14 w-full items-center justify-center rounded-lg border text-base font-semibold {started ? 'border-emerald-300 bg-emerald-600 text-white' : 'border-orange-300 bg-orange-500 text-white'}" onclick={startCheck}>
+				{started ? 'Объект готов к проведению проверки' : 'Начать проверку'}
+			</button>
+			<div class={!started || impossibleReason ? 'hidden' : ''}>
 			{#if pstage === 'status'}
 				<div class="rounded-xl border bg-card p-4">
 					<div class="mb-3 text-base font-semibold">Статус учёта</div>
