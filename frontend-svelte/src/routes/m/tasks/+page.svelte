@@ -50,14 +50,18 @@
 		tagFilter = '';
 	}
 
-	async function load(showSpinner = true) {
+	let lastSilentSync = 0;
+
+	async function load(showSpinner = true, silent = false) {
+		if (silent && document.visibilityState !== 'visible') return;
 		if (showSpinner) loading = true;
-		error = '';
+		if (!silent) error = '';
 		try {
 			const data = await mobileApi<SyncResponse>('/api/m/1/sync');
 			tasks = data.tasks;
 			localStorage.setItem('rks.cache.sync', JSON.stringify(data));
 		} catch (err) {
+			if (silent) return;
 			const cached = localStorage.getItem('rks.cache.sync');
 			if (cached) {
 				tasks = (JSON.parse(cached) as SyncResponse).tasks;
@@ -69,6 +73,14 @@
 			loading = false;
 			refreshing = false;
 		}
+	}
+
+	function silentRefresh() {
+		if (document.visibilityState !== 'visible') return;
+		const now = Date.now();
+		if (now - lastSilentSync < 5000) return;
+		lastSilentSync = now;
+		void load(false, true);
 	}
 
 	const visibleTasks = $derived(
@@ -122,6 +134,23 @@
 		}
 		load();
 		void flushQueue().then(() => load(false));
+
+		const onVisibility = () => {
+			if (document.visibilityState === 'visible') silentRefresh();
+		};
+		const onFocus = () => silentRefresh();
+		const onPageShow = () => silentRefresh();
+		const onOnline = () => silentRefresh();
+		document.addEventListener('visibilitychange', onVisibility);
+		window.addEventListener('focus', onFocus);
+		window.addEventListener('pageshow', onPageShow);
+		window.addEventListener('online', onOnline);
+		return () => {
+			document.removeEventListener('visibilitychange', onVisibility);
+			window.removeEventListener('focus', onFocus);
+			window.removeEventListener('pageshow', onPageShow);
+			window.removeEventListener('online', onOnline);
+		};
 	});
 
 	async function returnObjectNotFound(tn: string) {
