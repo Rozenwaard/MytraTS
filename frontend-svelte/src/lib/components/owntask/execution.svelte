@@ -147,6 +147,7 @@
 	let nearbyZoom = $state(5);
 	let nearbyRef = $state<string | null>(null);
 	let assignOpen = $state(false);
+	let assignSearch = $state('');
 	let assignExecutors = $state<string[]>([]);
 	let assignBusy = $state(false);
 	let tagOpen = $state(false);
@@ -229,6 +230,10 @@
 	});
 
 	const executorList = $derived(rows[0]?.executor_options ?? []);
+	const filteredExecutorList = $derived.by(() => {
+		const q = assignSearch.trim().toLowerCase();
+		return q ? executorList.filter((e) => e.toLowerCase().includes(q)) : executorList;
+	});
 
 	function toggleAssignExecutor(name: string) {
 		assignExecutors = assignExecutors.includes(name)
@@ -750,7 +755,7 @@
 			<Button variant="outline" size="sm" disabled={selected.size === 0} onclick={openNearby}>
 				Задания рядом
 			</Button>
-			<Button variant="default" size="sm" disabled={assignTarget.length === 0} onclick={() => (assignOpen = true)}>
+			<Button variant="default" size="sm" disabled={assignTarget.length === 0} onclick={() => { assignOpen = true; assignSearch = ''; }}>
 				Назначить
 			</Button>
 			<Button variant="outline" size="sm" disabled={selected.size === 0} onclick={openTagModal}>
@@ -795,8 +800,9 @@
 		<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
 			<div class="w-full max-w-sm rounded-lg border bg-card p-4 shadow-lg">
 				<div class="mb-3 text-sm font-semibold">Назначить исполнителей ({assignTarget.length})</div>
+				<Input bind:value={assignSearch} placeholder="Поиск исполнителя" class="mb-2" />
 				<div class="mb-3 max-h-64 space-y-1 overflow-auto">
-					{#each executorList as e}
+					{#each filteredExecutorList as e}
 						<label class="flex items-center gap-2 py-1 text-sm">
 							<input
 								type="checkbox"
@@ -807,6 +813,9 @@
 							<span>{e}</span>
 						</label>
 					{/each}
+					{#if filteredExecutorList.length === 0}
+						<p class="py-2 text-sm text-muted-foreground">Ничего не найдено</p>
+					{/if}
 				</div>
 				<div class="flex justify-end gap-2">
 					<Button variant="outline" size="sm" onclick={() => (assignOpen = false)}>Отмена</Button>
