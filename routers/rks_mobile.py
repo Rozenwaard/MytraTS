@@ -32,6 +32,7 @@ REPORT_FIELDS = [
     "status", "object_detected", "object_present", "object_in_operation", "object_purpose",
     "is_connected", "connected_to_mkd", "inspection_admitted", "network_object_type", "network_object_name",
     "meter_installation_place", "meter_inspection_results", "t1", "t2", "t3", "final_meter_status",
+    "meter_installation_zone",
     "seals", "last_verification_date", "meter_ownership", "meter_model", "meter_type",
     "has_current_transformer", "has_voltage_transformer", "violations", "violation_type", "acts",
     "done_day", "co_executor", "task_report", "lat", "lng", "h3_res12", "satellites", "is_mock", "comment",
@@ -288,7 +289,7 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
         "SELECT meter_model, phase FROM meter_model_phase ORDER BY meter_model"))).mappings().all()]
 
     tasks = [{
-        "task_number": r["task_number"], "work_type": r["work_type"], "customer": "РЛЭ",
+        "task_number": r["task_number"], "task_source": "rks", "work_type": r["work_type"], "customer": "РЛЭ",
         "task_type": r["task_type"], "phase": r["phase"],
         "due_date": r["due_date"], "status": r["status"],
         "subscriber_name": r["consumer_name"], "address": r["address"],
@@ -311,7 +312,7 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
             tags = [x.strip() for x in str(r["tag"] or "").split(",") if x.strip()]
         tags = [str(t).strip() for t in tags if str(t).strip()]
         tasks.append({
-            "task_number": r["task_number"], "work_type": r["work_type"], "customer": "РЛЭ",
+            "task_number": r["task_number"], "task_source": "own", "work_type": r["work_type"], "customer": "РЛЭ",
             "task_type": r["task_type"], "phase": r["phase"],
             "due_date": r["due_date"], "status": r["status"],
             "subscriber_name": r["consumer_name"], "address": r["address"],
@@ -411,7 +412,7 @@ async def api_m_reports(request: Request, db_session: AsyncSession,
         # привязкой точки (даже если отчёт — недопуск; задание остаётся в работе).
         pu_lat = data.get("pu_lat")
         pu_lng = data.get("pu_lng")
-        if pu_lat is not None and pu_lng is not None:
+        if pu_lat is not None and pu_lng is not None and not task_number.startswith('T26-'):
             if own_task is not None:
                 await sand_session.execute(text(
                     "UPDATE owntask SET lat = :lat, lng = :lng, coord_source = 'report', "

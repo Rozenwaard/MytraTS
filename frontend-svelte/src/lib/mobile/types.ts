@@ -22,6 +22,7 @@ export interface MobileDicts {
 
 export interface MobileTask {
 	task_number: string;
+	task_source?: 'own' | 'rks' | string | null;
 	work_type: string;
 	customer: string | null;
 	task_type: string | null;

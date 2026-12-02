@@ -46,6 +46,7 @@
 		inspection_admitted: 'да', network_object_type: '', network_object_name: '',
 		final_meter_status: '', meter_model: '', meter_type: '', meter_ownership: '', phase: '',
 		meter_installation_place: '', meter_inspection_results: '', last_verification_date: '',
+		meter_installation_zone: '',
 		seals: '', seal_place: '', seal_type: '', seal_number: '', seal_installed: '',
 		new_vpu_installed: 'нет', t1: '', t2: '', t3: '', violations: '', violation_type: '',
 		has_current_transformer: '', has_voltage_transformer: '', additional_works: [] as string[],
@@ -56,7 +57,7 @@
 		lat: null, lng: null, h3_res12: '', satellites: null, is_mock: 0
 	});
 
-	type PointStage = 'status' | 'group' | 'violation' | 'meter' | 'meter_options' |
+	type PointStage = 'status' | 'group' | 'violation' | 'install_zone' | 'meter' | 'meter_options' |
 		'admission_model' | 'admission_serial' | 'admission_photo' | 'admission_result' |
 		'admission_reason' | 'seals' | 'new_vpu_serial' | 'new_vpu_photo' | 'new_vpu_reading' |
 		'tariffs' | 'reading' | 'act' | 'done';
@@ -97,6 +98,74 @@
 	let actPhotoTaken = $state(false);
 	let actNoticeAcknowledged = $state(false);
 	let photoBusy = false;
+	let started = $state(false);
+	let absenceDialog = $state<'found' | 'present' | 'connected' | null>(null);
+	let entryFound = $state(true);
+	let entryPresent = $state(true);
+	let entryConnected = $state(true);
+
+	function tapFound() {
+		entryFound = !entryFound;
+		if (!entryFound) {
+			report.object_present = 'нет';
+			absenceDialog = 'found';
+		} else {
+			report.object_present = 'да';
+		}
+	}
+
+	function tapPresent() {
+		entryPresent = !entryPresent;
+		if (!entryPresent) {
+			report.object_present = 'нет';
+			absenceDialog = 'present';
+		} else {
+			report.object_present = 'да';
+		}
+	}
+
+	function tapConnected() {
+		entryConnected = !entryConnected;
+		if (!entryConnected) {
+			report.is_connected = 'нет';
+			absenceDialog = 'connected';
+		} else {
+			report.is_connected = 'да';
+		}
+	}
+
+	async function confirmAbsence(yes: boolean) {
+		const kind = absenceDialog;
+		absenceDialog = null;
+		if (!kind) return;
+		if (!yes) {
+			if (kind === 'connected') entryConnected = true;
+			else if (kind === 'present') entryPresent = true;
+			else entryFound = true;
+			report.object_present = 'да';
+			report.is_connected = 'да';
+			return;
+		}
+		const type = kind === 'connected' ? 'connection' : 'object';
+		const p = await addPhoto(type);
+		if (!p) return;
+		if (kind === 'connected') {
+			report.is_connected = 'нет';
+			screen = 'point';
+			pstage = 'status';
+			return;
+		}
+		report.object_present = 'нет';
+		report.acts = kind === 'present' ? 'визуальной проверки' : '';
+		impossibleReason = 'объект отсутствует';
+		actPhotoTaken = false;
+		screen = 'report';
+	}
+
+	function startCheck() {
+		started = true;
+		advanceObject();
+	}
 
 	async function takeActPhoto() {
 		const p = await addPhoto('act');
@@ -130,10 +199,16 @@
 			: 'Вы отметили «учёт есть», но позже выбрали «ПУ отсутствует». Если ПУ отсутствует, статус учёта — нарушение: несанкционированное присоединение, расчётный счётчик отсутствует.'
 	);
 	const meterDone = $derived(
-		['admission_model', 'admission_serial', 'admission_photo', 'admission_result',
+		['install_zone', 'admission_model', 'admission_serial', 'admission_photo', 'admission_result',
 		 'admission_reason', 'seals', 'new_vpu_serial', 'new_vpu_photo', 'new_vpu_reading',
 		 'tariffs', 'reading', 'act', 'done'].includes(pstage)
 	);
+
+	function chooseInstallZone(zone: 'perimeter' | 'free_access') {
+		report.meter_installation_zone = zone;
+		stageError = '';
+		pstage = 'meter';
+	}
 
 	function onStatusBarClick() {
 		if (statusMeterConflict) conflictOpen = true;
@@ -323,7 +398,7 @@
 		if (v === 'да') {
 			report.violation_type = '';
 			report.violations = '';
-			pstage = 'meter';
+			pstage = 'install_zone';
 		} else {
 			report.violation_type = '';
 			report.violations = '';
@@ -486,6 +561,7 @@
 			puLat = task.lat;
 			puLng = task.lng;
 			actNoticeAcknowledged = false;
+			if (!progressLoaded) restoreProgress();
 		}
 	}
 
@@ -592,11 +668,13 @@
 		};
 		try {
 			await mobileApi('/api/m/1/reports', { method: 'POST', body: JSON.stringify(payload) });
+			clearProgress();
 			await goto('/m/tasks');
 		} catch (err) {
 			if (err instanceof MobileApiError) {
 				error = err.message;
 				submitting = false;
+				if (err.status === 400) clearProgress();
 				if (err.closed) {
 					// Задание закрыто/передано другому — возвращаемся к списку.
 					setTimeout(() => goto('/m/tasks'), 1500);
@@ -615,7 +693,52 @@
 		return m ? `${m[3]}.${m[2]}` : value;
 	}
 
+	let progressLoaded = false;
+
+	function progressKey(): string {
+		return `mytra.progress.${taskNumber}`;
+	}
+
+	function saveProgress() {
+		const payload = {
+			report: { ...report },
+			pstage,
+			screen,
+			impossibleReason,
+			actPhotoTaken
+		};
+		localStorage.setItem(progressKey(), JSON.stringify(payload));
+	}
+
+	function clearProgress() {
+		localStorage.removeItem(progressKey());
+	}
+
+	function restoreProgress() {
+		progressLoaded = true;
+		const raw = localStorage.getItem(progressKey());
+		if (!raw) return;
+		try {
+			const p = JSON.parse(raw);
+			if (p.report) Object.assign(report, p.report);
+			if (p.pstage) pstage = p.pstage;
+			if (p.screen) screen = p.screen;
+			if (typeof p.impossibleReason === 'string') impossibleReason = p.impossibleReason;
+			if (typeof p.actPhotoTaken === 'boolean') actPhotoTaken = p.actPhotoTaken;
+		} catch {
+			clearProgress();
+		}
+	}
+
 	function goBack() {
+		const answeredMeter = !!report.final_meter_status;
+		if (answeredMeter) {
+			const save = confirm('Сохранить прогресс отчёта?');
+			if (save) saveProgress();
+			else clearProgress();
+		} else {
+			clearProgress();
+		}
 		if (history.length > 1) history.back();
 		else goto('/m/tasks');
 	}
@@ -706,22 +829,38 @@
 			</div>
 
 			<div class="mb-2 grid grid-cols-2 gap-2">
-				<Tile
-					label="Нет доступа"
-					tone={report.inspection_admitted === 'нет' ? 'red' : 'neutral'}
+				<button
+					class="h-14 rounded-lg border text-base font-semibold {entryFound ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-red-300 bg-red-50 text-red-700'}"
+					onclick={tapFound}
+				>
+					{entryFound ? 'Объект найден' : 'Объект отсутствует'}
+				</button>
+				<button
+					class="h-14 rounded-lg border text-base font-semibold {report.inspection_admitted === 'нет' ? 'border-red-300 bg-red-50 text-red-700' : 'border-slate-300 bg-white text-slate-800'}"
 					onclick={onNoAccess}
-				/>
-				<Tile label="Оформить отчёт" tone="orange" onclick={advanceObject} />
+				>
+					Нет доступа
+				</button>
+				<button
+					class="h-14 rounded-lg border text-base font-semibold {entryPresent ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-red-300 bg-red-50 text-red-700'}"
+					onclick={tapPresent}
+				>
+					{entryPresent ? 'Объект в наличии' : 'Объект отсутствует'}
+				</button>
+				<button
+					class="h-14 rounded-lg border text-base font-semibold {entryConnected ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-red-300 bg-red-50 text-red-700'}"
+					onclick={tapConnected}
+				>
+					{entryConnected ? 'Объект подключен' : 'Объект не подключен'}
+				</button>
 			</div>
 
-			<div class="mt-2 grid grid-cols-2 gap-2">
-				<Tile label={report.object_present === 'да' ? 'Наличие' : 'Отсутствует'} subtitle="Статус объекта" tone={report.object_present === 'да' ? 'green' : 'red'} onclick={() => (report.object_present === 'да' ? markImpossible('object_present', 'объект отсутствует') : toggle('object_present'))} />
-				<Tile label={report.object_in_operation === 'да' ? 'Эксплуатируется' : 'Не эксплуатируется'} subtitle="Статус использования" tone={report.object_in_operation === 'да' ? 'green' : 'red'} onclick={() => (report.object_in_operation === 'да' ? markImpossible('object_in_operation', 'объект не эксплуатируется') : toggle('object_in_operation'))} />
-				<Tile label={report.object_purpose === 'Бытовое' ? 'Бытовое' : 'Небытовое'} subtitle="Назначение объекта" tone={report.object_purpose === 'Бытовое' ? 'green' : 'neutral'} onclick={() => (report.object_purpose = report.object_purpose === 'Бытовое' ? 'Небытовое' : 'Бытовое')} />
-				<Tile label={report.is_connected === 'да' ? 'Подключен' : 'Не подключен'} subtitle="Статус подключения" tone={report.is_connected === 'да' ? 'green' : 'red'} onclick={() => { if (isRo) onConnected(); else if (report.is_connected === 'да') markImpossible('is_connected', 'объект не подключен'); else toggle('is_connected'); }} />
-				<Tile label={report.connected_to_mkd === 'да' ? 'Подключен к МКД' : 'Не подключен к МКД'} subtitle="Сети МКД" tone={report.connected_to_mkd === 'да' ? 'green' : 'blue'} onclick={() => toggle('connected_to_mkd')} />
-				<Tile label="Привязать к СО" subtitle={report.network_object_name || 'Тип + имя объекта'} tone="blue" onclick={() => (panel = 'network')} />
-			</div>
+			<button
+				class="mb-2 flex h-14 w-full items-center justify-center rounded-lg border text-base font-semibold {started ? 'border-emerald-300 bg-emerald-600 text-white' : 'border-orange-300 bg-orange-500 text-white'}"
+				onclick={startCheck}
+			>
+				{started ? 'Объект готов к проведению проверки' : 'Начать проверку'}
+			</button>
 
 			{#if error}<p class="mt-2 text-sm text-destructive">{error}</p>{/if}
 			<button
@@ -735,7 +874,7 @@
 		<div class="p-4 pb-28">
 			<button
 				class="fixed bottom-4 left-4 z-50 inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white/95 px-5 py-3 text-sm font-semibold text-slate-900 shadow-lg"
-				onclick={() => (screen = 'object')}
+				onclick={goBack}
 			>
 				<ChevronLeft class="size-4" /> Назад
 			</button>
@@ -839,11 +978,35 @@
 				{/if}
 			{/if}
 
-			{#if pstage === 'meter'}
+			{#if report.meter_installation_zone && pstage !== 'install_zone'}
+				<button
+					class="mt-1 flex h-14 w-full items-center justify-between gap-3 overflow-hidden rounded-lg border px-3 py-2 text-left {barTone('neutral')}"
+					onclick={() => editStage('install_zone')}
+				>
+					<span class="shrink-0 truncate text-sm font-semibold">ПУ установлен</span>
+					<span class="line-clamp-2 text-right text-xs text-muted-foreground">
+						{report.meter_installation_zone === 'perimeter' ? 'в границах потребителя' : 'вне границ потребителя'}
+					</span>
+				</button>
+			{/if}
+
+			{#if pstage === 'install_zone'}
+				<div class="mt-2 rounded-xl border bg-card p-4">
+					<div class="mb-3 text-base font-semibold">ПУ установлен</div>
+					<div class="space-y-2">
+						<Button class="w-full justify-start py-4 text-left text-base" onclick={() => chooseInstallZone('perimeter')}>
+							В периметре потребителя
+						</Button>
+						<Button variant="outline" class="w-full justify-start py-4 text-left text-base" onclick={() => chooseInstallZone('free_access')}>
+							В свободном доступе
+						</Button>
+					</div>
+				</div>
+			{:else if pstage === 'meter'}
 				<div class="mt-2 rounded-xl border bg-card p-4">
 					<div class="mb-3 text-base font-semibold">Прибор учёта</div>
 					<div class="mb-3 rounded-md bg-muted/60 px-3 py-2 text-sm">
-						Номер зарегистрированного ПУ: <b>{task.meter_serial || 'не указан'}</b>
+						Тип и номер ПУ: <b>{task.task_source === 'own' ? task.meter_model || '—' : '—'}</b> · <b>{task.meter_serial || '—'}</b>
 					</div>
 					{#if report.meter_branch === 'absent'}
 						<p class="mb-3 text-sm">ПУ отсутствует — заполнено по статусу учёта.</p>
@@ -878,7 +1041,7 @@
 				<div class="mt-2 rounded-xl border bg-card p-4">
 					<div class="mb-3 text-base font-semibold">Прибор учёта: не соответствует</div>
 					<div class="mb-3 rounded-md bg-muted/60 px-3 py-2 text-sm">
-						Номер зарегистрированного ПУ: <b>{task.meter_serial || 'не указан'}</b>
+						Тип и номер ПУ: <b>{task.task_source === 'own' ? task.meter_model || '—' : '—'}</b> · <b>{task.meter_serial || '—'}</b>
 					</div>
 					<div class="space-y-2">
 						<Button variant="outline" class="w-full justify-start py-3 text-base" onclick={chooseAbsent}>
@@ -1072,7 +1235,13 @@
 				</div>
 			{/if}
 
-			{#if pstage === 'reading'}
+			{#if pstage === 'reading' && report.is_connected === 'нет'}
+				<div class="mt-2 flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone('failure')}">
+					<span class="shrink-0 text-sm font-semibold">Показания</span>
+					<span class="text-right text-xs text-muted-foreground">Невозможно снять показания, объект отключен</span>
+				</div>
+				<Button class="mt-2 w-full" onclick={goAct}>Продолжить</Button>
+			{:else if pstage === 'reading'}
 				{#each Array(readingIdx - 1) as _, idx}
 					<button
 						class="mt-1 flex h-14 w-full items-center justify-between gap-3 overflow-hidden rounded-lg border px-3 py-2 text-left {barTone('success')}"
@@ -1214,10 +1383,12 @@
 							<span class="text-right text-xs text-muted-foreground">{impossibleReason}</span>
 						</div>
 					{/if}
-					<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
-						<span class="shrink-0 text-sm font-semibold">Составлен акт</span>
-						<span class="line-clamp-2 text-right text-xs text-muted-foreground">{actLabel(report.acts)}</span>
-					</div>
+					{#if report.acts}
+						<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
+							<span class="shrink-0 text-sm font-semibold">Составлен акт</span>
+							<span class="line-clamp-2 text-right text-xs text-muted-foreground">{actLabel(report.acts)}</span>
+						</div>
+					{/if}
 					<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
 						<span class="shrink-0 text-sm font-semibold">Выполнена работа</span>
 						<span class="line-clamp-2 text-right text-xs text-muted-foreground">{workDone}</span>
@@ -1258,10 +1429,12 @@
 		<div class="p-4 pb-28">
 			{#if actNoticeAcknowledged}
 			<div class="mb-3 space-y-2">
-				<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
-					<span class="shrink-0 text-sm font-semibold">Составлен акт</span>
-					<span class="line-clamp-2 text-right text-xs text-muted-foreground">{actLabel(report.acts)}</span>
-				</div>
+				{#if report.acts}
+					<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
+						<span class="shrink-0 text-sm font-semibold">Составлен акт</span>
+						<span class="line-clamp-2 text-right text-xs text-muted-foreground">{actLabel(report.acts)}</span>
+					</div>
+				{/if}
 				<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
 					<span class="shrink-0 text-sm font-semibold">Выполнена работа</span>
 					<span class="line-clamp-2 text-right text-xs text-muted-foreground">{workDone}</span>
@@ -1303,7 +1476,7 @@
 
 			<button
 				class="fixed bottom-4 left-4 z-50 inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white/95 px-5 py-3 text-sm font-semibold text-slate-900 shadow-lg"
-				onclick={() => (screen = 'object')}
+				onclick={goBack}
 			>
 				<ChevronLeft class="size-4" /> Назад
 			</button>
@@ -1314,7 +1487,21 @@
 
 <Panels {panel} {report} {dicts} {models} {workType} onPhoto={(type) => addPhoto(type)} onClose={() => (panel = null)} />
 
-{#if !actNoticeAcknowledged && (pstage === 'act' || reportReady || screen === 'report')}
+{#if absenceDialog}
+	<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+		<div class="w-full max-w-sm rounded-2xl border bg-background p-5 shadow-2xl">
+			<p class="text-lg font-semibold">
+				{absenceDialog === 'connected' ? 'Выявлено отсутствие подключения' : 'Выявлено отсутствие объекта'}
+			</p>
+			<div class="mt-4 flex justify-end gap-2">
+				<Button variant="outline" onclick={() => confirmAbsence(false)}>Нет</Button>
+				<Button onclick={() => confirmAbsence(true)}>Да</Button>
+			</div>
+		</div>
+	</div>
+{/if}
+
+{#if !actNoticeAcknowledged && report.acts && (pstage === 'act' || reportReady || screen === 'report')}
 	<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
 		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-5 py-4 shadow-2xl" role="dialog" aria-modal="true">
 			<div class="flex items-center justify-between gap-3">

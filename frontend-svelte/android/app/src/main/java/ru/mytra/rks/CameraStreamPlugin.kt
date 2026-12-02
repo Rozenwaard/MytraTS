@@ -52,6 +52,8 @@ class CameraStreamPlugin : Plugin() {
     private var pendingCall: PluginCall? = null
     private var capturing = false
     private var skirtText = ""
+    private var topText = ""
+    private var bottomText = ""
     private var lat = 0.0
     private var lng = 0.0
     private val executor = Executors.newSingleThreadExecutor()
@@ -64,6 +66,8 @@ class CameraStreamPlugin : Plugin() {
         }
         pendingCall = call
         skirtText = call.getString("skirtText") ?: ""
+        topText = call.getString("topText") ?: ""
+        bottomText = call.getString("bottomText") ?: ""
         lat = call.getDouble("lat") ?: 0.0
         lng = call.getDouble("lng") ?: 0.0
         if (getPermissionState("camera") != PermissionState.GRANTED) {
@@ -168,10 +172,10 @@ class CameraStreamPlugin : Plugin() {
                     val bmp = BitmapFactory.decodeFile(file.absolutePath)
                         ?: throw IllegalStateException("Не удалось декодировать снимок")
                     val resized = resizeTo1600(bmp)
-                    val withSkirt = addSkirt(resized)
-                    val dataUrl = encodeJpeg(withSkirt)
+                    val withBars = addBars(resized)
+                    val dataUrl = encodeJpeg(withBars)
                     resized.recycle()
-                    withSkirt.recycle()
+                    withBars.recycle()
 
                     val res = JSObject().put("dataUrl", dataUrl)
                     capturing = false
@@ -233,28 +237,39 @@ class CameraStreamPlugin : Plugin() {
         return resized
     }
 
-    private fun addSkirt(src: Bitmap): Bitmap {
+    private fun addBars(src: Bitmap): Bitmap {
         val density = context.resources.displayMetrics.density
-        val barH = Math.round(32f * density)
-        val out = Bitmap.createBitmap(src.width, src.height + barH, Bitmap.Config.ARGB_8888)
+        val barH = Math.round(38f * density)
+        val out = Bitmap.createBitmap(src.width, src.height + barH * 2, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
-        canvas.drawBitmap(src, 0f, 0f, null)
-
         val bg = Paint().apply { color = Color.parseColor("#F47B20") }
-        canvas.drawRect(0f, src.height.toFloat(), out.width.toFloat(), out.height.toFloat(), bg)
+        canvas.drawRect(0f, 0f, out.width.toFloat(), barH.toFloat(), bg)
+        canvas.drawBitmap(src, 0f, barH.toFloat(), null)
+        canvas.drawRect(0f, (src.height + barH).toFloat(), out.width.toFloat(), out.height.toFloat(), bg)
 
-        val text = skirtText.ifBlank {
-            SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date())
-        }
         val textPaint = Paint().apply {
             color = Color.WHITE
-            textSize = 13f * density
+            textSize = 12f * density
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             isAntiAlias = true
         }
-        val baseline = src.height + barH / 2f - (textPaint.descent() + textPaint.ascent()) / 2f
-        canvas.drawText(text, 8f * density, baseline, textPaint)
+        val top = topText.ifBlank { skirtText }
+        val bottom = bottomText.ifBlank { skirtText }
+        drawFitted(canvas, top, textPaint, 8f * density, barH.toFloat(), density)
+        drawFitted(canvas, bottom, textPaint, 8f * density, (src.height + barH * 2).toFloat(), density)
         return out
+    }
+
+    private fun drawFitted(canvas: Canvas, text: String, paint: Paint, x: Float, barBottom: Float, density: Float) {
+        if (text.isBlank()) return
+        val maxWidth = canvas.width - x * 2
+        var size = paint.textSize
+        while (paint.measureText(text) > maxWidth && size > 8f * density) {
+            size -= 0.5f * density
+            paint.textSize = size
+        }
+        val baseline = barBottom - (paint.descent() + paint.ascent()) / 2f
+        canvas.drawText(text, x, baseline, paint)
     }
 
     private fun encodeJpeg(bitmap: Bitmap): String {

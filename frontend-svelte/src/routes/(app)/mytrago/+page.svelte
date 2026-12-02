@@ -47,8 +47,10 @@
 		if (!ts) return '—';
 		const d = new Date(ts.replace(' ', 'T'));
 		if (Number.isNaN(d.getTime())) return ts;
-		const p = (n: number) => String(n).padStart(2, '0');
-		return `${p(d.getDate())}.${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`;
+		return new Intl.DateTimeFormat('ru-RU', {
+			timeZone: 'Europe/Moscow',
+			day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false
+		}).format(d);
 	}
 
 	function deviceOf(userId: number): MytragoDevice | undefined {

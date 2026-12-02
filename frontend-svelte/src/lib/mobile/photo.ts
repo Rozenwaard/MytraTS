@@ -24,10 +24,11 @@ export async function takePhoto(
 	geo: GeoResult | null,
 	photoType = 'general'
 ): Promise<TakenPhoto | null> {
-	const skirtText = buildSkirtText(taskNumber, ctx, geo);
+	const topText = buildTopText(geo);
+	const bottomText = buildBottomText(taskNumber, ctx, photoType);
 	let blob: Blob | null;
 	if (Capacitor.isNativePlatform()) {
-		const res = await CameraStream.start({ skirtText, lat: geo?.lat ?? 0, lng: geo?.lng ?? 0 });
+		const res = await CameraStream.start({ topText, bottomText, lat: geo?.lat ?? 0, lng: geo?.lng ?? 0 });
 		if (!res || res.cancelled) return null;
 		// Дать CameraX время освободить preview surface, иначе WebView может подвиснуть.
 		await new Promise((r) => setTimeout(r, 200));
@@ -48,7 +49,36 @@ export async function takePhoto(
 	}
 }
 
-// Текст «юбки»: дата/время · координаты · № задания · ЭО (код энергообъекта).
+// Верхняя плашка: ФИО · дата/время МСК · координаты.
+export function buildTopText(geo: GeoResult | null): string {
+	const now = new Date();
+	const ts = new Intl.DateTimeFormat('ru-RU', {
+		timeZone: 'Europe/Moscow',
+		day: '2-digit', month: '2-digit', year: 'numeric',
+		hour: '2-digit', minute: '2-digit', hour12: false
+	}).format(now).replace(',', '');
+	const coord = geo ? `${geo.lat.toFixed(6)}, ${geo.lng.toFixed(6)}` : '—';
+	return `${mobileAuth.fullName ?? '—'} · ${ts} · ${coord}`;
+}
+
+const PHOTO_SITUATION: Record<string, string> = {
+	object: 'объект',
+	meter: 'ПУ',
+	readings: 'показания',
+	act: 'акт',
+	seal: 'пломба',
+	nedopusk: 'недопуск',
+	connection: 'подключение',
+	general: 'фото'
+};
+
+// Нижняя плашка: № задания · ЭО · ситуация фото.
+export function buildBottomText(taskNumber: string, ctx: PhotoContext | null, photoType: string): string {
+	const eo = ctx?.energy_object_code ?? ctx?.contract_number ?? '—';
+	return `№ ${taskNumber} · ЭО ${eo} · ${PHOTO_SITUATION[photoType] ?? photoType}`;
+}
+
+// Оставлено для совместимости со старыми вызовами.
 export function buildSkirtText(taskNumber: string, ctx: PhotoContext | null, geo: GeoResult | null): string {
 	const now = new Date();
 	const pad = (n: number) => String(n).padStart(2, '0');

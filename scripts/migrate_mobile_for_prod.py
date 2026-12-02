@@ -20,6 +20,7 @@ COLUMNS = {
         'meter_admission_result': 'TEXT',
         'meter_rejection_reason': 'TEXT',
         'seals_json': 'TEXT',
+        'meter_installation_zone': 'TEXT',
     },
 }
 

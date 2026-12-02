@@ -289,6 +289,11 @@
 							{t.task_number}
 						</span>
 						<span class="min-w-0 text-[15px] font-semibold">{displayWorkType(t.work_type)}</span>
+						{#if t.nedopusk_count > 0}
+							<span class="ml-auto shrink-0 rounded-full border border-[#ae8d6e] bg-[#ae8d6e]/15 px-2 py-0.5 text-[12px] font-semibold text-[#8a5f3a]">
+								Н-{t.nedopusk_count}
+							</span>
+						{/if}
 					</div>
 					<div class="mt-2">
 						<div class="text-sm">{t.subscriber_name || '—'}</div>
@@ -304,20 +309,6 @@
 								</a>
 							{/each}
 						</div>
-					</div>
-					<div class="mt-2 flex items-center justify-between border-t pt-2">
-						<button
-							onclick={(e) => {
-								e.stopPropagation();
-								returnObjectNotFound(t.task_number);
-							}}
-							class="text-xs font-medium text-amber-600 underline underline-offset-2"
-						>
-							Объект не найден
-						</button>
-						{#if t.nedopusk_count > 0}
-							<span class="text-xs font-medium text-amber-600">Недопуск: {t.nedopusk_count}</span>
-						{/if}
 					</div>
 				</div>
 			{/each}
