@@ -815,6 +815,11 @@
 						<span class="truncate text-xs text-muted-foreground">{r.address ?? ''}</span>
 					</div>
 				{/each}
+				{#if nearbyRows.length === 0}
+					<p class="py-2 text-xs text-muted-foreground">
+						Рядом нет заданий. Увеличьте зум или проверьте координаты выбранного задания.
+					</p>
+				{/if}
 			</div>
 		</div>
 	{/if}
