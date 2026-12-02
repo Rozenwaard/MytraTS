@@ -243,6 +243,19 @@
 		}
 	}
 
+	function chooseMissingSeal() {
+		report.violation_type = 'Несанкционированное вмешательство';
+		report.violations = 'Отсутствует пломба ЭСО';
+		report.meter_branch = 'absent';
+		report.meter_inspection_results = 'нет';
+		if (report.final_meter_status === 'да') {
+			conflictOpen = true;
+			pstage = 'meter';
+		} else {
+			goAct();
+		}
+	}
+
 	function chooseReplacement() {
 		report.meter_branch = 'replacement';
 		report.meter_inspection_results = 'нет';
@@ -694,6 +707,7 @@
 	}
 
 	let progressLoaded = false;
+	let progressDialog = $state(false);
 
 	function progressKey(): string {
 		return `mytra.progress.${taskNumber}`;
@@ -730,17 +744,25 @@
 		}
 	}
 
-	function goBack() {
-		const answeredMeter = !!report.final_meter_status;
-		if (answeredMeter) {
-			const save = confirm('Сохранить прогресс отчёта?');
-			if (save) saveProgress();
-			else clearProgress();
-		} else {
-			clearProgress();
-		}
+	function leaveTask() {
 		if (history.length > 1) history.back();
 		else goto('/m/tasks');
+	}
+
+	function goBack() {
+		if (report.final_meter_status) {
+			progressDialog = true;
+			return;
+		}
+		clearProgress();
+		leaveTask();
+	}
+
+	function finishProgress(save: boolean) {
+		progressDialog = false;
+		if (save) saveProgress();
+		else clearProgress();
+		leaveTask();
 	}
 
 	function actLabel(value: string): string {
@@ -985,7 +1007,7 @@
 				>
 					<span class="shrink-0 truncate text-sm font-semibold">ПУ установлен</span>
 					<span class="line-clamp-2 text-right text-xs text-muted-foreground">
-						{report.meter_installation_zone === 'perimeter' ? 'в границах потребителя' : 'вне границ потребителя'}
+						{report.meter_installation_zone === 'perimeter' ? 'В границах потребителя' : 'Вне границ потребителя'}
 					</span>
 				</button>
 			{/if}
@@ -1005,8 +1027,10 @@
 			{:else if pstage === 'meter'}
 				<div class="mt-2 rounded-xl border bg-card p-4">
 					<div class="mb-3 text-base font-semibold">Прибор учёта</div>
-					<div class="mb-3 rounded-md bg-muted/60 px-3 py-2 text-sm">
-						Тип и номер ПУ: <b>{task.task_source === 'own' ? task.meter_model || '—' : '—'}</b> · <b>{task.meter_serial || '—'}</b>
+					<div class="mb-3 space-y-1 rounded-md bg-muted/60 px-3 py-2 text-sm">
+						<div>Тип ПУ: <b>{task.task_source === 'own' ? task.meter_model || '—' : '—'}</b></div>
+						<div>Номер ПУ: <b>{task.meter_serial || '—'}</b></div>
+						<div>№ Пломбы: <b>{task.seal_number || '—'}</b></div>
 					</div>
 					{#if report.meter_branch === 'absent'}
 						<p class="mb-3 text-sm">ПУ отсутствует — заполнено по статусу учёта.</p>
@@ -1040,12 +1064,17 @@
 			{:else if pstage === 'meter_options'}
 				<div class="mt-2 rounded-xl border bg-card p-4">
 					<div class="mb-3 text-base font-semibold">Прибор учёта: не соответствует</div>
-					<div class="mb-3 rounded-md bg-muted/60 px-3 py-2 text-sm">
-						Тип и номер ПУ: <b>{task.task_source === 'own' ? task.meter_model || '—' : '—'}</b> · <b>{task.meter_serial || '—'}</b>
+					<div class="mb-3 space-y-1 rounded-md bg-muted/60 px-3 py-2 text-sm">
+						<div>Тип ПУ: <b>{task.task_source === 'own' ? task.meter_model || '—' : '—'}</b></div>
+						<div>Номер ПУ: <b>{task.meter_serial || '—'}</b></div>
+						<div>№ Пломбы: <b>{task.seal_number || '—'}</b></div>
 					</div>
 					<div class="space-y-2">
 						<Button variant="outline" class="w-full justify-start py-3 text-base" onclick={chooseAbsent}>
 							ПУ отсутствует
+						</Button>
+						<Button variant="outline" class="w-full justify-start py-3 text-base" onclick={chooseMissingSeal}>
+							Отсутствует пломба ЭСО
 						</Button>
 						<Button variant="outline" class="w-full justify-start py-3 text-base" onclick={chooseReplacement}>
 							Самовольная замена ПУ
@@ -1210,7 +1239,7 @@
 								? `Самовольная замена · ${report.meter_admission_result || '—'}`
 								: report.meter_branch === 'new_vpu'
 									? 'Установлен новый ВПУ'
-									: 'соответствует'}
+									: 'Соответствует'}
 					</span>
 				</button>
 			{/if}
@@ -1247,7 +1276,7 @@
 						class="mt-1 flex h-14 w-full items-center justify-between gap-3 overflow-hidden rounded-lg border px-3 py-2 text-left {barTone('success')}"
 						onclick={() => editReading(idx + 1)}
 					>
-						<span class="truncate text-sm font-semibold">Показания · тариф {idx + 1}</span>
+						<span class="truncate text-sm font-semibold">Показания - тариф {idx + 1}</span>
 						<span class="line-clamp-2 text-right text-xs text-muted-foreground">{report[`t${idx + 1}`] || '—'}</span>
 					</button>
 				{/each}
@@ -1272,7 +1301,7 @@
 						class="mt-1 flex h-14 w-full items-center justify-between gap-3 overflow-hidden rounded-lg border px-3 py-2 text-left {barTone('success')}"
 						onclick={() => editReading(idx + 1)}
 					>
-						<span class="truncate text-sm font-semibold">Показания · тариф {idx + 1}</span>
+						<span class="truncate text-sm font-semibold">Показания - тариф {idx + 1}</span>
 						<span class="line-clamp-2 text-right text-xs text-muted-foreground">{report[`t${idx + 1}`] || '—'}</span>
 					</button>
 				{/each}
@@ -1284,10 +1313,8 @@
 						class="mt-1 flex h-14 w-full items-center justify-between gap-3 overflow-hidden rounded-lg border px-3 py-2 text-left {barTone('success')}"
 						onclick={() => editReading(idx + 1)}
 					>
-						<span class="truncate text-sm font-semibold">Показания · тариф {idx + 1}</span>
-						<span class="line-clamp-2 text-right text-xs text-muted-foreground">
-							сняты · {report[`t${idx + 1}`] || '—'}
-						</span>
+						<span class="truncate text-sm font-semibold">Показания - тариф {idx + 1}</span>
+						<span class="line-clamp-2 text-right text-xs text-muted-foreground">{report[`t${idx + 1}`] || '—'}</span>
 					</button>
 				{/each}
 			{/if}
@@ -1487,16 +1514,23 @@
 
 <Panels {panel} {report} {dicts} {models} {workType} onPhoto={(type) => addPhoto(type)} onClose={() => (panel = null)} />
 
+{#if progressDialog}
+	<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onclick={() => finishProgress(false)}>
+		<div class="flex w-full max-w-[420px] items-center gap-3 rounded-2xl border bg-background px-4 py-3 shadow-2xl" onclick={(e) => e.stopPropagation()}>
+			<p class="min-w-0 flex-1 text-base font-semibold">Сохранить прогресс отчёта?</p>
+			<Button variant="outline" class="shrink-0" onclick={() => finishProgress(false)}>Нет</Button>
+			<Button class="shrink-0" onclick={() => finishProgress(true)}>Да</Button>
+		</div>
+	</div>
+{/if}
+
 {#if absenceDialog}
-	<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-		<div class="w-full max-w-sm rounded-2xl border bg-background p-5 shadow-2xl">
-			<p class="text-lg font-semibold">
-				{absenceDialog === 'connected' ? 'Выявлено отсутствие подключения' : 'Выявлено отсутствие объекта'}
+	<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onclick={() => confirmAbsence(false)}>
+		<div class="flex w-full max-w-[420px] items-center gap-3 rounded-2xl border bg-background px-4 py-3 shadow-2xl" onclick={(e) => e.stopPropagation()}>
+			<p class="min-w-0 flex-1 text-base font-semibold">
+				{absenceDialog === 'connected' ? 'Выявлено отключение объекта' : 'Выявлено отсутствие объекта'}
 			</p>
-			<div class="mt-4 flex justify-end gap-2">
-				<Button variant="outline" onclick={() => confirmAbsence(false)}>Нет</Button>
-				<Button onclick={() => confirmAbsence(true)}>Да</Button>
-			</div>
+			<Button class="shrink-0" onclick={() => confirmAbsence(true)}>Да</Button>
 		</div>
 	</div>
 {/if}
