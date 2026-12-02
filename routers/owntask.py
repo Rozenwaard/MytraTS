@@ -18,13 +18,13 @@ ADMIN_ROLES = ("администратор", "специалист")
 WORKER_DEPTS = ("Всеволожское отделение", "Сертоловское отделение")
 
 
-async def _require_admin(request: Request, db_session: AsyncSession) -> None:
+async def _require_admin(request: Request, db_session: AsyncSession):
     user = await get_current_user(request, db_session)
     if not user:
         raise NotAuthorizedException()
     # MytraGo доступен всем работникам; ограничение по подразделению остаётся
     # только для справочника тегов (он выбирается по dept пользователя).
-    return
+    return user
 
 
 async def _executor_options(db_session: AsyncSession) -> list[str]:
@@ -34,10 +34,18 @@ async def _executor_options(db_session: AsyncSession) -> list[str]:
     return [r[0] for r in rows]
 
 
+async def _executor_details(db_session: AsyncSession) -> list[dict]:
+    rows = await db_session.execute(text(
+        "SELECT full_name, dept FROM users WHERE position IN "
+        "('Инженер 1 категории','Инженер 2 категории','Контролёр') ORDER BY dept, full_name"))
+    return [{"full_name": r[0], "dept": r[1]} for r in rows]
+
+
 @get("/owntask/execution", guards=[require_auth])
 async def api_own_execution(request: Request, db_session: AsyncSession) -> Response:
-    await _require_admin(request, db_session)
+    user = await _require_admin(request, db_session)
     executors = await _executor_options(db_session)
+    executor_details = await _executor_details(db_session)
     async with sand_session_factory() as sand_session:
         rows = (await sand_session.execute(text(
             "SELECT * FROM owntask ORDER BY id"))).mappings().all()
@@ -75,7 +83,11 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
             "work_type_options": work_options, "executor_options": executors,
             "co_executor_required": False,
         })
-    return Response(content=json.dumps({"rows": out}, ensure_ascii=False),
+    return Response(content=json.dumps({
+        "rows": out,
+        "my_dept": user.dept,
+        "executor_details": executor_details,
+    }, ensure_ascii=False),
                     media_type="application/json")
 
 

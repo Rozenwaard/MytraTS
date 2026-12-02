@@ -6,7 +6,11 @@ export type OwnTaskReport = RksTaskReport;
 export type OwnTaskPhoto = RksTaskPhoto;
 export type OwnObjectPoint = ObjectPoint;
 
-export async function fetchOwnExecution(): Promise<{ rows: OwnTask[] }> {
+export async function fetchOwnExecution(): Promise<{
+	rows: OwnTask[];
+	my_dept?: string;
+	executor_details?: { full_name: string; dept: string }[];
+}> {
 	const res = await fetch('/api/owntask/execution', { credentials: 'include' });
 	if (!res.ok) throw new Error('Не удалось получить задания');
 	return res.json();

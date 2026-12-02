@@ -32,7 +32,7 @@
 	import Images from '@lucide/svelte/icons/images';
 	import X from '@lucide/svelte/icons/x';
 	import type { Component } from 'svelte';
-	import { gridDisk } from 'h3-js';
+	import { gridDisk, latLngToCell } from 'h3-js';
 
 	const HEADER_ICONS: Partial<Record<keyof RksTask, Component>> = {
 		reestr_number: ListChecks,
@@ -99,7 +99,11 @@
 		}
 	];
 
-	const query = createQuery<{ rows: RksTask[] }>(
+	const query = createQuery<{
+		rows: RksTask[];
+		my_dept?: string;
+		executor_details?: { full_name: string; dept: string }[];
+	}>(
 		toStore(() => ({
 			queryKey: ['owntask-execution'],
 			queryFn: () => fetchRksExecution()
@@ -107,6 +111,12 @@
 	);
 	const result = fromStore(query);
 	const rows = $derived(result.current.data?.rows ?? []);
+	const myDept = $derived(result.current.data?.my_dept ?? '');
+	const executorDetails = $derived(result.current.data?.executor_details ?? []);
+	const executorDept = $derived(new Map(executorDetails.map((e) => [e.full_name, e.dept])));
+	const deptOptions = $derived(
+		[...new Set(executorDetails.map((e) => e.dept).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru'))
+	);
 	const loading = $derived(result.current.isPending);
 
 	let sortKey = $state<keyof RksTask | null>(null);
@@ -148,6 +158,7 @@
 	let nearbyRef = $state<string | null>(null);
 	let assignOpen = $state(false);
 	let assignSearch = $state('');
+	let assignDept = $state('');
 	let assignExecutors = $state<string[]>([]);
 	let assignBusy = $state(false);
 	let tagOpen = $state(false);
@@ -202,21 +213,29 @@
 	const nearbyH3 = $derived.by(() => {
 		if (!nearbyRef) return new Set<string>();
 		const row = rows.find((r) => r.task_number === nearbyRef);
-		return row?.h3_res12 ? new Set(gridDisk(row.h3_res12, nearbyZoom)) : new Set<string>();
+		const cell = row ? cellOf(row) : null;
+		return cell ? new Set(gridDisk(cell, nearbyZoom)) : new Set<string>();
 	});
+
+	function cellOf(r: RksTask): string | null {
+		if (r.h3_res12) return r.h3_res12;
+		return r.lat != null && r.lng != null ? latLngToCell(r.lat, r.lng, 12) : null;
+	}
 
 	const nearbyRows = $derived.by(() => {
 		if (!nearbyOpen) return [];
 		const wf = workTypeFilter;
-		return rows.filter(
-			(r) =>
-				r.h3_res12 &&
-				nearbyH3.has(r.h3_res12) &&
+		return rows.filter((r) => {
+			const cell = cellOf(r);
+			return (
+				cell &&
+				nearbyH3.has(cell) &&
 				r.task_number !== nearbyRef &&
 				r.status !== 'Выполнено' &&
 				r.status !== 'Отправлено' &&
 				(!wf || r.work_type_in_task === wf)
-		);
+			);
+		});
 	});
 
 	// Цель массового назначения: при открытой панели «рядом» — весь зум + опорная строка.
@@ -231,8 +250,12 @@
 
 	const executorList = $derived(rows[0]?.executor_options ?? []);
 	const filteredExecutorList = $derived.by(() => {
+		let list = executorList;
+		if (assignDept) {
+			list = list.filter((e) => executorDept.get(e) === assignDept);
+		}
 		const q = assignSearch.trim().toLowerCase();
-		return q ? executorList.filter((e) => e.toLowerCase().includes(q)) : executorList;
+		return q ? list.filter((e) => e.toLowerCase().includes(q)) : list;
 	});
 
 	function toggleAssignExecutor(name: string) {
@@ -755,7 +778,7 @@
 			<Button variant="outline" size="sm" disabled={selected.size === 0} onclick={openNearby}>
 				Задания рядом
 			</Button>
-			<Button variant="default" size="sm" disabled={assignTarget.length === 0} onclick={() => { assignOpen = true; assignSearch = ''; }}>
+			<Button variant="default" size="sm" disabled={assignTarget.length === 0} onclick={() => { assignOpen = true; assignSearch = ''; assignDept = deptOptions.includes(myDept) ? myDept : ''; }}>
 				Назначить
 			</Button>
 			<Button variant="outline" size="sm" disabled={selected.size === 0} onclick={openTagModal}>
@@ -800,6 +823,12 @@
 		<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
 			<div class="w-full max-w-sm rounded-lg border bg-card p-4 shadow-lg">
 				<div class="mb-3 text-sm font-semibold">Назначить исполнителей ({assignTarget.length})</div>
+				<select bind:value={assignDept} class="mb-2 h-9 w-full rounded-md border bg-background px-2 text-sm">
+					<option value="">Все отделения</option>
+					{#each deptOptions as d}
+						<option value={d}>{d}</option>
+					{/each}
+				</select>
 				<Input bind:value={assignSearch} placeholder="Поиск исполнителя" class="mb-2" />
 				<div class="mb-3 max-h-64 space-y-1 overflow-auto">
 					{#each filteredExecutorList as e}
