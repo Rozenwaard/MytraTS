@@ -850,11 +850,8 @@
 				{/if}
 			</div>
 
-			<div class="mb-2 grid grid-cols-2 gap-2">
-				<button
-					class="h-14 rounded-lg border text-base font-semibold {entryFound ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-red-300 bg-red-50 text-red-700'}"
-					onclick={tapFound}
-				>
+			<div class="mb-1 grid grid-cols-2 gap-1">
+				<button class="h-14 rounded-lg border px-3 text-sm font-semibold {entryFound ? barTone('success') : barTone('failure')}" onclick={tapFound}>
 					{entryFound ? 'Объект найден' : 'Объект отсутствует'}
 				</button>
 				<button
@@ -863,22 +860,16 @@
 				>
 					Нет доступа
 				</button>
-				<button
-					class="h-14 rounded-lg border text-base font-semibold {entryPresent ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-red-300 bg-red-50 text-red-700'}"
-					onclick={tapPresent}
-				>
+				<button class="h-14 rounded-lg border px-3 text-sm font-semibold {entryPresent ? barTone('success') : barTone('failure')}" onclick={tapPresent}>
 					{entryPresent ? 'Объект в наличии' : 'Объект отсутствует'}
 				</button>
-				<button
-					class="h-14 rounded-lg border text-base font-semibold {entryConnected ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-red-300 bg-red-50 text-red-700'}"
-					onclick={tapConnected}
-				>
+				<button class="h-14 rounded-lg border px-3 text-sm font-semibold {entryConnected ? barTone('success') : barTone('failure')}" onclick={tapConnected}>
 					{entryConnected ? 'Объект подключен' : 'Объект не подключен'}
 				</button>
 			</div>
 
 			<button
-				class="mb-2 flex h-14 w-full items-center justify-center rounded-lg border text-base font-semibold {started ? 'border-emerald-300 bg-emerald-600 text-white' : 'border-orange-300 bg-orange-500 text-white'}"
+				class="mb-1 flex h-14 w-full items-center justify-center rounded-lg border px-3 text-sm font-semibold {started ? barTone('success') : 'border-orange-300 bg-orange-500 text-white'}"
 				onclick={startCheck}
 			>
 				{started ? 'Объект готов к проведению проверки' : 'Начать проверку'}
@@ -927,21 +918,21 @@
 				<div class="text-sm font-semibold">{task.subscriber_name ?? '—'}</div>
 				<div class="text-xs text-muted-foreground">{task.address ?? '—'}</div>
 			</div>
-			<div class="mb-2 grid grid-cols-2 gap-2">
-				<button class="h-14 rounded-lg border text-base font-semibold {entryFound ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-red-300 bg-red-50 text-red-700'}" onclick={tapFound}>
+			<div class="mb-1 grid grid-cols-2 gap-1">
+				<button class="h-14 rounded-lg border px-3 text-sm font-semibold {entryFound ? barTone('success') : barTone('failure')}" onclick={tapFound}>
 					{entryFound ? 'Объект найден' : 'Объект отсутствует'}
 				</button>
-				<button class="h-14 rounded-lg border text-base font-semibold {report.inspection_admitted === 'нет' ? 'border-red-300 bg-red-50 text-red-700' : 'border-slate-300 bg-white text-slate-800'}" onclick={onNoAccess}>
+				<button class="h-14 rounded-lg border px-3 text-sm font-semibold {report.inspection_admitted === 'нет' ? barTone('failure') : barTone('neutral')}" onclick={onNoAccess}>
 					Нет доступа
 				</button>
-				<button class="h-14 rounded-lg border text-base font-semibold {entryPresent ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-red-300 bg-red-50 text-red-700'}" onclick={tapPresent}>
+				<button class="h-14 rounded-lg border px-3 text-sm font-semibold {entryPresent ? barTone('success') : barTone('failure')}" onclick={tapPresent}>
 					{entryPresent ? 'Объект в наличии' : 'Объект отсутствует'}
 				</button>
-				<button class="h-14 rounded-lg border text-base font-semibold {entryConnected ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-red-300 bg-red-50 text-red-700'}" onclick={tapConnected}>
+				<button class="h-14 rounded-lg border px-3 text-sm font-semibold {entryConnected ? barTone('success') : barTone('failure')}" onclick={tapConnected}>
 					{entryConnected ? 'Объект подключен' : 'Объект не подключен'}
 				</button>
 			</div>
-			<button class="mb-2 flex h-14 w-full items-center justify-center rounded-lg border text-base font-semibold {started ? 'border-emerald-300 bg-emerald-600 text-white' : 'border-orange-300 bg-orange-500 text-white'}" onclick={startCheck}>
+			<button class="mb-1 flex h-14 w-full items-center justify-center rounded-lg border px-3 text-sm font-semibold {started ? barTone('success') : 'border-orange-300 bg-orange-500 text-white'}" onclick={startCheck}>
 				{started ? 'Объект готов к проведению проверки' : 'Начать проверку'}
 			</button>
 			<div class={!started || impossibleReason ? 'hidden' : ''}>
@@ -1350,7 +1341,7 @@
 
 			{#if pstage === 'act' && !reportReady}
 				{#if actNoticeAcknowledged}
-					<div class="mt-2 space-y-2">
+					<div class="mt-2 space-y-1">
 						<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
 							<span class="shrink-0 text-sm font-semibold">Составлен акт</span>
 							<span class="line-clamp-2 text-right text-xs text-muted-foreground">{actLabel(report.acts)}</span>
@@ -1424,7 +1415,7 @@
 			{/if}
 			{#if reportReady}
 				{#if actNoticeAcknowledged}
-				<div id="report-tail" class="mt-2 space-y-2">
+				<div id="report-tail" class="mt-2 space-y-1">
 					{#if impossibleReason}
 						<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone('failure')}">
 							<span class="shrink-0 text-sm font-semibold">Невозможно провести проверку</span>
@@ -1476,7 +1467,7 @@
 	{:else}
 		<div class="p-4 pb-28">
 			{#if actNoticeAcknowledged}
-			<div class="mb-3 space-y-2">
+			<div class="mb-3 space-y-1">
 				{#if report.acts}
 					<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
 						<span class="shrink-0 text-sm font-semibold">Составлен акт</span>
