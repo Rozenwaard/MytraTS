@@ -64,6 +64,7 @@
 	let pstage = $state<PointStage>('status');
 	let readingIdx = $state(1);
 	let readingVal = $state('');
+	let readingScrollY = 0;
 	let stageError = $state('');
 	let readingPhotoTaken = $state(false);
 	let admissionPhotoTaken = $state(false);
@@ -402,6 +403,15 @@
 		if (tone === 'success') return 'border-green-300 bg-green-50';
 		if (tone === 'failure') return 'border-amber-300 bg-amber-50';
 		return 'border-blue-300 bg-blue-50';
+	}
+
+	function rememberReadingScroll() {
+		readingScrollY = window.scrollY;
+	}
+
+	function restoreReadingScroll() {
+		const y = readingScrollY;
+		setTimeout(() => window.scrollTo({ top: y, behavior: 'instant' as ScrollBehavior }), 350);
 	}
 
 	function chooseStatus(v: 'да' | 'нет') {
@@ -1296,6 +1306,8 @@
 					<div class="mb-3 text-base font-semibold">Показания · тариф {readingIdx}</div>
 					<input
 						bind:value={readingVal}
+						onfocus={rememberReadingScroll}
+						onblur={restoreReadingScroll}
 						type="tel"
 						inputmode="numeric"
 						pattern="[0-9]*"
@@ -1341,7 +1353,7 @@
 
 			{#if pstage === 'act' && !reportReady}
 				{#if actNoticeAcknowledged}
-					<div class="mt-2 space-y-1">
+					<div class="mt-1 space-y-1">
 						<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
 							<span class="shrink-0 text-sm font-semibold">Составлен акт</span>
 							<span class="line-clamp-2 text-right text-xs text-muted-foreground">{actLabel(report.acts)}</span>
@@ -1415,7 +1427,7 @@
 			{/if}
 			{#if reportReady}
 				{#if actNoticeAcknowledged}
-				<div id="report-tail" class="mt-2 space-y-1">
+				<div id="report-tail" class="mt-1 space-y-1">
 					{#if impossibleReason}
 						<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone('failure')}">
 							<span class="shrink-0 text-sm font-semibold">Невозможно провести проверку</span>
