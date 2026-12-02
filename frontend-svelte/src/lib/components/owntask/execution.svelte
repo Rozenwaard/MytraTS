@@ -479,7 +479,7 @@
 		photoIndex = (photoIndex + delta + photos.length) % photos.length;
 	}
 
-	const allSelected = $derived(rows.length > 0 && rows.every((r) => selected.has(r.task_number ?? '')));
+	const allSelected = $derived(filteredRows.length > 0 && filteredRows.every((r) => selected.has(r.task_number ?? '')));
 
 	function toggleExpanded(id: string) {
 		const next = new Set(expanded);
@@ -497,7 +497,7 @@
 
 	function toggleAll() {
 		if (allSelected) selected = new Set();
-		else selected = new Set(rows.map((r) => r.task_number ?? '').filter(Boolean));
+		else selected = new Set(filteredRows.map((r) => r.task_number ?? '').filter(Boolean));
 	}
 
 	const REPORT_BARS: [string, string][] = [
