@@ -113,6 +113,54 @@ export async function recallOwnTasks(taskNumbers: string[]): Promise<{ success: 
 	return res.json();
 }
 
+export type InboundStatus = {
+	available: boolean;
+	selected?: number;
+	existing?: number;
+	new_rows?: number;
+	imported?: number;
+	new_pending?: number;
+	geocoded?: number;
+	error?: string;
+};
+
+export async function fetchInboundStatus(): Promise<InboundStatus> {
+	const res = await fetch('/api/owntask/inbound/status', { credentials: 'include' });
+	if (!res.ok) throw new Error('Не удалось получить статус inbound');
+	return res.json();
+}
+
+export async function importInbound(): Promise<{
+	success: boolean;
+	inserted: number;
+	linked: number;
+	skipped: number;
+	errors: number;
+}> {
+	const res = await fetch('/api/owntask/inbound/import', {
+		method: 'POST',
+		credentials: 'include'
+	});
+	const body = (await res.json().catch(() => ({}))) as { error?: string };
+	if (!res.ok) throw new Error(body.error ?? 'Ошибка импорта');
+	return body as never;
+}
+
+export async function syncInbound(): Promise<{
+	success: boolean;
+	geo: number;
+	fields: number;
+	skipped: number;
+}> {
+	const res = await fetch('/api/owntask/inbound/sync', {
+		method: 'POST',
+		credentials: 'include'
+	});
+	const body = (await res.json().catch(() => ({}))) as { error?: string };
+	if (!res.ok) throw new Error(body.error ?? 'Ошибка синхронизации');
+	return body as never;
+}
+
 export async function fetchOwnOptions(): Promise<OwnOptions> {
 	const res = await fetch('/api/owntask/options', { credentials: 'include' });
 	if (!res.ok) throw new Error('Не удалось получить справочники');

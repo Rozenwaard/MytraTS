@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from data.config import sand_session_factory
 from deps import get_current_user, require_auth
+from services.inbound import status as inbound_status, import_new as inbound_import, sync_fields as inbound_sync
 
 ADMIN_ROLES = ("администратор", "специалист")
 WORKER_DEPTS = ("Всеволожское отделение", "Сертоловское отделение")
@@ -337,7 +338,43 @@ async def api_own_recall(request: Request, db_session: AsyncSession,
                     media_type="application/json")
 
 
+@get("/owntask/inbound/status", guards=[require_auth])
+async def api_inbound_status(request: Request, db_session: AsyncSession) -> Response:
+    user = await _require_admin(request, db_session)
+    if user.effective_role not in ADMIN_ROLES:
+        raise NotAuthorizedException()
+    return Response(content=json.dumps(inbound_status(), ensure_ascii=False),
+                    media_type="application/json")
+
+
+@post("/owntask/inbound/import", guards=[require_auth])
+async def api_inbound_import(request: Request, db_session: AsyncSession) -> Response:
+    user = await _require_admin(request, db_session)
+    if user.effective_role not in ADMIN_ROLES:
+        raise NotAuthorizedException()
+    try:
+        return Response(content=json.dumps({'success': True, **inbound_import()}, ensure_ascii=False),
+                        media_type="application/json")
+    except Exception as e:
+        return Response(content=json.dumps({'success': False, 'error': str(e)}, ensure_ascii=False),
+                        media_type="application/json", status_code=500)
+
+
+@post("/owntask/inbound/sync", guards=[require_auth])
+async def api_inbound_sync(request: Request, db_session: AsyncSession) -> Response:
+    user = await _require_admin(request, db_session)
+    if user.effective_role not in ADMIN_ROLES:
+        raise NotAuthorizedException()
+    try:
+        return Response(content=json.dumps({'success': True, **inbound_sync()}, ensure_ascii=False),
+                        media_type="application/json")
+    except Exception as e:
+        return Response(content=json.dumps({'success': False, 'error': str(e)}, ensure_ascii=False),
+                        media_type="application/json", status_code=500)
+
+
 own_task_router = Router("/api", route_handlers=[
     api_own_execution, api_own_options, api_own_update, api_own_bulk_assign,
     api_own_tags, api_own_add_tag, api_own_tag_tasks, api_own_recall,
+    api_inbound_status, api_inbound_import, api_inbound_sync,
 ])
