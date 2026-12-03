@@ -45,7 +45,8 @@
 		try {
 			await downloadMapPack(pack, (r) => (progress = r));
 			await refresh();
-			toast(`Карта «${pack.title}» скачана`);
+			setSelectedMapPack(pack.slug);
+			toast(`Карта «${pack.title}» скачана и выбрана`);
 		} catch (e) {
 			toast(e instanceof Error ? e.message : 'Ошибка скачивания');
 		} finally {

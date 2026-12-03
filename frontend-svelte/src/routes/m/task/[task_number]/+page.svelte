@@ -411,7 +411,9 @@
 
 	function restoreReadingScroll() {
 		const y = readingScrollY;
-		setTimeout(() => window.scrollTo({ top: y, behavior: 'instant' as ScrollBehavior }), 350);
+		const apply = () => window.scrollTo({ top: y, behavior: 'instant' as ScrollBehavior });
+		requestAnimationFrame(apply);
+		for (const delay of [60, 150, 300, 500, 800]) setTimeout(apply, delay);
 	}
 
 	function chooseStatus(v: 'да' | 'нет') {
@@ -1306,6 +1308,7 @@
 					<div class="mb-3 text-base font-semibold">Показания · тариф {readingIdx}</div>
 					<input
 						bind:value={readingVal}
+						onpointerdown={rememberReadingScroll}
 						onfocus={rememberReadingScroll}
 						onblur={restoreReadingScroll}
 						type="tel"
