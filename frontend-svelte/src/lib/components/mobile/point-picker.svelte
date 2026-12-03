@@ -35,7 +35,7 @@
 		(window as any).L = L;
 		let destroyed = false;
 		(async () => {
-			const m = L.map(el, { zoomControl: true }).setView([lat, lng], 15);
+			const m = L.map(el, { zoomControl: true, maxZoom: 12 }).setView([lat, lng], 12);
 			map = m;
 			const pm = await loadMapPack();
 			if (destroyed) return;

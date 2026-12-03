@@ -68,24 +68,16 @@
 	let readingScrollY = 0;
 	let readingFocused = false;
 	let readingCaptured = false;
-	let readingKeypadOpen = $state(false);
+	let readingDialogOpen = $state(false);
 
-	function keypadDigit(d: string) {
-		readingVal = (readingVal + d).slice(0, 12);
-		stageError = '';
-	}
-
-	function keypadBackspace() {
-		readingVal = readingVal.slice(0, -1);
-	}
-
-	async function keypadDone() {
+	async function submitReadingDialog() {
 		if (!readingVal.trim()) {
 			stageError = 'Введите показание';
 			return;
 		}
-		readingKeypadOpen = false;
+		readingDialogOpen = false;
 		await saveReading();
+		if (stageError) readingDialogOpen = true;
 	}
 	let stageError = $state('');
 	let readingPhotoTaken = $state(false);
@@ -531,6 +523,8 @@
 		readingIdx = 1;
 		readingVal = report.t1 ?? '';
 		readingPhotoTaken = false;
+		stageError = '';
+		readingDialogOpen = true;
 	}
 
 	function editStage(stage: PointStage) {
@@ -546,6 +540,7 @@
 		readingPhotoTaken = false;
 		pstage = 'reading';
 		stageError = '';
+		readingDialogOpen = true;
 	}
 
 	function autoActValue(): string {
@@ -1375,16 +1370,7 @@
 				{/each}
 				<div class="mt-2 rounded-xl border bg-card p-4">
 					<div class="mb-3 text-base font-semibold">Показания · тариф {readingIdx}</div>
-					<button
-						type="button"
-						class="flex h-12 w-full items-center rounded-md border px-3 text-left text-lg {readingVal ? '' : 'text-muted-foreground'}"
-						onclick={() => (readingKeypadOpen = true)}
-					>
-						{readingVal || 'Введите показание'}
-					</button>
-					<div class="mt-2 flex gap-2">
-						<Button class="flex-1" onclick={saveReading}>Далее</Button>
-					</div>
+					<Button class="w-full" onclick={() => { stageError = ''; readingDialogOpen = true; }}>Ввести показания</Button>
 					{#if stageError}<p class="mt-2 text-xs text-destructive">{stageError}</p>{/if}
 				</div>
 			{:else if pstage === 'done'}
@@ -1606,17 +1592,24 @@
 
 <Panels {panel} {report} {dicts} {models} {workType} onPhoto={(type) => addPhoto(type)} onClose={() => (panel = null)} />
 
-{#if readingKeypadOpen}
-	<div class="fixed inset-x-0 bottom-0 z-[90] mx-auto w-full max-w-md border-t border-white/20 bg-slate-900/95 p-3 text-white shadow-2xl backdrop-blur">
-		<div class="mb-2 text-center text-2xl font-semibold tabular-nums">{readingVal || '0'}</div>
-		<div class="grid grid-cols-3 gap-2">
-			{#each ['1','2','3','4','5','6','7','8','9'] as d (d)}
-				<button class="h-12 rounded-lg bg-white/10 text-xl font-semibold" onclick={() => keypadDigit(d)}>{d}</button>
-			{/each}
-			<button class="h-12 rounded-lg bg-white/10 text-base font-semibold" onclick={() => (readingVal = '')}>Сброс</button>
-			<button class="h-12 rounded-lg bg-white/10 text-xl font-semibold" onclick={() => keypadDigit('0')}>0</button>
-			<button class="h-12 rounded-lg bg-white/10 text-xl font-semibold" onclick={keypadBackspace}>⌫</button>
-			<button class="col-span-3 h-12 rounded-lg bg-emerald-600 text-base font-semibold" onclick={keypadDone}>Готово</button>
+{#if readingDialogOpen}
+	<div class="fixed inset-0 z-[80] flex items-end justify-center bg-black/40 p-3 pb-6">
+		<div class="w-full max-w-md rounded-2xl border bg-background p-4 shadow-2xl">
+			<div class="mb-2 text-base font-semibold">Показания · тариф {readingIdx}</div>
+			<input
+				bind:value={readingVal}
+				type="tel"
+				inputmode="numeric"
+				pattern="[0-9]*"
+				autofocus
+				class="h-12 w-full rounded-md border px-3 text-lg"
+				placeholder="Введите показание"
+			/>
+			{#if stageError}<p class="mt-2 text-xs text-destructive">{stageError}</p>{/if}
+			<div class="mt-3 flex gap-2">
+				<Button variant="outline" class="flex-1" onclick={() => (readingDialogOpen = false)}>Отмена</Button>
+				<Button class="flex-1" onclick={submitReadingDialog}>Далее</Button>
+			</div>
 		</div>
 	</div>
 {/if}
