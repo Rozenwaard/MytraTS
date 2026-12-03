@@ -51,7 +51,7 @@
 				const points = tasks.filter((t) => t.lat != null && t.lng != null);
 				shown = points.length;
 
-				const m = L.map(mapEl, { zoomControl: false, attributionControl: true });
+				const m = L.map(mapEl, { zoomControl: false, attributionControl: true, maxZoom: 13 });
 				map = m;
 				L.control.zoom({ position: 'bottomright' }).addTo(m);
 

@@ -25,8 +25,10 @@
 				doubleClickZoom: false,
 				scrollWheelZoom: false,
 				boxZoom: false,
-				keyboard: false
-			}).setView([lat, lng], 12);
+				keyboard: false,
+				maxZoom: 13,
+				minZoom: 0
+			}).setView([lat, lng], 13);
 			const pm = await loadMapPackForPoint(lat, lng);
 			if (destroyed) return;
 			leafletLayer({ url: pm as any, flavor: 'light', lang: 'ru', maxDataZoom: 13 }).addTo(m);
