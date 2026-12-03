@@ -31,6 +31,7 @@ from routers.rks import rks_router
 from routers.rks_mobile import mobile_router
 from routers.owntask import own_task_router
 from routers.mytrago_update import mytrago_update_router
+from routers.maps import maps_router
 from routers.upload import upload_router
 from routers.users import users_router
 
@@ -69,6 +70,7 @@ app = Litestar(
         own_task_router,
         mobile_router,
         mytrago_update_router,
+        maps_router,
     ],
     plugins=[sqlalchemy_plugin],
     middleware=[session_config.middleware],

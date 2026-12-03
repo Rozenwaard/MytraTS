@@ -123,6 +123,15 @@
 							Перепривязать
 						</button>
 						<button
+							class="w-full rounded px-3 py-2 text-left text-sm hover:bg-accent"
+							onclick={() => {
+								menuOpen = false;
+								goto('/m/maps');
+							}}
+						>
+							Карты
+						</button>
+						<button
 							class="w-full rounded px-3 py-2 text-left text-sm hover:bg-accent disabled:opacity-50"
 							disabled={updating}
 							onclick={checkUpdate}
