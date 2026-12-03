@@ -5,6 +5,7 @@
 	import {
 		fetchMapPacks,
 		installedMapPacks,
+		cachedMapPackSize,
 		downloadMapPack,
 		deleteMapPack,
 		selectedMapPack,
@@ -21,7 +22,13 @@
 	let error = $state('');
 
 	async function refresh() {
-		installed = await installedMapPacks();
+		const next = await installedMapPacks();
+		for (const pack of packs) {
+			if (!next.has(pack.slug)) continue;
+			const cachedSize = await cachedMapPackSize(pack.slug);
+			if (cachedSize && cachedSize !== pack.size) next.delete(pack.slug);
+		}
+		installed = next;
 	}
 
 	onMount(() => {

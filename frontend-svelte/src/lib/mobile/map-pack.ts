@@ -26,6 +26,15 @@ export async function fetchMapPacks(): Promise<MapPackMeta[]> {
 	return data.packs ?? [];
 }
 
+export async function cachedMapPackSize(slug: string): Promise<number | null> {
+	if (typeof caches === 'undefined') return null;
+	const cache = await caches.open(CACHE);
+	const resp = await cache.match(mobileApiUrl(`/api/maps/${slug}.pmtiles`));
+	if (!resp) return null;
+	const n = Number(resp.headers.get('content-length') || 0);
+	return Number.isFinite(n) && n > 0 ? n : null;
+}
+
 export async function installedMapPacks(): Promise<Set<string>> {
 	if (typeof caches === 'undefined') return new Set();
 	const cache = await caches.open(CACHE);
