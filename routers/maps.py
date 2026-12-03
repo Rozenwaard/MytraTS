@@ -11,7 +11,6 @@ MAPS_DIR.mkdir(parents=True, exist_ok=True)
 
 TITLES = {
     "vsevolozhsk": "Всеволожск",
-    "vsevolozhsk-z15": "Всеволожск z15 (тест)",
     "vyborg": "Выборг",
     "gatchina": "Гатчина",
     "kingisepp": "Кингисепп",

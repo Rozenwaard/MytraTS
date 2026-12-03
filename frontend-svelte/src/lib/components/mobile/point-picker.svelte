@@ -35,11 +35,11 @@
 		(window as any).L = L;
 		let destroyed = false;
 		(async () => {
-			const m = L.map(el, { zoomControl: true, maxZoom: 13 }).setView([lat, lng], 13);
+			const m = L.map(el, { zoomControl: true, maxZoom: 18 }).setView([lat, lng], 15);
 			map = m;
 			const pm = await loadMapPackForPoint(lat, lng);
 			if (destroyed) return;
-			leafletLayer({ url: pm as any, flavor: 'light', lang: 'ru', maxDataZoom: 13 }).addTo(m);
+			leafletLayer({ url: pm as any, flavor: 'light', lang: 'ru', maxDataZoom: 15 }).addTo(m);
 			const resize = () => m.invalidateSize();
 			setTimeout(resize, 0);
 			setTimeout(resize, 250);
