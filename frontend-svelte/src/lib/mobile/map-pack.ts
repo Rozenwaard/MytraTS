@@ -95,11 +95,7 @@ export function loadMapPack(slug = selectedMapPack()): Promise<PMTiles> {
 		} catch {
 			blob = null;
 		}
-		if (!blob) {
-			const resp = await fetch('/maps/vsevolozhsky.pmtiles');
-			if (!resp.ok) throw new Error('Не удалось загрузить карту района');
-			blob = await resp.blob();
-		}
+		if (!blob) throw new Error('Карта не скачана. Откройте «Настройки → Карты» и скачайте пакет.');
 		return new PMTiles(new FileSource(new File([blob], `${slug}.pmtiles`)));
 	})().catch((e) => {
 		instances.delete(slug);

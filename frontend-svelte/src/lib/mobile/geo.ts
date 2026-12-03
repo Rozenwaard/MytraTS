@@ -17,7 +17,7 @@ export function warmPosition(): void {
 
 // Геопозиция + h3 (res12). В браузере число спутников недоступно → null (в Capacitor заполним нативно).
 export function getPosition(): Promise<GeoResult | null> {
-	if (cached && Date.now() - cached.ts < 60000) return Promise.resolve(cached.geo);
+	if (cached && Date.now() - cached.ts < 180000) return Promise.resolve(cached.geo);
 	if (pending) return pending;
 	pending = new Promise((resolve) => {
 		if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {

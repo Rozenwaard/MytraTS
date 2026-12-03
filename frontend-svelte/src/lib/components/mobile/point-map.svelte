@@ -10,6 +10,7 @@
 	let el: HTMLDivElement;
 	let map = $state.raw<L.Map | null>(null);
 	let marker = $state.raw<L.CircleMarker | null>(null);
+	let mapError = $state('');
 	let cleanupResize: (() => void) | null = null;
 
 	onMount(() => {
@@ -43,7 +44,9 @@
 				fillColor: color,
 				fillOpacity: 0.95
 			}).addTo(m);
-		})();
+		})().catch((e) => {
+			if (!destroyed) mapError = e instanceof Error ? e.message : 'Ошибка карты';
+		});
 
 		return () => {
 			destroyed = true;
@@ -65,4 +68,11 @@
 	});
 </script>
 
-<div bind:this={el} class="h-40 w-full rounded-md"></div>
+<div class="relative h-40 w-full rounded-md">
+	<div bind:this={el} class="h-full w-full rounded-md"></div>
+	{#if mapError}
+		<div class="absolute inset-0 flex items-center justify-center rounded-md bg-background/90 p-3 text-center text-xs text-destructive">
+			{mapError}
+		</div>
+	{/if}
+</div>
