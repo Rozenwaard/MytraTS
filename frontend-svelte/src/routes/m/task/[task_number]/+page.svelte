@@ -65,6 +65,7 @@
 	let readingIdx = $state(1);
 	let readingVal = $state('');
 	let readingScrollY = 0;
+	let readingFocusAt = 0;
 	let stageError = $state('');
 	let readingPhotoTaken = $state(false);
 	let admissionPhotoTaken = $state(false);
@@ -406,15 +407,30 @@
 	}
 
 	function rememberReadingScroll() {
-		readingScrollY = window.scrollY;
+		readingScrollY = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop;
+		readingFocusAt = Date.now();
 	}
 
 	function restoreReadingScroll() {
+		readingFocusAt = Date.now();
 		const y = readingScrollY;
 		const apply = () => window.scrollTo({ top: y, behavior: 'instant' as ScrollBehavior });
 		requestAnimationFrame(apply);
-		for (const delay of [60, 150, 300, 500, 800]) setTimeout(apply, delay);
+		for (const delay of [60, 150, 300, 500, 800, 1200]) setTimeout(apply, delay);
 	}
+
+	onMount(() => {
+		const vv = window.visualViewport;
+		if (!vv) return;
+		const onResize = () => {
+			// Клавиатура закрылась: высота вьюпорта вернулась к полной.
+			if (Date.now() - readingFocusAt < 8000 && vv.height >= window.innerHeight * 0.9) {
+				restoreReadingScroll();
+			}
+		};
+		vv.addEventListener('resize', onResize);
+		return () => vv.removeEventListener('resize', onResize);
+	});
 
 	function chooseStatus(v: 'да' | 'нет') {
 		report.final_meter_status = v;

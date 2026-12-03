@@ -15,6 +15,7 @@
 
 	let packs = $state<MapPackMeta[]>([]);
 	let installed = $state<Set<string>>(new Set());
+	let activeSlug = $state(selectedMapPack());
 	let busy = $state<string | null>(null);
 	let progress = $state(0);
 	let error = $state('');
@@ -46,6 +47,7 @@
 			await downloadMapPack(pack, (r) => (progress = r));
 			await refresh();
 			setSelectedMapPack(pack.slug);
+			activeSlug = pack.slug;
 			toast(`Карта «${pack.title}» скачана и выбрана`);
 		} catch (e) {
 			toast(e instanceof Error ? e.message : 'Ошибка скачивания');
@@ -58,11 +60,15 @@
 		if (!confirm(`Удалить карту «${pack.title}»?`)) return;
 		await deleteMapPack(pack.slug);
 		await refresh();
-		if (selectedMapPack() === pack.slug) setSelectedMapPack('vsevolozhsky');
+		if (selectedMapPack() === pack.slug) {
+			setSelectedMapPack('vsevolozhsky');
+			activeSlug = 'vsevolozhsky';
+		}
 	}
 
 	function select(pack: MapPackMeta) {
 		setSelectedMapPack(pack.slug);
+		activeSlug = pack.slug;
 		toast(`Активная карта: ${pack.title}`);
 	}
 
@@ -93,7 +99,7 @@
 						<div class="text-xs text-muted-foreground">{mb(pack.size)}</div>
 					</div>
 					{#if installed.has(pack.slug)}
-						{#if selectedMapPack() === pack.slug}
+						{#if activeSlug === pack.slug}
 							<span class="rounded-full bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700">Активна</span>
 						{:else}
 							<button class="rounded-md border px-3 py-1.5 text-sm" onclick={() => select(pack)}>Выбрать</button>
