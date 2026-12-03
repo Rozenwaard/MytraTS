@@ -12,6 +12,7 @@
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
 	import { takePhoto, type TakenPhoto } from '$lib/mobile/photo';
+	import { CameraStream } from '$lib/mobile/camera';
 	import { getPosition, warmPosition } from '$lib/mobile/geo';
 	import { enqueueReport } from '$lib/mobile/queue';
 	import { resolveShort } from '$lib/mobile/norm';
@@ -187,6 +188,7 @@
 	function startCheck() {
 		started = true;
 		warmPosition();
+		void CameraStream.prewarm().catch(() => {});
 		advanceObject();
 	}
 

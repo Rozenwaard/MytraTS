@@ -6,6 +6,7 @@ export interface CameraStreamResult {
 }
 
 export interface CameraStreamPlugin {
+    prewarm(): Promise<void>;
     start(options: { skirtText?: string; topText?: string; bottomText?: string; lat: number; lng: number }): Promise<CameraStreamResult>;
     stop(): Promise<void>;
 }

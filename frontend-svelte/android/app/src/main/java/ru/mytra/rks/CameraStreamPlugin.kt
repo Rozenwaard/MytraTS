@@ -59,6 +59,17 @@ class CameraStreamPlugin : Plugin() {
     private val executor = Executors.newSingleThreadExecutor()
 
     @PluginMethod
+    fun prewarm(call: PluginCall) {
+        val act = activity
+        if (act == null) {
+            call.reject("Нет activity")
+            return
+        }
+        ProcessCameraProvider.getInstance(act)
+        call.resolve()
+    }
+
+    @PluginMethod
     fun start(call: PluginCall) {
         if (pendingCall != null) {
             call.reject("Камера уже открыта")
