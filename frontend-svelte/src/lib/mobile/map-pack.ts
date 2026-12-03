@@ -79,7 +79,62 @@ export async function deleteMapPack(slug: string): Promise<void> {
 	await cache.delete(mobileApiUrl(`/api/maps/${slug}.pmtiles`));
 }
 
-// Один экземпляр пакета на сеанс. Сначала ищем скачанный кэш, потом встроенный район.
+export async function loadMapPackForPoint(lat: number, lng: number): Promise<PMTiles> {
+	const selected = selectedMapPack();
+	const installed = await installedMapPacks();
+	const candidates = [...new Set([selected, ...installed])];
+	for (const slug of candidates) {
+		try {
+			const pm = await loadMapPack(slug);
+			const h = await pm.getHeader();
+			if (lat >= h.minLat && lat <= h.maxLat && lng >= h.minLon && lng <= h.maxLon) return pm;
+		} catch {
+			/* пробуем следующий пакет */
+		}
+	}
+	return loadMapPack(selected);
+}
+
+export async function loadMapPackForPoints(points: { lat: number; lng: number }[]): Promise<PMTiles> {
+	const selected = selectedMapPack();
+	const installed = await installedMapPacks();
+	const candidates = [...new Set([selected, ...installed])];
+	let best: { pm: PMTiles; score: number } | null = null;
+	for (const slug of candidates) {
+		try {
+			const pm = await loadMapPack(slug);
+			const h = await pm.getHeader();
+			const score = points.filter((p) =>
+				p.lat >= h.minLat && p.lat <= h.maxLat && p.lng >= h.minLon && p.lng <= h.maxLon
+			).length;
+			if (!best || score > best.score) best = { pm, score };
+		} catch {
+			/* пробуем следующий пакет */
+		}
+	}
+	return best?.pm ?? loadMapPack(selected);
+}
+
+export async function loadMapPacksForPoints(points: { lat: number; lng: number }[]): Promise<PMTiles[]> {
+	const installed = await installedMapPacks();
+	const candidates = [...new Set([selectedMapPack(), ...installed])];
+	const out: PMTiles[] = [];
+	for (const slug of candidates) {
+		try {
+			const pm = await loadMapPack(slug);
+			const h = await pm.getHeader();
+			if (points.some((p) => p.lat >= h.minLat && p.lat <= h.maxLat && p.lng >= h.minLon && p.lng <= h.maxLon)) {
+				out.push(pm);
+			}
+		} catch {
+			/* пакет не скачан */
+		}
+	}
+	if (out.length === 0) out.push(await loadMapPack(selectedMapPack()));
+	return out;
+}
+
+// Один экземпляр пакета на сеанс.
 const instances = new Map<string, Promise<PMTiles>>();
 
 export function loadMapPack(slug = selectedMapPack()): Promise<PMTiles> {

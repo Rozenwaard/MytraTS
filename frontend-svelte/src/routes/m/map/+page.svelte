@@ -7,7 +7,7 @@
 	import L from 'leaflet';
 	import 'leaflet/dist/leaflet.css';
 	import { leafletLayer } from 'protomaps-leaflet';
-	import { loadMapPack } from '$lib/mobile/map-pack';
+	import { loadMapPacksForPoints } from '$lib/mobile/map-pack';
 
 	// protomaps-leaflet использует глобальный L
 	if (typeof window !== 'undefined') (window as any).L = L;
@@ -55,8 +55,8 @@
 				map = m;
 				L.control.zoom({ position: 'bottomright' }).addTo(m);
 
-				const pm = await loadMapPack();
-				leafletLayer({ url: pm as any, flavor: 'light', lang: 'ru', maxDataZoom: 13 }).addTo(m);
+				const pms = await loadMapPacksForPoints(points.map((p) => ({ lat: p.lat as number, lng: p.lng as number })));
+				for (const pm of pms) leafletLayer({ url: pm as any, flavor: 'light', lang: 'ru', maxDataZoom: 13 }).addTo(m);
 
 				const group = L.featureGroup().addTo(m);
 				for (const t of points) {

@@ -3,7 +3,7 @@
 	import L from 'leaflet';
 	import 'leaflet/dist/leaflet.css';
 	import { leafletLayer } from 'protomaps-leaflet';
-	import { loadMapPack } from '$lib/mobile/map-pack';
+	import { loadMapPackForPoint } from '$lib/mobile/map-pack';
 	import { Button } from '$lib/components/ui/button';
 
 	let {
@@ -37,7 +37,7 @@
 		(async () => {
 			const m = L.map(el, { zoomControl: true, maxZoom: 12 }).setView([lat, lng], 12);
 			map = m;
-			const pm = await loadMapPack();
+			const pm = await loadMapPackForPoint(lat, lng);
 			if (destroyed) return;
 			leafletLayer({ url: pm as any, flavor: 'light', lang: 'ru', maxDataZoom: 13 }).addTo(m);
 			const resize = () => m.invalidateSize();
