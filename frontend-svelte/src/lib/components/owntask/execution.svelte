@@ -391,6 +391,7 @@
 		void executorFilter;
 		void districtFilter;
 		void tagFilter;
+		selected = new Set();
 		page = 1;
 	});
 
