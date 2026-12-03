@@ -111,6 +111,7 @@
 						{:else}
 							<button class="rounded-md border px-3 py-1.5 text-sm" onclick={() => select(pack)}>Выбрать</button>
 						{/if}
+						<button class="rounded-md border px-2 py-1.5 text-xs" onclick={() => goto(`/m/map?pack=${encodeURIComponent(pack.slug)}`)}>Показать</button>
 						<button class="rounded-md border px-2 py-1.5 text-xs text-destructive" onclick={() => remove(pack)}>Удалить</button>
 					{:else}
 						<button

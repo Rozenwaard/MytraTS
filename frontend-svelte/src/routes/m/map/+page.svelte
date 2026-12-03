@@ -1,13 +1,14 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { getToken } from '$lib/mobile/auth.svelte';
 	import { mobileApi } from '$lib/mobile/client';
 	import type { MobileTask, SyncResponse } from '$lib/mobile/types';
 	import L from 'leaflet';
 	import 'leaflet/dist/leaflet.css';
 	import { leafletLayer } from 'protomaps-leaflet';
-	import { loadMapPacksForPoints } from '$lib/mobile/map-pack';
+	import { loadMapPack, loadMapPacksForPoints } from '$lib/mobile/map-pack';
 
 	// protomaps-leaflet использует глобальный L
 	if (typeof window !== 'undefined') (window as any).L = L;
@@ -52,14 +53,21 @@
 				const points = tasks.filter((t) => t.lat != null && t.lng != null);
 				shown = points.length;
 
-				const m = L.map(mapEl, { zoomControl: false, attributionControl: true, maxZoom: 13 });
+				const m = L.map(mapEl, { zoomControl: false, attributionControl: true, maxZoom: 18 });
 				zoom = m.getZoom();
 				m.on('zoomend', () => (zoom = m.getZoom()));
 				map = m;
 				L.control.zoom({ position: 'bottomright' }).addTo(m);
 
-				const pms = await loadMapPacksForPoints(points.map((p) => ({ lat: p.lat as number, lng: p.lng as number })));
-				for (const pm of pms) leafletLayer({ url: pm as any, flavor: 'light', lang: 'ru', maxDataZoom: 13 }).addTo(m);
+				const requestedPack = page.url.searchParams.get('pack');
+				const pms = requestedPack
+					? [await loadMapPack(requestedPack)]
+					: await loadMapPacksForPoints(points.map((p) => ({ lat: p.lat as number, lng: p.lng as number })));
+				for (const pm of pms) leafletLayer({ url: pm as any, flavor: 'light', lang: 'ru', maxDataZoom: 15 }).addTo(m);
+				if (requestedPack) {
+					const h = await pms[0].getHeader();
+					m.setView([h.centerLat, h.centerLon], 15);
+				}
 
 				const group = L.featureGroup().addTo(m);
 				for (const t of points) {
@@ -89,9 +97,9 @@
 					marker.addTo(group);
 				}
 
-				if (points.length) {
+				if (!requestedPack && points.length) {
 					m.fitBounds(group.getBounds().pad(0.15), { maxZoom: 13 });
-				} else {
+				} else if (!requestedPack) {
 					m.setView([60.35, 30.6], 10);
 				}
 				if (!destroyed) loading = false;
