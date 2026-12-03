@@ -8,10 +8,21 @@ export interface GeoResult {
 	is_mock: number;
 }
 
+let cached: { geo: GeoResult | null; ts: number } | null = null;
+let pending: Promise<GeoResult | null> | null = null;
+
+export function warmPosition(): void {
+	void getPosition();
+}
+
 // Геопозиция + h3 (res12). В браузере число спутников недоступно → null (в Capacitor заполним нативно).
 export function getPosition(): Promise<GeoResult | null> {
-	return new Promise((resolve) => {
+	if (cached && Date.now() - cached.ts < 60000) return Promise.resolve(cached.geo);
+	if (pending) return pending;
+	pending = new Promise((resolve) => {
 		if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+			cached = { geo: null, ts: Date.now() };
+			pending = null;
 			resolve(null);
 			return;
 		}
@@ -25,11 +36,19 @@ export function getPosition(): Promise<GeoResult | null> {
 				} catch {
 					/* невалидные координаты */
 				}
-				resolve({ lat, lng, h3_res12, satellites: null, is_mock: 0 });
+				const geo = { lat, lng, h3_res12, satellites: null, is_mock: 0 };
+				cached = { geo, ts: Date.now() };
+				pending = null;
+				resolve(geo);
 			},
-			() => resolve(null),
+			() => {
+				cached = { geo: null, ts: Date.now() };
+				pending = null;
+				resolve(null);
+			},
 			{ enableHighAccuracy: true, timeout: 4000, maximumAge: 120000 }
 		);
 	});
+	return pending;
 }
 

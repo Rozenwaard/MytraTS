@@ -12,7 +12,7 @@
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
 	import { takePhoto, type TakenPhoto } from '$lib/mobile/photo';
-	import { getPosition } from '$lib/mobile/geo';
+	import { getPosition, warmPosition } from '$lib/mobile/geo';
 	import { enqueueReport } from '$lib/mobile/queue';
 	import { resolveShort } from '$lib/mobile/norm';
 	import { validPhones } from '$lib/mobile/phone';
@@ -167,6 +167,7 @@
 
 	function startCheck() {
 		started = true;
+		warmPosition();
 		advanceObject();
 	}
 
@@ -431,8 +432,10 @@
 		const y = readingScrollY;
 		if (!y) return;
 		const apply = () => window.scrollTo({ top: y, behavior: 'instant' as ScrollBehavior });
-		setTimeout(apply, 250);
-		setTimeout(apply, 650);
+		apply();
+		requestAnimationFrame(apply);
+		setTimeout(apply, 40);
+		setTimeout(apply, 160);
 	}
 
 	onMount(() => {
@@ -446,7 +449,7 @@
 				setTimeout(captureReadingPosition, 350);
 			} else if (shrunk) {
 				shrunk = false;
-				setTimeout(restoreReadingPosition, 120);
+				restoreReadingPosition();
 			}
 		};
 		vv.addEventListener('resize', onResize);
