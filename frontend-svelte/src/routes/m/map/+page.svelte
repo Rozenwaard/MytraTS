@@ -17,6 +17,7 @@
 	let error = $state('');
 	let shown = $state(0);
 	let total = $state(0);
+	let zoom = $state(0);
 	let map: L.Map | null = null;
 
 	const esc = (value: string | null | undefined) =>
@@ -52,6 +53,8 @@
 				shown = points.length;
 
 				const m = L.map(mapEl, { zoomControl: false, attributionControl: true, maxZoom: 13 });
+				zoom = m.getZoom();
+				m.on('zoomend', () => (zoom = m.getZoom()));
 				map = m;
 				L.control.zoom({ position: 'bottomright' }).addTo(m);
 
@@ -119,7 +122,7 @@
 			← Задания
 		</button>
 		{#if !loading && !error}
-			<span class="rounded-md bg-white/95 px-3 py-2 text-xs shadow">{shown} из {total} на карте</span>
+			<span class="rounded-md bg-white/95 px-3 py-2 text-xs shadow">{shown} из {total} на карте · z{zoom}</span>
 		{/if}
 	</div>
 
