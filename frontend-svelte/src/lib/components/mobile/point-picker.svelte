@@ -40,6 +40,10 @@
 			const pm = await loadMapPack();
 			if (destroyed) return;
 			leafletLayer({ url: pm as any, flavor: 'light', lang: 'ru', maxDataZoom: 13 }).addTo(m);
+			const resize = () => m.invalidateSize();
+			setTimeout(resize, 0);
+			setTimeout(resize, 250);
+			new ResizeObserver(resize).observe(el);
 			marker = L.marker([lat, lng], { draggable: true, icon }).addTo(m);
 			marker.on('dragend', () => {
 				const p = marker?.getLatLng();

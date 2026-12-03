@@ -10,6 +10,7 @@
 	let el: HTMLDivElement;
 	let map = $state.raw<L.Map | null>(null);
 	let marker = $state.raw<L.CircleMarker | null>(null);
+	let cleanupResize: (() => void) | null = null;
 
 	onMount(() => {
 		(window as any).L = L;
@@ -28,6 +29,12 @@
 			const pm = await loadMapPack();
 			if (destroyed) return;
 			leafletLayer({ url: pm as any, flavor: 'light', lang: 'ru', maxDataZoom: 13 }).addTo(m);
+			const resize = () => m.invalidateSize();
+			setTimeout(resize, 0);
+			setTimeout(resize, 250);
+			const ro = new ResizeObserver(resize);
+			ro.observe(el);
+			cleanupResize = () => ro.disconnect();
 			map = m;
 			marker = L.circleMarker([lat, lng], {
 				radius: 8,
@@ -40,6 +47,8 @@
 
 		return () => {
 			destroyed = true;
+			cleanupResize?.();
+			cleanupResize = null;
 			map?.remove();
 			map = null;
 			marker = null;

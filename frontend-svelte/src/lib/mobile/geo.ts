@@ -28,7 +28,7 @@ export function getPosition(): Promise<GeoResult | null> {
 				resolve({ lat, lng, h3_res12, satellites: null, is_mock: 0 });
 			},
 			() => resolve(null),
-			{ enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+			{ enableHighAccuracy: true, timeout: 4000, maximumAge: 120000 }
 		);
 	});
 }
