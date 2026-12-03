@@ -67,6 +67,25 @@
 	let readingScrollY = 0;
 	let readingFocused = false;
 	let readingCaptured = false;
+	let readingKeypadOpen = $state(false);
+
+	function keypadDigit(d: string) {
+		readingVal = (readingVal + d).slice(0, 12);
+		stageError = '';
+	}
+
+	function keypadBackspace() {
+		readingVal = readingVal.slice(0, -1);
+	}
+
+	async function keypadDone() {
+		if (!readingVal.trim()) {
+			stageError = 'Введите показание';
+			return;
+		}
+		readingKeypadOpen = false;
+		await saveReading();
+	}
 	let stageError = $state('');
 	let readingPhotoTaken = $state(false);
 	let admissionPhotoTaken = $state(false);
@@ -771,7 +790,11 @@
 			pstage,
 			screen,
 			impossibleReason,
-			actPhotoTaken
+			actPhotoTaken,
+			reportReady,
+			readingIdx,
+			readingVal,
+			puAdjusted
 		};
 		localStorage.setItem(progressKey(), JSON.stringify(payload));
 	}
@@ -791,6 +814,10 @@
 			if (p.screen) screen = p.screen;
 			if (typeof p.impossibleReason === 'string') impossibleReason = p.impossibleReason;
 			if (typeof p.actPhotoTaken === 'boolean') actPhotoTaken = p.actPhotoTaken;
+			if (typeof p.reportReady === 'boolean') reportReady = p.reportReady;
+			if (typeof p.readingIdx === 'number') readingIdx = p.readingIdx;
+			if (typeof p.readingVal === 'string') readingVal = p.readingVal;
+			if (typeof p.puAdjusted === 'boolean') puAdjusted = p.puAdjusted;
 		} catch {
 			clearProgress();
 		}
@@ -1346,16 +1373,13 @@
 				{/each}
 				<div class="mt-2 rounded-xl border bg-card p-4">
 					<div class="mb-3 text-base font-semibold">Показания · тариф {readingIdx}</div>
-					<input
-						bind:value={readingVal}
-						onfocus={onReadingFocus}
-						onblur={onReadingBlur}
-						type="tel"
-						inputmode="numeric"
-						pattern="[0-9]*"
-						class="h-12 w-full rounded-md border px-3 text-lg"
-						placeholder="Введите показание"
-					/>
+					<button
+						type="button"
+						class="flex h-12 w-full items-center rounded-md border px-3 text-left text-lg {readingVal ? '' : 'text-muted-foreground'}"
+						onclick={() => (readingKeypadOpen = true)}
+					>
+						{readingVal || 'Введите показание'}
+					</button>
 					<div class="mt-2 flex gap-2">
 						<Button class="flex-1" onclick={saveReading}>Далее</Button>
 					</div>
@@ -1579,6 +1603,21 @@
 {/if}
 
 <Panels {panel} {report} {dicts} {models} {workType} onPhoto={(type) => addPhoto(type)} onClose={() => (panel = null)} />
+
+{#if readingKeypadOpen}
+	<div class="fixed inset-x-0 bottom-0 z-[90] mx-auto w-full max-w-md border-t border-white/20 bg-slate-900/95 p-3 text-white shadow-2xl backdrop-blur">
+		<div class="mb-2 text-center text-2xl font-semibold tabular-nums">{readingVal || '0'}</div>
+		<div class="grid grid-cols-3 gap-2">
+			{#each ['1','2','3','4','5','6','7','8','9'] as d (d)}
+				<button class="h-12 rounded-lg bg-white/10 text-xl font-semibold" onclick={() => keypadDigit(d)}>{d}</button>
+			{/each}
+			<button class="h-12 rounded-lg bg-white/10 text-base font-semibold" onclick={() => (readingVal = '')}>Сброс</button>
+			<button class="h-12 rounded-lg bg-white/10 text-xl font-semibold" onclick={() => keypadDigit('0')}>0</button>
+			<button class="h-12 rounded-lg bg-white/10 text-xl font-semibold" onclick={keypadBackspace}>⌫</button>
+			<button class="col-span-3 h-12 rounded-lg bg-emerald-600 text-base font-semibold" onclick={keypadDone}>Готово</button>
+		</div>
+	</div>
+{/if}
 
 {#if progressDialog}
 	<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onclick={() => finishProgress(false)}>
