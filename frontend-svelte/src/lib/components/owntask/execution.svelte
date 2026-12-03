@@ -99,25 +99,57 @@
 		}
 	];
 
+	let searchQuery = $state('');
+	let workTypeFilter = $state('');
+	let statusFilter = $state('');
+	let executorFilter = $state('');
+	let districtFilter = $state('');
+	let tagFilter = $state('');
+	let sortKey = $state<keyof RksTask | null>(null);
+	let sortDesc = $state(false);
+	let page = $state(1);
+	const perPage = 50;
+
 	const query = createQuery<{
 		rows: RksTask[];
+		ids: string[];
+		total: number;
+		page: number;
+		page_size: number;
 		my_dept?: string;
 		executor_details?: { full_name: string; dept: string }[];
+		filter_options?: {
+			work_types: string[];
+			statuses: string[];
+			executors: string[];
+			districts: string[];
+			tags: string[];
+		};
 	}>(
 		toStore(() => ({
-			queryKey: ['owntask-execution'],
-			queryFn: () => fetchRksExecution()
+			queryKey: ['owntask-execution', page, searchQuery, workTypeFilter, statusFilter, executorFilter, districtFilter, tagFilter, sortKey, sortDesc],
+			queryFn: () => fetchRksExecution({
+				page,
+				page_size: perPage,
+				search: searchQuery,
+				work_type: workTypeFilter,
+				status: statusFilter,
+				executor: executorFilter,
+				district: districtFilter,
+				tag: tagFilter,
+				sort: (sortKey as string | null) ?? 'id',
+				dir: sortDesc ? 'desc' : 'asc'
+			})
 		}))
 	);
 	const result = fromStore(query);
 	const rows = $derived(result.current.data?.rows ?? []);
+	const matchingIds = $derived(result.current.data?.ids ?? rows.map((r) => r.task_number ?? '').filter(Boolean));
 	const myDept = $derived(result.current.data?.my_dept ?? '');
 	const executorDetails = $derived(result.current.data?.executor_details ?? []);
 	const executorDept = $derived(new Map(executorDetails.map((e) => [e.full_name, e.dept])));
 	const loading = $derived(result.current.isPending);
 
-	let sortKey = $state<keyof RksTask | null>(null);
-	let sortDesc = $state(false);
 
 	function setSort(key: keyof RksTask) {
 		if (sortKey === key) {
@@ -144,12 +176,6 @@
 		return Number.isNaN(n) ? 0 : n;
 	}
 
-	let searchQuery = $state('');
-	let workTypeFilter = $state('');
-	let statusFilter = $state('');
-	let executorFilter = $state('');
-	let districtFilter = $state('');
-	let tagFilter = $state('');
 	let nearbyOpen = $state(false);
 	let nearbyZoom = $state(5);
 	let nearbyRef = $state<string | null>(null);
@@ -175,28 +201,29 @@
 		selected = new Set();
 	}
 
+	const filterOptions = $derived(result.current.data?.filter_options);
 	const workTypeOptions = $derived(
-		[...new Set(rows.map((r) => r.work_type_in_task).filter((v): v is string => !!v))].sort((a, b) =>
+		filterOptions?.work_types ?? [...new Set(rows.map((r) => r.work_type_in_task).filter((v): v is string => !!v))].sort((a, b) =>
 			a.localeCompare(b, 'ru')
 		)
 	);
 	const statusOptions = $derived(
-		[...new Set(rows.map((r) => r.status).filter((v): v is string => !!v))].sort((a, b) =>
+		filterOptions?.statuses ?? [...new Set(rows.map((r) => r.status).filter((v): v is string => !!v))].sort((a, b) =>
 			a.localeCompare(b, 'ru')
 		)
 	);
 	const executorOptions = $derived(
-		[...new Set(rows.flatMap((r) => r.assignees ?? []).filter(Boolean))].sort((a, b) =>
+		filterOptions?.executors ?? [...new Set(rows.flatMap((r) => r.assignees ?? []).filter(Boolean))].sort((a, b) =>
 			a.localeCompare(b, 'ru')
 		)
 	);
 	const districtOptions = $derived(
-		[...new Set(rows.map((r) => r.admin_district).filter((v): v is string => !!v))].sort((a, b) =>
+		filterOptions?.districts ?? [...new Set(rows.map((r) => r.admin_district).filter((v): v is string => !!v))].sort((a, b) =>
 			a.localeCompare(b, 'ru')
 		)
 	);
 	const tagFilterOptions = $derived(
-		[...new Set(rows.flatMap((r) => r.tags ?? (r.tag ? [r.tag] : [])).filter((v): v is string => !!v))].sort((a, b) =>
+		filterOptions?.tags ?? [...new Set(rows.flatMap((r) => r.tags ?? (r.tag ? [r.tag] : [])).filter((v): v is string => !!v))].sort((a, b) =>
 			a.localeCompare(b, 'ru')
 		)
 	);
@@ -345,54 +372,12 @@
 		}
 	}
 
-	const filteredRows = $derived.by(() => {
-		const q = searchQuery.trim().toLowerCase();
-		const wf = workTypeFilter;
-		const sf = statusFilter;
-		const ef = executorFilter;
-		const df = districtFilter;
-		const tf = tagFilter;
-		return rows.filter((r) => {
-			if (wf && r.work_type_in_task !== wf) return false;
-			if (sf && r.status !== sf) return false;
-			if (ef && !(r.assignees ?? []).includes(ef)) return false;
-			if (df && r.admin_district !== df) return false;
-			if (tf === '__none__' ? !!(r.tags?.length || r.tag) : tf && !(r.tags ?? []).includes(tf)) return false;
-			if (!q) return true;
-			const reason = (r.visit_reason ?? '').toLowerCase();
-			const name = (r.subscriber_name ?? '').toLowerCase();
-			const address = (r.address ?? '').toLowerCase();
-			const eo = (r.personal_account ?? '').toLowerCase();
-			return reason.includes(q) || name.includes(q) || address.includes(q) || eo.includes(q);
-		});
-	});
-
-	const sortedRows = $derived.by(() => {
-		if (!sortKey) return filteredRows;
-		const key = sortKey;
-		const desc = sortDesc;
-		return [...filteredRows].sort((a, b) => {
-			const av = a[key];
-			const bv = b[key];
-			if (av == null && bv == null) return 0;
-			if (av == null) return 1;
-			if (bv == null) return -1;
-			const c = key === 'task_number'
-				? taskNumberValue(av) - taskNumberValue(bv)
-				: (typeof av === 'number' && typeof bv === 'number' ? av - bv : String(av).localeCompare(String(bv), 'ru'));
-			return desc ? -c : c;
-		});
-	});
-
-	const perPage = 50;
-	let page = $state(1);
-
-	const total = $derived(filteredRows.length);
+	// Фильтры и сортировка выполняются на сервере; rows — уже готовая страница.
+	const filteredRows = $derived(rows);
+	const sortedRows = $derived(rows);
+	const total = $derived(result.current.data?.total ?? rows.length);
 	const totalPages = $derived(Math.max(1, Math.ceil(total / perPage)));
-	const paginatedRows = $derived.by(() => {
-		const start = (page - 1) * perPage;
-		return sortedRows.slice(start, start + perPage);
-	});
+	const paginatedRows = $derived(rows);
 
 	$effect(() => {
 		if (page > totalPages) page = totalPages;
@@ -404,6 +389,7 @@
 		void workTypeFilter;
 		void statusFilter;
 		void executorFilter;
+		void districtFilter;
 		void tagFilter;
 		page = 1;
 	});
@@ -479,7 +465,7 @@
 		photoIndex = (photoIndex + delta + photos.length) % photos.length;
 	}
 
-	const allSelected = $derived(filteredRows.length > 0 && filteredRows.every((r) => selected.has(r.task_number ?? '')));
+	const allSelected = $derived(matchingIds.length > 0 && matchingIds.every((id) => selected.has(id)));
 
 	function toggleExpanded(id: string) {
 		const next = new Set(expanded);
@@ -497,7 +483,7 @@
 
 	function toggleAll() {
 		if (allSelected) selected = new Set();
-		else selected = new Set(filteredRows.map((r) => r.task_number ?? '').filter(Boolean));
+		else selected = new Set(matchingIds);
 	}
 
 	const REPORT_BARS: [string, string][] = [

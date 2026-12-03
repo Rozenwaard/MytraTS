@@ -87,29 +87,139 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
     user = await _require_admin(request, db_session)
     executors = await _executor_options(db_session, user)
     executor_details = await _executor_details(db_session, user)
-    async with sand_session_factory() as sand_session:
-        rows = (await sand_session.execute(text(
-            "SELECT * FROM owntask ORDER BY id"))).mappings().all()
 
-    work_options = [{"id": None, "short": "Проверка", "needs_co": False}]
+    qp = request.query_params
+    page = max(1, int(qp.get("page", "1") or 1))
+    page_size = min(200, max(1, int(qp.get("page_size", "50") or 50)))
+    search = (qp.get("search") or "").strip().lower()
+    work_type = (qp.get("work_type") or "").strip()
+    status = (qp.get("status") or "").strip()
+    executor_filter = (qp.get("executor") or "").strip()
+    district = (qp.get("district") or "").strip()
+    tag = (qp.get("tag") or "").strip()
+    sort = (qp.get("sort") or "id").strip()
+    desc = (qp.get("dir") or "asc").lower() == "desc"
+
+    where: list[str] = []
+    params: dict = {}
+    role = getattr(user, "effective_role", None)
+    if role not in ADMIN_ROLES:
+        if not getattr(user, "dept", None):
+            where.append("1=0")
+        else:
+            where.append("LOWER(TRIM(department)) LIKE :dept_prefix")
+            params["dept_prefix"] = f"{_dept_key(user.dept)}%"
+            if role in ("оператор", "работник"):
+                locale = (getattr(user, "locale", None) or "").strip().lower()
+                if locale:
+                    where.append("LOWER(COALESCE(settlement,'') || ' ' || COALESCE(district,'')) LIKE :locale")
+                    params["locale"] = f"%{locale}%"
+    if search:
+        where.append(
+            "LOWER(COALESCE(note,'') || ' ' || COALESCE(consumer_name,'') || ' ' || "
+            "COALESCE(address,'') || ' ' || COALESCE(contract_number,'')) LIKE :search"
+        )
+        params["search"] = f"%{search}%"
+    if work_type:
+        where.append("work_type = :work_type")
+        params["work_type"] = work_type
+    if status:
+        where.append("status = :status")
+        params["status"] = status
+    if executor_filter:
+        where.append("assignee = :executor")
+        params["executor"] = executor_filter
+    if district:
+        where.append("(settlement = :district OR district = :district)")
+        params["district"] = district
+    if tag == "__none__":
+        where.append("(tag IS NULL OR TRIM(tag) IN ('', '[]'))")
+    elif tag:
+        where.append("tag LIKE :tag")
+        params["tag"] = f'%{tag}%'
+
+    where_sql = (" WHERE " + " AND ".join(where)) if where else ""
+    sort_columns = {
+        "task_number": "CAST(substr(task_number, 1, instr(task_number, '-') - 1) AS INTEGER)",
+        "created_at": "created_at", "due_date": "due_date", "work_type_in_task": "work_type",
+        "subscriber_name": "consumer_name", "address": "address", "status": "status",
+        "executor": "assignee", "admin_district": "COALESCE(NULLIF(settlement, ''), district)",
+        "tag": "tag", "id": "id",
+    }
+    order_col = sort_columns.get(sort, "id")
+    order_sql = f"ORDER BY {order_col} {'DESC' if desc else 'ASC'}"
+
+    async with sand_session_factory() as sand_session:
+        total = (await sand_session.execute(text(f"SELECT COUNT(*) FROM owntask{where_sql}"), params)).scalar() or 0
+        matching_ids = [r[0] for r in (await sand_session.execute(text(
+            f"SELECT task_number FROM owntask{where_sql} ORDER BY id"), params)).all()]
+        rows = (await sand_session.execute(text(
+            f"SELECT * FROM owntask{where_sql} {order_sql} LIMIT :limit OFFSET :offset"),
+            {**params, "limit": page_size, "offset": (page - 1) * page_size})).mappings().all()
+
+        # Опции фильтров — по всей видимой выборке, а не только по текущей странице.
+        option_params = dict(params)
+        for key in ("search", "work_type", "status", "executor", "district", "tag"):
+            option_params.pop(key, None)
+        base_where = []
+        if role not in ADMIN_ROLES:
+            if not getattr(user, "dept", None):
+                base_where.append("1=0")
+            else:
+                base_where.append("LOWER(TRIM(department)) LIKE :dept_prefix")
+                option_params["dept_prefix"] = f"{_dept_key(user.dept)}%"
+                if role in ("оператор", "работник"):
+                    locale = (getattr(user, "locale", None) or "").strip().lower()
+                    if locale:
+                        base_where.append("LOWER(COALESCE(settlement,'') || ' ' || COALESCE(district,'')) LIKE :locale")
+                        option_params["locale"] = f"%{locale}%"
+        option_where = (" WHERE " + " AND ".join(base_where)) if base_where else ""
+        work_types = [r[0] for r in (await sand_session.execute(text(
+            f"SELECT DISTINCT work_type FROM owntask{option_where} AND work_type IS NOT NULL AND work_type <> '' ORDER BY work_type"
+            if option_where else f"SELECT DISTINCT work_type FROM owntask WHERE work_type IS NOT NULL AND work_type <> '' ORDER BY work_type"),
+            option_params)).all()]
+        statuses = [r[0] for r in (await sand_session.execute(text(
+            f"SELECT DISTINCT status FROM owntask{option_where} AND status IS NOT NULL AND status <> '' ORDER BY status"
+            if option_where else f"SELECT DISTINCT status FROM owntask WHERE status IS NOT NULL AND status <> '' ORDER BY status"),
+            option_params)).all()]
+        districts = [r[0] for r in (await sand_session.execute(text(
+            f"SELECT DISTINCT COALESCE(NULLIF(settlement, ''), district) AS d FROM owntask{option_where} AND COALESCE(NULLIF(settlement, ''), district) IS NOT NULL ORDER BY d"
+            if option_where else f"SELECT DISTINCT COALESCE(NULLIF(settlement, ''), district) AS d FROM owntask WHERE COALESCE(NULLIF(settlement, ''), district) IS NOT NULL ORDER BY d"),
+            option_params)).all()]
+        tag_values = [r[0] for r in (await sand_session.execute(text(
+            f"SELECT tag FROM owntask{option_where} AND tag IS NOT NULL AND tag <> ''"
+            if option_where else f"SELECT tag FROM owntask WHERE tag IS NOT NULL AND tag <> ''"),
+            option_params)).all()]
+
+    tags: set[str] = set()
+    for raw_tag in tag_values:
+        try:
+            parsed = json.loads(raw_tag)
+            if isinstance(parsed, list):
+                tags.update(str(x).strip() for x in parsed if str(x).strip())
+            else:
+                tags.add(str(parsed).strip())
+        except Exception:
+            tags.update(x.strip() for x in str(raw_tag).split(",") if x.strip())
+
     out = []
     for r in rows:
         if not _task_visible(user, r):
             continue
         executor = r["assignee"]
         try:
-            tags = json.loads(r["tag"]) if r["tag"] else []
-            if not isinstance(tags, list):
-                tags = [str(tags)]
+            row_tags = json.loads(r["tag"]) if r["tag"] else []
+            if not isinstance(row_tags, list):
+                row_tags = [str(row_tags)]
         except Exception:
-            tags = [x.strip() for x in str(r["tag"] or "").split(",") if x.strip()]
-        tags = [str(t).strip() for t in tags if str(t).strip()]
+            row_tags = [x.strip() for x in str(r["tag"] or "").split(",") if x.strip()]
+        row_tags = [str(t).strip() for t in row_tags if str(t).strip()]
         out.append({
             "task_number": r["task_number"], "task_source": "own", "task_type": r["task_type"],
             "work_type_in_task": r["work_type"], "created_at": r["created_at"],
             "due_date": r["due_date"], "customer": r["customer"],
-            "visit_reason": r["note"], "tag": ", ".join(tags) if tags else None,
-            "tags": tags, "subscriber_type": r["fl_yul"],
+            "visit_reason": r["note"], "tag": ", ".join(row_tags) if row_tags else None,
+            "tags": row_tags, "subscriber_type": r["fl_yul"],
             "grid": r["grid"], "personal_account": r["contract_number"],
             "service_object_type": r["object_type"], "subscriber_name": r["consumer_name"],
             "address": r["address"], "admin_district": r["settlement"] or r["district"],
@@ -123,13 +233,25 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
             "task_report": r["work_type"] if r["status"] in ("Выполнено", "Отправлено") else None,
             "done_day": None, "reestr_number": None, "status": r["status"],
             "contract_status": None, "norm": None,
-            "work_type_options": work_options, "executor_options": executors,
+            "work_type_options": [{"id": None, "short": "Проверка", "needs_co": False}],
+            "executor_options": executors,
             "co_executor_required": False,
         })
     return Response(content=json.dumps({
         "rows": out,
+        "ids": matching_ids,
+        "total": total,
+        "page": page,
+        "page_size": page_size,
         "my_dept": user.dept,
         "executor_details": executor_details,
+        "filter_options": {
+            "work_types": work_types,
+            "statuses": statuses,
+            "executors": executors,
+            "districts": districts,
+            "tags": sorted(tags),
+        },
     }, ensure_ascii=False),
                     media_type="application/json")
 

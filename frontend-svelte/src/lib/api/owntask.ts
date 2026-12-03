@@ -6,12 +6,43 @@ export type OwnTaskReport = RksTaskReport;
 export type OwnTaskPhoto = RksTaskPhoto;
 export type OwnObjectPoint = ObjectPoint;
 
-export async function fetchOwnExecution(): Promise<{
+export type OwnExecutionQuery = {
+	page?: number;
+	page_size?: number;
+	search?: string;
+	work_type?: string;
+	status?: string;
+	executor?: string;
+	district?: string;
+	tag?: string;
+	sort?: string;
+	dir?: 'asc' | 'desc';
+};
+
+export type OwnExecutionFilterOptions = {
+	work_types: string[];
+	statuses: string[];
+	executors: string[];
+	districts: string[];
+	tags: string[];
+};
+
+export async function fetchOwnExecution(query?: OwnExecutionQuery): Promise<{
 	rows: OwnTask[];
+	ids: string[];
+	total: number;
+	page: number;
+	page_size: number;
 	my_dept?: string;
 	executor_details?: { full_name: string; dept: string }[];
+	filter_options?: OwnExecutionFilterOptions;
 }> {
-	const res = await fetch('/api/owntask/execution', { credentials: 'include' });
+	const params = new URLSearchParams();
+	for (const [key, value] of Object.entries(query ?? {})) {
+		if (value !== undefined && value !== null && value !== '') params.set(key, String(value));
+	}
+	const suffix = params.toString() ? `?${params.toString()}` : '';
+	const res = await fetch(`/api/owntask/execution${suffix}`, { credentials: 'include' });
 	if (!res.ok) throw new Error('Не удалось получить задания');
 	return res.json();
 }
