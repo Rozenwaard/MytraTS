@@ -65,7 +65,8 @@
 	let readingIdx = $state(1);
 	let readingVal = $state('');
 	let readingScrollY = 0;
-	let readingFocusAt = 0;
+	let readingFocused = false;
+	let readingCaptured = false;
 	let stageError = $state('');
 	let readingPhotoTaken = $state(false);
 	let admissionPhotoTaken = $state(false);
@@ -406,26 +407,46 @@
 		return 'border-blue-300 bg-blue-50';
 	}
 
-	function rememberReadingScroll() {
-		readingScrollY = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop;
-		readingFocusAt = Date.now();
+	function captureReadingPosition() {
+		if (readingFocused || readingCaptured) {
+			readingScrollY = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop;
+			readingCaptured = true;
+		}
 	}
 
-	function restoreReadingScroll() {
-		readingFocusAt = Date.now();
+	function onReadingFocus() {
+		readingFocused = true;
+		readingCaptured = false;
+		// Браузер сам поднимает поле над клавиатурой; запоминаем уже итоговую позицию.
+		setTimeout(captureReadingPosition, 450);
+	}
+
+	function onReadingBlur() {
+		readingFocused = false;
+		captureReadingPosition();
+		setTimeout(captureReadingPosition, 80);
+	}
+
+	function restoreReadingPosition() {
 		const y = readingScrollY;
+		if (!y) return;
 		const apply = () => window.scrollTo({ top: y, behavior: 'instant' as ScrollBehavior });
-		requestAnimationFrame(apply);
-		for (const delay of [60, 150, 300, 500, 800, 1200]) setTimeout(apply, delay);
+		setTimeout(apply, 250);
+		setTimeout(apply, 650);
 	}
 
 	onMount(() => {
 		const vv = window.visualViewport;
 		if (!vv) return;
+		let shrunk = false;
 		const onResize = () => {
-			// Клавиатура закрылась: высота вьюпорта вернулась к полной.
-			if (Date.now() - readingFocusAt < 8000 && vv.height >= window.innerHeight * 0.9) {
-				restoreReadingScroll();
+			const keyboardOpen = vv.height < window.innerHeight * 0.8;
+			if (keyboardOpen) {
+				shrunk = true;
+				setTimeout(captureReadingPosition, 350);
+			} else if (shrunk) {
+				shrunk = false;
+				setTimeout(restoreReadingPosition, 120);
 			}
 		};
 		vv.addEventListener('resize', onResize);
@@ -1324,9 +1345,8 @@
 					<div class="mb-3 text-base font-semibold">Показания · тариф {readingIdx}</div>
 					<input
 						bind:value={readingVal}
-						onpointerdown={rememberReadingScroll}
-						onfocus={rememberReadingScroll}
-						onblur={restoreReadingScroll}
+						onfocus={onReadingFocus}
+						onblur={onReadingBlur}
 						type="tel"
 						inputmode="numeric"
 						pattern="[0-9]*"
@@ -1560,7 +1580,7 @@
 {#if progressDialog}
 	<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onclick={() => finishProgress(false)}>
 		<div class="flex w-full max-w-[420px] items-center gap-3 rounded-2xl border bg-background px-4 py-3 shadow-2xl" onclick={(e) => e.stopPropagation()}>
-			<p class="min-w-0 flex-1 text-base font-semibold">Сохранить прогресс отчёта?</p>
+			<p class="min-w-0 flex-1 text-base font-semibold">Сохранить прогресс?</p>
 			<Button variant="outline" class="shrink-0" onclick={() => finishProgress(false)}>Нет</Button>
 			<Button class="shrink-0" onclick={() => finishProgress(true)}>Да</Button>
 		</div>
