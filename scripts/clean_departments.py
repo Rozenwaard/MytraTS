@@ -65,11 +65,11 @@ def main() -> None:
     inbound = connect(INBOUND)
     sand = connect(SAND)
     by_uid = {r['task_uid']: r['department_our'] for r in inbound.execute(
-        "SELECT task_uid, department_our FROM incoming_tasks WHERE selected=1 AND department_our IS NOT NULL"
+        "SELECT task_uid, department_our FROM incoming_tasks WHERE department_our IS NOT NULL"
     )}
 
     changed_in = 0
-    for r in inbound.execute("SELECT task_uid, department, department_our, zone_dept FROM incoming_tasks WHERE selected=1").fetchall():
+    for r in inbound.execute("SELECT task_uid, department, department_our, zone_dept FROM incoming_tasks").fetchall():
         current = (r['department_our'] or r['department'] or '').strip()
         target = current if current in CANON else None
         if not target:
@@ -80,6 +80,12 @@ def main() -> None:
             inbound.execute(
                 "UPDATE incoming_tasks SET department=?, department_our=? WHERE task_uid=?",
                 (target, target, r['task_uid']),
+            )
+            changed_in += 1
+        elif not target:
+            inbound.execute(
+                "UPDATE incoming_tasks SET department=NULL, department_our=NULL WHERE task_uid=?",
+                (r['task_uid'],),
             )
             changed_in += 1
     inbound.commit()
@@ -101,7 +107,7 @@ def main() -> None:
     print('inbound changed:', changed_in)
     print('sand changed:', changed_sand)
     print('inbound non-canonical:', inbound.execute(
-        "SELECT COUNT(*) FROM incoming_tasks WHERE selected=1 AND department NOT IN "
+        "SELECT COUNT(*) FROM incoming_tasks WHERE department NOT IN "
         f"({','.join('?' for _ in CANON)})", tuple(CANON)
     ).fetchone()[0])
     print('sand non-canonical:', sand.execute(
