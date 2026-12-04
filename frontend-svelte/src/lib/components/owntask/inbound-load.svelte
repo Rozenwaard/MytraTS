@@ -38,6 +38,10 @@
 	}
 
 	async function doSync() {
+		if ((status?.imported ?? 0) === 0) {
+			toast('Сначала выполните импорт новых заданий');
+			return;
+		}
 		syncing = true;
 		try {
 			const r = await syncInbound();
@@ -91,7 +95,7 @@
 			<Button onclick={doImport} disabled={importing || syncing || (status.new_pending ?? 0) === 0}>
 				{importing ? 'Импорт…' : 'Импорт новых заданий'}
 			</Button>
-			<Button variant="outline" onclick={doSync} disabled={syncing || importing || (status.imported ?? 0) === 0}>
+			<Button variant="outline" onclick={doSync} disabled={syncing || importing}>
 				{syncing ? 'Синхронизация…' : 'Обновить из inbound'}
 			</Button>
 		</div>
