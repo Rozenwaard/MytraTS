@@ -912,6 +912,9 @@
 			<div class="mb-3">
 				<div class="text-sm font-semibold">{task.subscriber_name ?? '—'}</div>
 				<div class="text-xs text-muted-foreground">{task.address ?? '—'}</div>
+				{#if task.energy_object_code}
+					<div class="mt-1 text-xs font-medium text-muted-foreground">№ ЭО: {task.energy_object_code}</div>
+				{/if}
 				{#if phones.length}
 					<div class="mt-1 flex flex-wrap gap-x-3 gap-y-1">
 						{#each phones as ph}
@@ -993,6 +996,9 @@
 			<div class="mb-3">
 				<div class="text-sm font-semibold">{task.subscriber_name ?? '—'}</div>
 				<div class="text-xs text-muted-foreground">{task.address ?? '—'}</div>
+				{#if task.energy_object_code}
+					<div class="mt-1 text-xs font-medium text-muted-foreground">№ ЭО: {task.energy_object_code}</div>
+				{/if}
 			</div>
 			<div class="mb-1 grid grid-cols-2 gap-1">
 				<button class="h-14 rounded-lg border px-3 text-sm font-semibold {entryFound ? barTone('success') : barTone('failure')}" onclick={tapFound}>
