@@ -261,6 +261,44 @@ sudo systemctl start mytra
 - `uv sync --python-preference only-system` — бэкенд на системном Python 3.11.
 - `bun install && bun run build` — собирает `frontend-svelte/build` (статический SPA).
 
+### Inbound, карты и APK
+
+Отдельно от git-обновления, потому что это данные/бинарники:
+
+```bash
+# 1. Остановить сервис
+sudo systemctl stop mytra
+
+# 2. Inbound (файл кладётся в /home/ral или /home/ral/migration)
+sudo cp /home/ral/inbound.db /opt/mytra/inbound.db
+sudo rm -f /opt/mytra/inbound.db-wal /opt/mytra/inbound.db-shm
+sudo chown mytra:mytra /opt/mytra/inbound.db
+sudo chmod 640 /opt/mytra/inbound.db
+
+# 3. Карты z15 (файлы, не через админку Mytra)
+sudo mkdir -p /opt/mytra/apk_data/maps
+sudo cp /home/ral/*.pmtiles /opt/mytra/apk_data/maps/
+sudo chown -R mytra:mytra /opt/mytra/apk_data/maps
+sudo chmod 755 /opt/mytra/apk_data/maps
+sudo chmod 644 /opt/mytra/apk_data/maps/*.pmtiles
+
+# 4. APK 52 (если обновляем вручную, иначе — через админку MytraGo)
+sudo cp /home/ral/52-MytraGo-prod.apk /opt/mytra/apk_data/mytrago.apk
+sudo chown mytra:mytra /opt/mytra/apk_data/mytrago.apk
+sudo chmod 644 /opt/mytra/apk_data/mytrago.apk
+```
+
+`version.json` должен содержать `versionCode: 52`, `versionName: "52"`, актуальные `sha256` и `size`.
+
+Если в `sand.db` ещё нет `meter_installation_zone`:
+
+```bash
+sudo -u mytra python3 /opt/mytra/scripts/migrate_mobile_for_prod.py /opt/mytra/sand.db
+```
+
+Порядок: бэкап БД → `systemctl stop mytra` → git reset/`uv sync`/`bun build` → копирование `inbound.db`, карт, APK → миграция → `systemctl start mytra`.
+Импорт inbound в `sand.db` запускается **вручную** в MytraGo → «Загрузка» → «Импорт новых заданий»; повторный запуск идемпотентен по `task_uid`.
+
 ## Бэкап БД (все 4 базы)
 ```bash
 sudo systemctl stop mytra
