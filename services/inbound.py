@@ -56,6 +56,77 @@ def _full_dept(short: str | None, fallback: str | None) -> str | None:
     return FULL_DEPT.get(short or '') or fallback
 
 
+CANON = set(FULL_DEPT.values())
+ALIASES = {
+    'приозерское': 'Приозерское отделение',
+    'рощинское': 'Курортное отделение',
+    'выборгское': 'Выборгское отделение',
+    'кингисеппское': 'Кингисеппское отделение',
+    'тосненское': 'Тосненское отделение',
+    'гатчинское': 'Гатчинское отделение',
+    'пушкинское': 'Пушкинское отделение',
+    'лужское': 'Лужское отделение',
+    'лодейнопольское': 'Новоладожское отделение',
+    'кировское': 'Тосненское отделение',
+    'новоладожское': 'Новоладожское отделение',
+    'курортное': 'Курортное отделение',
+    'всеволожское': 'Всеволожское отделение',
+    'петродворцовое': 'Петродворцовое отделение',
+    'сертоловское': 'Сертоловское отделение',
+    'тихвинское': 'Тихвинское отделение',
+}
+
+
+def _root_dept(value: str | None) -> str:
+    s = (value or '').strip().lower().replace('ё', 'е')
+    for suffix in (' отделение', ' осэ для бфл', ' осэ'):
+        s = s.replace(suffix, '')
+    return s.split()[0] if s else ''
+
+
+def _canonical(current: str | None, zone: str | None, by_uid: dict[str, str], task_uid: str | None) -> str | None:
+    current = (current or '').strip()
+    if current in CANON:
+        return current
+    linked = by_uid.get(task_uid or '')
+    if linked in CANON:
+        return linked
+    zoned = FULL_DEPT.get((zone or '').strip())
+    if zoned in CANON:
+        return zoned
+    return ALIASES.get(_root_dept(current))
+
+
+def normalize_departments(inbound: sqlite3.Connection, sand: sqlite3.Connection) -> int:
+    """Приводит все отделения inbound/owntask к 13 нашим, без БФЛ-мусора."""
+    by_uid = {r['task_uid']: r['department_our'] for r in inbound.execute(
+        'SELECT task_uid, department_our FROM incoming_tasks WHERE department_our IS NOT NULL')}
+    changed = 0
+    for r in inbound.execute(
+            'SELECT task_uid, department, department_our, zone_dept FROM incoming_tasks').fetchall():
+        target = _canonical(r['department_our'] or r['department'], r['zone_dept'], by_uid, r['task_uid'])
+        if target:
+            inbound.execute(
+                'UPDATE incoming_tasks SET department=?, department_our=? WHERE task_uid=?',
+                (target, target, r['task_uid']))
+        else:
+            inbound.execute(
+                'UPDATE incoming_tasks SET department=NULL, department_our=NULL WHERE task_uid=?',
+                (r['task_uid'],))
+        changed += 1
+
+    for r in sand.execute(
+            'SELECT task_number, task_uid, department, zone_dept FROM owntask').fetchall():
+        current = (r['department'] or '').strip()
+        target = _canonical(current, r['zone_dept'], by_uid, r['task_uid'])
+        if target != current:
+            sand.execute('UPDATE owntask SET department=? WHERE task_number=?', (target, r['task_number']))
+            changed += 1
+    inbound.commit()
+    sand.commit()
+    return changed
+
+
 def _next_numbers(sand: sqlite3.Connection) -> dict[str, int]:
     counters: dict[str, int] = {}
     for row in sand.execute('SELECT task_number FROM owntask'):
@@ -161,9 +232,10 @@ def import_new() -> dict:
         inserted += 1
     sand.commit()
     inbound.commit()
+    normalized = normalize_departments(inbound, sand)
     inbound.close()
     sand.close()
-    return {'inserted': inserted, 'linked': linked, 'skipped': skipped, 'errors': errors}
+    return {'inserted': inserted, 'linked': linked, 'skipped': skipped, 'errors': errors, 'normalized': normalized}
 
 
 def sync_fields() -> dict:
@@ -214,6 +286,7 @@ def sync_fields() -> dict:
         params.append(r['task_uid'])
         sand.execute(f"UPDATE owntask SET {', '.join(sets)} WHERE task_uid=?", params)
     sand.commit()
+    normalize_departments(inbound, sand)
     inbound.close()
     sand.close()
     return {'geo': updated_geo, 'fields': updated_fields, 'departments': updated_departments, 'skipped': skipped}
