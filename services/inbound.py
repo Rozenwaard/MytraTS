@@ -172,17 +172,27 @@ def sync_fields() -> dict:
     _ensure_schema(inbound, inbound=True)
     _ensure_schema(sand)
     rows = inbound.execute("""
-        SELECT task_uid, lat, lng, h3_res12, coord_source, work_type, task_type, priority
+        SELECT task_uid, lat, lng, h3_res12, coord_source, work_type, task_type, priority,
+               department_our, zone_dept, zone_source
         FROM incoming_tasks WHERE selected=1 AND imported_at IS NOT NULL
     """).fetchall()
-    updated_geo = updated_fields = skipped = 0
+    updated_geo = updated_fields = updated_departments = skipped = 0
     for r in rows:
-        cur = sand.execute('SELECT status, coord_source FROM owntask WHERE task_uid=?', (r['task_uid'],)).fetchone()
+        cur = sand.execute(
+            'SELECT status, coord_source, zone_source, department FROM owntask WHERE task_uid=?',
+            (r['task_uid'],),
+        ).fetchone()
         if not cur:
             skipped += 1
             continue
         geo = r['lat'] is not None and r['lng'] is not None and cur['coord_source'] != 'report'
         fields = cur['status'] not in ('Выполнено', 'Отправлено')
+        department = (
+            fields
+            and cur['zone_source'] != 'manual'
+            and r['department_our']
+            and r['department_our'] != cur['department']
+        )
         if not geo and not fields:
             skipped += 1
             continue
@@ -196,10 +206,14 @@ def sync_fields() -> dict:
             sets += ['work_type=?', 'task_type=?', 'priority=?']
             params += [r['work_type'], r['task_type'], r['priority']]
             updated_fields += 1
+        if department:
+            sets += ['department=?', 'zone_dept=?', 'zone_source=?']
+            params += [r['department_our'], r['zone_dept'], r['zone_source'] or 'geometry']
+            updated_departments += 1
         sets.append("updated_at=datetime('now')")
         params.append(r['task_uid'])
         sand.execute(f"UPDATE owntask SET {', '.join(sets)} WHERE task_uid=?", params)
     sand.commit()
     inbound.close()
     sand.close()
-    return {'geo': updated_geo, 'fields': updated_fields, 'skipped': skipped}
+    return {'geo': updated_geo, 'fields': updated_fields, 'departments': updated_departments, 'skipped': skipped}

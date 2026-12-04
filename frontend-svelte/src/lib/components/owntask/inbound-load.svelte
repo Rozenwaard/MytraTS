@@ -45,7 +45,7 @@
 		syncing = true;
 		try {
 			const r = await syncInbound();
-			lastResult = `Синхронизация: гео ${r.geo}, поля ${r.fields}, пропущено ${r.skipped}`;
+			lastResult = `Синхронизация: гео ${r.geo}, поля ${r.fields}, отделения ${r.departments}, пропущено ${r.skipped}`;
 			toast('Синхронизация завершена');
 			await load();
 		} catch (e) {

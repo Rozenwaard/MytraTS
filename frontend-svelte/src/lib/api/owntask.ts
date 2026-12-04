@@ -183,6 +183,7 @@ export async function syncInbound(): Promise<{
 	success: boolean;
 	geo: number;
 	fields: number;
+	departments: number;
 	skipped: number;
 }> {
 	const res = await fetch('/api/owntask/inbound/sync', {
