@@ -251,7 +251,7 @@ cd /opt/mytra && git reset --hard origin/master && git pull && \
 uv sync --python-preference only-system && \
 cd frontend-svelte && bun install && bun run build && cd .. && \
 sudo chown -R mytra:mytra /opt/mytra && \
-sudo chmod 750 /opt/mytra && \
+sudo chmod 755 /opt/mytra && \
 sudo chmod 600 /opt/mytra/.env && \
 sudo chmod 640 /opt/mytra/mytra.db /opt/mytra/story.db /opt/mytra/tickets.db /opt/mytra/sand.db && \
 sudo chmod -R o+rX /opt/mytra/frontend-svelte/build && \
@@ -260,6 +260,7 @@ sudo systemctl start mytra
 - `git reset --hard origin/master` — сброс локальных правок на сервере (adapter-static уже в репо — `bun add`/`sed` больше не нужны).
 - `uv sync --python-preference only-system` — бэкенд на системном Python 3.11.
 - `bun install && bun run build` — собирает `frontend-svelte/build` (статический SPA).
+- `/opt/mytra` должен быть **755**, не 750: Apache (`www-data`) должен проходить через каталог и читать `frontend-svelte/build`. Если поставить 750 — статика отдаёт **403 Permission denied**, хотя API работает.
 
 ### Inbound, карты и APK
 
