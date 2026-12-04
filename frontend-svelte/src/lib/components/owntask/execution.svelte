@@ -103,6 +103,7 @@
 	let workTypeFilter = $state('');
 	let statusFilter = $state('');
 	let executorFilter = $state('');
+	let departmentFilter = $state('');
 	let districtFilter = $state('');
 	let tagFilter = $state('');
 	let sortKey = $state<keyof RksTask | null>(null);
@@ -123,11 +124,12 @@
 			statuses: string[];
 			executors: string[];
 			districts: string[];
+			departments: string[];
 			tags: string[];
 		};
 	}>(
 		toStore(() => ({
-			queryKey: ['owntask-execution', page, searchQuery, workTypeFilter, statusFilter, executorFilter, districtFilter, tagFilter, sortKey, sortDesc],
+			queryKey: ['owntask-execution', page, searchQuery, workTypeFilter, statusFilter, executorFilter, departmentFilter, districtFilter, tagFilter, sortKey, sortDesc],
 			queryFn: () => fetchRksExecution({
 				page,
 				page_size: perPage,
@@ -135,6 +137,7 @@
 				work_type: workTypeFilter,
 				status: statusFilter,
 				executor: executorFilter,
+				department: departmentFilter,
 				district: districtFilter,
 				tag: tagFilter,
 				sort: (sortKey as string | null) ?? 'id',
@@ -144,6 +147,7 @@
 	);
 	const result = fromStore(query);
 	const rows = $derived(result.current.data?.rows ?? []);
+	const isAdminOrSpecialist = $derived(auth.user?.role === 'администратор' || auth.user?.role === 'специалист');
 	const matchingIds = $derived(result.current.data?.ids ?? rows.map((r) => r.task_number ?? '').filter(Boolean));
 	const myDept = $derived(result.current.data?.my_dept ?? '');
 	const executorDetails = $derived(result.current.data?.executor_details ?? []);
@@ -196,6 +200,7 @@
 		workTypeFilter = '';
 		statusFilter = '';
 		executorFilter = '';
+		departmentFilter = '';
 		districtFilter = '';
 		tagFilter = '';
 		selected = new Set();
@@ -222,6 +227,7 @@
 			a.localeCompare(b, 'ru')
 		)
 	);
+	const departmentOptions = $derived(filterOptions?.departments ?? []);
 	const tagFilterOptions = $derived(
 		filterOptions?.tags ?? [...new Set(rows.flatMap((r) => r.tags ?? (r.tag ? [r.tag] : [])).filter((v): v is string => !!v))].sort((a, b) =>
 			a.localeCompare(b, 'ru')
@@ -274,7 +280,7 @@
 	const executorList = $derived(rows[0]?.executor_options ?? []);
 	const filteredExecutorList = $derived.by(() => {
 		let list = executorList;
-		if (myDept) {
+		if (!isAdminOrSpecialist && myDept) {
 			list = list.filter((e) => executorDept.get(e) === myDept);
 		}
 		const q = assignSearch.trim().toLowerCase();
@@ -389,6 +395,7 @@
 		void workTypeFilter;
 		void statusFilter;
 		void executorFilter;
+		void departmentFilter;
 		void districtFilter;
 		void tagFilter;
 		selected = new Set();
@@ -722,7 +729,7 @@
 				<Search class="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
 				<Input bind:value={searchQuery} placeholder="Основание, Потребитель, Адрес, №ЭО" class="bg-background pl-8" />
 			</div>
-			<Button variant="outline" size="sm" disabled={!searchQuery && !workTypeFilter && !statusFilter && !executorFilter && !districtFilter && !tagFilter && selected.size === 0} onclick={resetFilters}>
+			<Button variant="outline" size="sm" disabled={!searchQuery && !workTypeFilter && !statusFilter && !executorFilter && !departmentFilter && !districtFilter && !tagFilter && selected.size === 0} onclick={resetFilters}>
 				Сбросить
 			</Button>
 			<select bind:value={workTypeFilter} class="h-8 rounded-md border border-input bg-background px-2 text-sm">
@@ -750,6 +757,14 @@
 					<option value={e}>{e}</option>
 				{/each}
 			</select>
+			{#if isAdminOrSpecialist}
+				<select bind:value={departmentFilter} class="h-8 rounded-md border border-input bg-background px-2 text-sm">
+					<option value="">Все отделения</option>
+					{#each departmentOptions as d}
+						<option value={d}>{d}</option>
+					{/each}
+				</select>
+			{/if}
 			<select bind:value={districtFilter} class="h-8 rounded-md border border-input bg-background px-2 text-sm">
 				<option value="">Все поселения</option>
 				{#each districtOptions as d}

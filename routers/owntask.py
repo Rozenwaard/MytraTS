@@ -95,6 +95,7 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
     work_type = (qp.get("work_type") or "").strip()
     status = (qp.get("status") or "").strip()
     executor_filter = (qp.get("executor") or "").strip()
+    department_filter = (qp.get("department") or "").strip()
     district = (qp.get("district") or "").strip()
     tag = (qp.get("tag") or "").strip()
     sort = (qp.get("sort") or "id").strip()
@@ -129,6 +130,9 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
     if executor_filter:
         where.append("assignee = :executor")
         params["executor"] = executor_filter
+    if department_filter:
+        where.append("department = :department")
+        params["department"] = department_filter
     if district:
         where.append("(settlement = :district OR district = :district)")
         params["district"] = district
@@ -159,7 +163,7 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
 
         # Опции фильтров — по всей видимой выборке, а не только по текущей странице.
         option_params = dict(params)
-        for key in ("search", "work_type", "status", "executor", "district", "tag"):
+        for key in ("search", "work_type", "status", "executor", "department", "district", "tag"):
             option_params.pop(key, None)
         base_where = []
         if role not in ADMIN_ROLES:
@@ -185,6 +189,10 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
         districts = [r[0] for r in (await sand_session.execute(text(
             f"SELECT DISTINCT COALESCE(NULLIF(settlement, ''), district) AS d FROM owntask{option_where} AND COALESCE(NULLIF(settlement, ''), district) IS NOT NULL ORDER BY d"
             if option_where else f"SELECT DISTINCT COALESCE(NULLIF(settlement, ''), district) AS d FROM owntask WHERE COALESCE(NULLIF(settlement, ''), district) IS NOT NULL ORDER BY d"),
+            option_params)).all()]
+        departments = [r[0] for r in (await sand_session.execute(text(
+            f"SELECT DISTINCT department FROM owntask{option_where} AND department IS NOT NULL AND department <> '' ORDER BY department"
+            if option_where else f"SELECT DISTINCT department FROM owntask WHERE department IS NOT NULL AND department <> '' ORDER BY department"),
             option_params)).all()]
         tag_values = [r[0] for r in (await sand_session.execute(text(
             f"SELECT tag FROM owntask{option_where} AND tag IS NOT NULL AND tag <> ''"
@@ -250,6 +258,7 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
             "statuses": statuses,
             "executors": executors,
             "districts": districts,
+            "departments": departments,
             "tags": sorted(tags),
         },
     }, ensure_ascii=False),

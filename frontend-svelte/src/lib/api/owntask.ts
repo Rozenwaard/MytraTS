@@ -13,6 +13,7 @@ export type OwnExecutionQuery = {
 	work_type?: string;
 	status?: string;
 	executor?: string;
+	department?: string;
 	district?: string;
 	tag?: string;
 	sort?: string;
@@ -24,6 +25,7 @@ export type OwnExecutionFilterOptions = {
 	statuses: string[];
 	executors: string[];
 	districts: string[];
+	departments: string[];
 	tags: string[];
 };
 

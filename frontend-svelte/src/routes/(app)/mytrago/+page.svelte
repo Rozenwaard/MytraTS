@@ -57,10 +57,11 @@
 		return devicesByUser.get(userId);
 	}
 
-	type SortKey = 'full_name' | 'staff_id' | 'position' | 'dept' | 'locale';
+	type SortKey = 'full_name' | 'staff_id' | 'position' | 'dept' | 'locale' | 'device';
 
 	let sortKey = $state<SortKey>('full_name');
 	let sortDesc = $state(false);
+	let workerSearch = $state('');
 
 	function toggleSort(key: SortKey) {
 		if (sortKey === key) {
@@ -79,7 +80,17 @@
 	const sortedWorkers = $derived.by(() => {
 		const key = sortKey;
 		const desc = sortDesc;
-		return [...workers].sort((a, b) => {
+		const q = workerSearch.trim().toLowerCase();
+		const list = q ? workers.filter((w) => w.full_name.toLowerCase().includes(q)) : workers;
+		return [...list].sort((a, b) => {
+			if (key === 'device') {
+				const ad = deviceOf(a.id);
+				const bd = deviceOf(b.id);
+				const av = ad ? `${ad.active ? '0' : '1'}-${ad.last_seen_at ?? ''}` : '2-';
+				const bv = bd ? `${bd.active ? '0' : '1'}-${bd.last_seen_at ?? ''}` : '2-';
+				const c = av.localeCompare(bv);
+				return desc ? -c : c;
+			}
 			const av = a[key];
 			const bv = b[key];
 			if (av == null && bv == null) return 0;
@@ -237,6 +248,13 @@
 				{#if loading}
 					<p class="text-sm text-muted-foreground">Загрузка…</p>
 				{:else}
+					<div class="mb-3">
+						<input
+							bind:value={workerSearch}
+							placeholder="Поиск по фамилии"
+							class="h-9 w-full max-w-xs rounded-md border border-input bg-background px-3 text-sm"
+						/>
+					</div>
 					<Table>
 						<TableHeader>
 							<TableRow>
@@ -245,7 +263,7 @@
 								<TableHead class="cursor-pointer select-none" onclick={() => toggleSort('position')}>Должность {sortIndicator('position')}</TableHead>
 								<TableHead class="cursor-pointer select-none" onclick={() => toggleSort('dept')}>Отделение {sortIndicator('dept')}</TableHead>
 								<TableHead class="cursor-pointer select-none" onclick={() => toggleSort('locale')}>Офис {sortIndicator('locale')}</TableHead>
-								<TableHead>Устройство</TableHead>
+								<TableHead class="cursor-pointer select-none" onclick={() => toggleSort('device')}>Устройство {sortIndicator('device')}</TableHead>
 								<TableHead class="text-right"></TableHead>
 							</TableRow>
 						</TableHeader>
