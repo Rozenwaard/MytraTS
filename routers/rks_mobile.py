@@ -226,12 +226,6 @@ async def _ensure_own_assignees(sand_session) -> None:
 
 
 async def _own_assigned(sand_session, task_number: str, full_name: str) -> bool:
-    row = (await sand_session.execute(text(
-        "SELECT assignee FROM owntask WHERE task_number = :tn"), {"tn": task_number})).mappings().first()
-    if row is None:
-        return False
-    if row["assignee"] == full_name:
-        return True
     return bool((await sand_session.execute(text(
         "SELECT 1 FROM owntask_assignees WHERE task_number = :tn AND assignee = :fn"),
         {"tn": task_number, "fn": full_name})).scalar())
@@ -274,8 +268,8 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
             " ORDER BY r.submitted_at DESC LIMIT 1) AS last_result, "
             "(SELECT COUNT(*) FROM rks_mobile_reports r WHERE r.task_number = o.task_number "
             " AND r.result = 'недопуск') AS nedopusk_count "
-            "FROM owntask o WHERE (o.assignee = :fn OR EXISTS ("
-            "SELECT 1 FROM owntask_assignees a WHERE a.task_number = o.task_number AND a.assignee = :fn)) "
+            "FROM owntask o WHERE EXISTS ("
+            "SELECT 1 FROM owntask_assignees a WHERE a.task_number = o.task_number AND a.assignee = :fn) "
             "AND o.status IN ('Назначено', 'В работе') "
             "ORDER BY o.id"), {"fn": full_name})).mappings().all()
 
