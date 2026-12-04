@@ -106,7 +106,19 @@ async function authHeaders(): Promise<Record<string, string>> {
 }
 
 // Пытается отправить всё накопленное. Возвращает число успешно отправленных.
+let flushing = false;
+
 export async function flushQueue(): Promise<{ reports: number; photos: number }> {
+	if (flushing) return { reports: 0, photos: 0 };
+	flushing = true;
+	try {
+		return await flushQueueInner();
+	} finally {
+		flushing = false;
+	}
+}
+
+async function flushQueueInner(): Promise<{ reports: number; photos: number }> {
 	const reports = await txAll<QueuedReport>('reports');
 	let rs = 0;
 	for (const r of reports) {
@@ -155,5 +167,11 @@ export function setupAutoFlush(): void {
 	if (typeof window === 'undefined') return;
 	window.addEventListener('online', () => {
 		void flushQueue();
+	});
+	window.addEventListener('focus', () => {
+		void flushQueue();
+	});
+	document.addEventListener('visibilitychange', () => {
+		if (!document.hidden) void flushQueue();
 	});
 }
