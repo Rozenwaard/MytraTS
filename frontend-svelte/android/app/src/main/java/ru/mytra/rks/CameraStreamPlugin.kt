@@ -11,10 +11,15 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Base64
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -47,8 +52,15 @@ class CameraStreamPlugin : Plugin() {
 
     private var overlay: FrameLayout? = null
     private var previewView: PreviewView? = null
+    private var camera: Camera? = null
     private var imageCapture: ImageCapture? = null
     private var cameraProvider: ProcessCameraProvider? = null
+    private var zoomLabel: TextView? = null
+    private var zoomPlus: Button? = null
+    private var zoomMinus: Button? = null
+    private var scaleDetector: ScaleGestureDetector? = null
+    private var confirmView: FrameLayout? = null
+    private var currentZoom = 1f
     private var pendingCall: PluginCall? = null
     private var capturing = false
     private var skirtText = ""
@@ -142,6 +154,45 @@ class CameraStreamPlugin : Plugin() {
             ov.addView(btnBar, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
 
+            val zoomBar = LinearLayout(act)
+            zoomBar.orientation = LinearLayout.VERTICAL
+            zoomBar.gravity = Gravity.CENTER
+            zoomBar.setBackgroundColor(Color.parseColor("#99000000"))
+            zoomBar.setPadding(dp(6), dp(6), dp(6), dp(6))
+            val zLabel = TextView(act)
+            zLabel.text = "1.0×"
+            zLabel.setTextColor(Color.WHITE)
+            zLabel.textSize = 16f
+            zLabel.gravity = Gravity.CENTER
+            val zPlus = Button(act)
+            zPlus.text = "+"
+            zPlus.textSize = 22f
+            zPlus.setOnClickListener { zoomBy(1.5f) }
+            val zMinus = Button(act)
+            zMinus.text = "−"
+            zMinus.textSize = 22f
+            zMinus.setOnClickListener { zoomBy(1f / 1.5f) }
+            zoomBar.addView(zLabel)
+            zoomBar.addView(zPlus, LinearLayout.LayoutParams(dp(56), dp(44)))
+            zoomBar.addView(zMinus, LinearLayout.LayoutParams(dp(56), dp(44)))
+            ov.addView(zoomBar, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = dp(10) })
+            zoomLabel = zLabel
+            zoomPlus = zPlus
+            zoomMinus = zMinus
+
+            scaleDetector = ScaleGestureDetector(act, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                override fun onScale(detector: ScaleGestureDetector): Boolean {
+                    zoomBy(detector.scaleFactor)
+                    return true
+                }
+            })
+            pv.setOnTouchListener { _, event: MotionEvent ->
+                scaleDetector?.onTouchEvent(event)
+                true
+            }
+
             root.addView(ov, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             overlay = ov
@@ -162,13 +213,78 @@ class CameraStreamPlugin : Plugin() {
                 val capture = ImageCapture.Builder().setTargetRotation(pv.display.rotation).build()
                 imageCapture = capture
                 provider.unbindAll()
-                provider.bindToLifecycle(act, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture)
+                camera = provider.bindToLifecycle(act, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture)
+                currentZoom = 1f
+                applyZoomUi(1f)
             } catch (e: Exception) {
                 hidePreview()
                 pendingCall?.reject("Ошибка камеры: ${e.message}")
                 pendingCall = null
             }
         }, ContextCompat.getMainExecutor(act))
+    }
+
+    private fun zoomBy(factor: Float) {
+        val cam = camera ?: return
+        val state = cam.cameraInfo.zoomState.value ?: return
+        val target = (currentZoom * factor).coerceIn(state.minZoomRatio, state.maxZoomRatio)
+        if (target == currentZoom) return
+        currentZoom = target
+        cam.cameraControl.setZoomRatio(target)
+        applyZoomUi(target)
+    }
+
+    private fun applyZoomUi(value: Float) {
+        currentZoom = value
+        val state = camera?.cameraInfo?.zoomState?.value
+        zoomLabel?.text = String.format(Locale.US, "%.1f×", value)
+        zoomPlus?.isEnabled = state == null || value < state.maxZoomRatio - 0.01f
+        zoomMinus?.isEnabled = state == null || value > state.minZoomRatio + 0.01f
+    }
+
+    private fun showConfirmation(dataUrl: String) {
+        val act = activity ?: return
+        act.runOnUiThread {
+            val ov = overlay ?: return@runOnUiThread
+            val confirm = FrameLayout(act)
+            confirm.setBackgroundColor(Color.BLACK)
+
+            val image = ImageView(act)
+            image.scaleType = ImageView.ScaleType.CENTER_CROP
+            try {
+                val bytes = Base64.decode(dataUrl.substringAfter(','), Base64.DEFAULT)
+                image.setImageBitmap(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+            } catch (_: Exception) {
+            }
+            confirm.addView(image, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+            val bar = LinearLayout(act)
+            bar.orientation = LinearLayout.HORIZONTAL
+            bar.setBackgroundColor(Color.parseColor("#CC000000"))
+            bar.setPadding(dp(8), dp(8), dp(8), dp(8))
+            val retake = Button(act)
+            retake.text = "Переснять"
+            retake.setOnClickListener {
+                ov.removeView(confirmView)
+                confirmView = null
+                capturing = false
+            }
+            val use = Button(act)
+            use.text = "Использовать"
+            use.setOnClickListener {
+                val res = JSObject().put("dataUrl", dataUrl)
+                capturing = false
+                resolveAfterHide(res)
+            }
+            bar.addView(retake, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            bar.addView(use, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            confirm.addView(bar, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+            ov.addView(confirm, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            confirmView = confirm
+        }
     }
 
     private fun capturePhoto() {
@@ -190,7 +306,11 @@ class CameraStreamPlugin : Plugin() {
 
                     val res = JSObject().put("dataUrl", dataUrl)
                     capturing = false
-                    resolveAfterHide(res)
+                    if (currentZoom > 1.05f) {
+                        showConfirmation(dataUrl)
+                    } else {
+                        resolveAfterHide(res)
+                    }
                 } catch (e: Exception) {
                     capturing = false
                     rejectAfterHide("Ошибка обработки: ${e.message}")
@@ -229,8 +349,15 @@ class CameraStreamPlugin : Plugin() {
             } catch (_: Exception) {
             }
             cameraProvider = null
+            camera = null
             imageCapture = null
             previewView = null
+            zoomLabel = null
+            zoomPlus = null
+            zoomMinus = null
+            scaleDetector = null
+            confirmView = null
+            currentZoom = 1f
             val ov = overlay
             if (ov != null) (ov.parent as? ViewGroup)?.removeView(ov)
             overlay = null

@@ -79,11 +79,33 @@ export async function deleteMapPack(slug: string): Promise<void> {
 	await cache.delete(mobileApiUrl(`/api/maps/${slug}.pmtiles`));
 }
 
+let manifestSizes: { at: number; sizes: Map<string, number> } | null = null;
+
+async function expectedPackSizes(): Promise<Map<string, number>> {
+	if (manifestSizes && Date.now() - manifestSizes.at < 30000) return manifestSizes.sizes;
+	try {
+		const packs = await fetchMapPacks();
+		const sizes = new Map(packs.map((p) => [p.slug, p.size]));
+		manifestSizes = { at: Date.now(), sizes };
+		return sizes;
+	} catch {
+		return new Map();
+	}
+}
+
+async function packIsStale(slug: string, expected: Map<string, number>): Promise<boolean> {
+	const cached = await cachedMapPackSize(slug);
+	const want = expected.get(slug);
+	return cached != null && want != null && cached !== want;
+}
+
 export async function loadMapPackForPoint(lat: number, lng: number): Promise<PMTiles> {
 	const selected = selectedMapPack();
 	const installed = await installedMapPacks();
+	const expected = await expectedPackSizes();
 	const candidates = [...new Set([selected, ...installed])];
 	for (const slug of candidates) {
+		if (await packIsStale(slug, expected)) continue;
 		try {
 			const pm = await loadMapPack(slug);
 			const h = await pm.getHeader();
@@ -91,6 +113,9 @@ export async function loadMapPackForPoint(lat: number, lng: number): Promise<PMT
 		} catch {
 			/* пробуем следующий пакет */
 		}
+	}
+	if (await packIsStale(selected, expected)) {
+		throw new Error('Карта устарела после обновления. Откройте «Настройки → Карты» и скачайте пакет заново.');
 	}
 	return loadMapPack(selected);
 }
@@ -117,9 +142,11 @@ export async function loadMapPackForPoints(points: { lat: number; lng: number }[
 
 export async function loadMapPacksForPoints(points: { lat: number; lng: number }[]): Promise<PMTiles[]> {
 	const installed = await installedMapPacks();
+	const expected = await expectedPackSizes();
 	const candidates = [...new Set([selectedMapPack(), ...installed])];
 	const out: PMTiles[] = [];
 	for (const slug of candidates) {
+		if (await packIsStale(slug, expected)) continue;
 		try {
 			const pm = await loadMapPack(slug);
 			const h = await pm.getHeader();
@@ -130,7 +157,13 @@ export async function loadMapPacksForPoints(points: { lat: number; lng: number }
 			/* пакет не скачан */
 		}
 	}
-	if (out.length === 0) out.push(await loadMapPack(selectedMapPack()));
+	if (out.length === 0) {
+		const selected = selectedMapPack();
+		if (await packIsStale(selected, expected)) {
+			throw new Error('Карта устарела после обновления. Откройте «Настройки → Карты» и скачайте пакет заново.');
+		}
+		out.push(await loadMapPack(selected));
+	}
 	return out;
 }
 
