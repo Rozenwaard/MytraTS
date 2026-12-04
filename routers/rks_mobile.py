@@ -217,6 +217,26 @@ async def api_m_logout(request: Request, db_session: AsyncSession) -> Response:
                     media_type="application/json")
 
 @get("/m/1/sync")
+async def _ensure_own_assignees(sand_session) -> None:
+    await sand_session.execute(text(
+        "CREATE TABLE IF NOT EXISTS owntask_assignees ("
+        "task_number TEXT NOT NULL, assignee TEXT NOT NULL, assigned_at TEXT, "
+        "PRIMARY KEY (task_number, assignee))"
+    ))
+
+
+async def _own_assigned(sand_session, task_number: str, full_name: str) -> bool:
+    row = (await sand_session.execute(text(
+        "SELECT assignee FROM owntask WHERE task_number = :tn"), {"tn": task_number})).mappings().first()
+    if row is None:
+        return False
+    if row["assignee"] == full_name:
+        return True
+    return bool((await sand_session.execute(text(
+        "SELECT 1 FROM owntask_assignees WHERE task_number = :tn AND assignee = :fn"),
+        {"tn": task_number, "fn": full_name})).scalar())
+
+
 async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
     async with sand_session_factory() as sand_session:
         auth = await _auth_device(request, db_session, sand_session)
@@ -224,6 +244,7 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
             return Response(content=json.dumps({"error": "Не авторизовано"}, ensure_ascii=False),
                             media_type="application/json", status_code=401)
         full_name = auth["user"]["full_name"]
+        await _ensure_own_assignees(sand_session)
 
         rows = (await sand_session.execute(text(
             "SELECT t.*, p.meter_serial, p.address, p.meter_model, p.phase, p.admin_district, p.lat, p.lng, p.coord_source, "
@@ -253,7 +274,9 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
             " ORDER BY r.submitted_at DESC LIMIT 1) AS last_result, "
             "(SELECT COUNT(*) FROM rks_mobile_reports r WHERE r.task_number = o.task_number "
             " AND r.result = 'недопуск') AS nedopusk_count "
-            "FROM owntask o WHERE o.assignee = :fn AND o.status IN ('Назначено', 'В работе') "
+            "FROM owntask o WHERE (o.assignee = :fn OR EXISTS ("
+            "SELECT 1 FROM owntask_assignees a WHERE a.task_number = o.task_number AND a.assignee = :fn)) "
+            "AND o.status IN ('Назначено', 'В работе') "
             "ORDER BY o.id"), {"fn": full_name})).mappings().all()
 
         await sand_session.execute(text(
@@ -351,6 +374,7 @@ async def api_m_reports(request: Request, db_session: AsyncSession,
         if auth is None:
             return Response(content=json.dumps({"error": "Не авторизовано"}, ensure_ascii=False),
                             media_type="application/json", status_code=401)
+        await _ensure_own_assignees(sand_session)
 
         # Guard: не даём поздним/чужим отчётам закрывать или откатывать задание.
         task_row = (await sand_session.execute(text(
@@ -367,7 +391,7 @@ async def api_m_reports(request: Request, db_session: AsyncSession,
             if own_task["status"] in ("Выполнено", "Отправлено"):
                 return Response(content=json.dumps({"error": "Задание уже выполнено или отправлено", "closed": True}, ensure_ascii=False),
                                 media_type="application/json", status_code=409)
-            if own_task["assignee"] != auth["user"]["full_name"]:
+            if not await _own_assigned(sand_session, task_number, auth["user"]["full_name"]):
                 return Response(content=json.dumps({"error": "Задание передано другому исполнителю", "closed": True}, ensure_ascii=False),
                                 media_type="application/json", status_code=409)
         else:
