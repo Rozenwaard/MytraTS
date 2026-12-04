@@ -216,7 +216,6 @@ async def api_m_logout(request: Request, db_session: AsyncSession) -> Response:
     return Response(content=json.dumps({"success": True}, ensure_ascii=False),
                     media_type="application/json")
 
-@get("/m/1/sync")
 async def _ensure_own_assignees(sand_session) -> None:
     await sand_session.execute(text(
         "CREATE TABLE IF NOT EXISTS owntask_assignees ("
@@ -231,6 +230,7 @@ async def _own_assigned(sand_session, task_number: str, full_name: str) -> bool:
         {"tn": task_number, "fn": full_name})).scalar())
 
 
+@get("/m/1/sync")
 async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
     async with sand_session_factory() as sand_session:
         auth = await _auth_device(request, db_session, sand_session)
