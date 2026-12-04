@@ -43,6 +43,24 @@ def _task_visible(user, row) -> bool:
     return True
 
 
+async def _ensure_own_assignees(sand_session) -> None:
+    await sand_session.execute(text(
+        "CREATE TABLE IF NOT EXISTS owntask_assignees ("
+        "task_number TEXT NOT NULL, assignee TEXT NOT NULL, assigned_at TEXT, "
+        "PRIMARY KEY (task_number, assignee))"
+    ))
+
+
+async def _set_own_assignees(sand_session, task_number: str, executors: list[str]) -> None:
+    await _ensure_own_assignees(sand_session)
+    await sand_session.execute(text(
+        "DELETE FROM owntask_assignees WHERE task_number = :tn"), {"tn": task_number})
+    for name in executors:
+        await sand_session.execute(text(
+            "INSERT OR IGNORE INTO owntask_assignees (task_number, assignee, assigned_at) "
+            "VALUES (:tn, :name, datetime('now'))"), {"tn": task_number, "name": name})
+
+
 async def _require_admin(request: Request, db_session: AsyncSession):
     user = await get_current_user(request, db_session)
     if not user:
@@ -154,6 +172,7 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
     order_sql = f"ORDER BY {order_col} {'DESC' if desc else 'ASC'}"
 
     async with sand_session_factory() as sand_session:
+        await _ensure_own_assignees(sand_session)
         total = (await sand_session.execute(text(f"SELECT COUNT(*) FROM owntask{where_sql}"), params)).scalar() or 0
         matching_ids = [r[0] for r in (await sand_session.execute(text(
             f"SELECT task_number FROM owntask{where_sql} ORDER BY id"), params)).all()]
@@ -161,7 +180,15 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
             f"SELECT * FROM owntask{where_sql} {order_sql} LIMIT :limit OFFSET :offset"),
             {**params, "limit": page_size, "offset": (page - 1) * page_size})).mappings().all()
 
-        # Опции фильтров — по всей видимой выборке, а не только по текущей странице.
+        row_tns = [r["task_number"] for r in rows]
+        assignees_by_task: dict[str, list[str]] = {}
+        if row_tns:
+            names = ", ".join(f":a{i}" for i in range(len(row_tns)))
+            for a in (await sand_session.execute(text(
+                f"SELECT task_number, assignee FROM owntask_assignees "
+                f"WHERE task_number IN ({names}) ORDER BY assigned_at, assignee"),
+                {f"a{i}": tn for i, tn in enumerate(row_tns)})).mappings():
+                assignees_by_task.setdefault(a["task_number"], []).append(a["assignee"])
         option_params = dict(params)
         for key in ("search", "work_type", "status", "executor", "department", "district", "tag"):
             option_params.pop(key, None)
@@ -236,7 +263,7 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
             "meter_serial_number": r["meter_serial"], "violations": None,
             "meter_type": r["meter_model"], "has_current_transformer": None,
             "meter_status": r["tu_id"], "executor": executor,
-            "assignees": [executor] if executor else [],
+            "assignees": assignees_by_task.get(r["task_number"]) or ([executor] if executor else []),
             "executor_organization": "РЛЭ", "co_executor": None,
             "task_report": r["work_type"] if r["status"] in ("Выполнено", "Отправлено") else None,
             "done_day": None, "reestr_number": None, "status": r["status"],
@@ -331,6 +358,8 @@ async def api_own_update(request: Request, db_session: AsyncSession,
     async with sand_session_factory() as sand_session:
         await sand_session.execute(text(
             f"UPDATE owntask SET {', '.join(sets)} WHERE task_number = :tn"), params)
+        if "executor" in data:
+            await _set_own_assignees(sand_session, task_number, [params["assignee"]] if params.get("assignee") else [])
         await sand_session.commit()
         status = (await sand_session.execute(text(
             "SELECT status FROM owntask WHERE task_number = :tn"), {"tn": task_number})).scalar()
@@ -352,11 +381,14 @@ async def api_own_bulk_assign(request: Request, db_session: AsyncSession,
         return Response(content=json.dumps({"error": "Не выбраны строки или исполнители"}, ensure_ascii=False),
                         media_type="application/json", status_code=400)
     async with sand_session_factory() as sand_session:
+        await _ensure_own_assignees(sand_session)
         allowed = await _visible_numbers(sand_session, user, task_numbers)
         if len(allowed) != len(task_numbers):
             raise NotAuthorizedException()
         names = ", ".join(f":t{i}" for i in range(len(allowed)))
         params = {f"t{i}": tn for i, tn in enumerate(allowed)}
+        for task_number in allowed:
+            await _set_own_assignees(sand_session, task_number, executors)
         result = await sand_session.execute(text(
             f"UPDATE owntask SET assignee = :a, status = 'Назначено', updated_at = datetime('now') "
             f"WHERE task_number IN ({names})"), {"a": executors[0], **params})
