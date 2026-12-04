@@ -547,9 +547,15 @@
 	}
 
 	function chooseMeter() {
+		report.inspection_admitted = 'да';
 		report.meter_inspection_results = 'да';
 		report.meter_branch = '';
 		pstage = 'tariffs';
+	}
+
+	function askNoAccess() {
+		if (!confirm('Оформить недопуск? Задание останется в работе.')) return;
+		void onNoAccess();
 	}
 
 	function chooseTariffs(n: number) {
@@ -978,7 +984,7 @@
 				</button>
 				<button
 					class="h-14 rounded-lg border text-base font-semibold {report.inspection_admitted === 'нет' ? 'border-red-300 bg-red-50 text-red-700' : 'border-slate-300 bg-white text-slate-800'}"
-					onclick={onNoAccess}
+					onclick={askNoAccess}
 				>
 					Нет доступа
 				</button>
@@ -1047,7 +1053,7 @@
 				<button class="h-14 rounded-lg border px-3 text-sm font-semibold {entryFound ? barTone('success') : barTone('failure')}" onclick={tapFound}>
 					{entryFound ? 'Объект найден' : 'Объект отсутствует'}
 				</button>
-				<button class="h-14 rounded-lg border px-3 text-sm font-semibold {report.inspection_admitted === 'нет' ? barTone('failure') : barTone('neutral')}" onclick={onNoAccess}>
+				<button class="h-14 rounded-lg border px-3 text-sm font-semibold {report.inspection_admitted === 'нет' ? barTone('failure') : barTone('neutral')}" onclick={askNoAccess}>
 					Нет доступа
 				</button>
 				<button class="h-14 rounded-lg border px-3 text-sm font-semibold {entryPresent ? barTone('success') : barTone('failure')}" onclick={tapPresent}>
@@ -1804,3 +1810,4 @@
 		onClose={() => (pickerOpen = false)}
 	/>
 {/if}
+
