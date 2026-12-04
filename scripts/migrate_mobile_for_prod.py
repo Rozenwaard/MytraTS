@@ -21,6 +21,8 @@ COLUMNS = {
         'meter_rejection_reason': 'TEXT',
         'seals_json': 'TEXT',
         'meter_installation_zone': 'TEXT',
+        'readings_impossible': 'TEXT',
+        'meter_high': 'TEXT',
     },
 }
 

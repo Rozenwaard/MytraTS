@@ -9,6 +9,7 @@
 	import Panels from '$lib/components/mobile/panels.svelte';
 	import PointMap from '$lib/components/mobile/point-map.svelte';
 	import PointPicker from '$lib/components/mobile/point-picker.svelte';
+	import NumberDialog from '$lib/components/mobile/number-dialog.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
 	import { takePhoto, type TakenPhoto } from '$lib/mobile/photo';
@@ -55,6 +56,7 @@
 		task_report: '', status: '', tariff_count: 0,
 		meter_branch: '', meter_serial_number: '', meter_admission_result: '',
 		meter_rejection_reason: '', seals_json: '',
+		readings_impossible: '', meter_high: '',
 		lat: null, lng: null, h3_res12: '', satellites: null, is_mock: 0
 	});
 
@@ -69,6 +71,45 @@
 	let readingFocused = false;
 	let readingCaptured = false;
 	let readingDialogOpen = $state(false);
+	let numberDialog = $state<{ kind: 'admission' | 'new_vpu' | 'seal'; index?: number } | null>(null);
+	let numberDialogValue = $state('');
+
+	function openNumberDialog(kind: 'admission' | 'new_vpu' | 'seal', value: string, index?: number) {
+		numberDialogValue = value;
+		numberDialog = { kind, index };
+	}
+
+	function saveNumberDialog(value: string) {
+		if (!value) return;
+		if (numberDialog?.kind === 'admission') report.meter_serial_number = value;
+		else if (numberDialog?.kind === 'new_vpu') report.meter_serial_number = value;
+		else if (numberDialog?.kind === 'seal' && numberDialog.index != null) {
+			sealRows = sealRows.map((row, i) => (i === numberDialog?.index ? { ...row, number: value } : row));
+		}
+		numberDialog = null;
+	}
+
+	async function toggleMeterHigh() {
+		if (report.meter_high === 'да') {
+			report.meter_high = '';
+			return;
+		}
+		const p = await addPhoto('meter');
+		if (!p) {
+			stageError = 'Для высотного ПУ нужно фото-подтверждение';
+			return;
+		}
+		report.meter_high = 'да';
+	}
+
+	function toggleReadingsImpossible() {
+		report.readings_impossible = report.readings_impossible === 'да' ? '' : 'да';
+		if (report.readings_impossible === 'да') {
+			report.t1 = '';
+			report.t2 = '';
+			report.t3 = '';
+		}
+	}
 
 	async function submitReadingDialog() {
 		if (!readingVal.trim()) {
@@ -405,14 +446,10 @@
 			stageError = 'Сделайте фото ПУ';
 			return;
 		}
-		report.tariff_count = null;
 		report.t1 = '';
 		report.t2 = '';
 		report.t3 = '';
-		if (!String(report.comment || '').includes('Невозможно снять показания')) {
-			report.comment = [report.comment, 'Невозможно снять показания'].filter(Boolean).join('; ');
-		}
-		goAct();
+		pstage = 'tariffs';
 	}
 
 	function barTone(tone: 'success' | 'failure' | 'neutral'): string {
@@ -516,6 +553,10 @@
 	}
 
 	function chooseTariffs(n: number) {
+		if (report.readings_impossible === 'да') {
+			goAct();
+			return;
+		}
 		report.tariff_count = n;
 		if (n < 2) report.t2 = '';
 		if (n < 3) report.t3 = '';
@@ -593,6 +634,8 @@
 		}
 	}
 	const workType = $derived(task?.work_type ?? '');
+	const isOwn = $derived(task?.task_source === 'own');
+	const knownTariffs = $derived(isOwn ? Number(task?.tariff_count || 0) : 0);
 	const isRo = $derived(/проверк\s*ро/i.test(workType));
 	const isNotify = $derived(/уведомл/i.test(workType));
 	const resolvedShort = $derived(resolveShort(task?.work_type ?? '', task?.task_type, report.phase));
@@ -1217,14 +1260,13 @@
 			{:else if pstage === 'admission_serial'}
 				<div class="mt-2 rounded-xl border bg-card p-4">
 					<div class="mb-3 text-base font-semibold">Номер нового ПУ</div>
-					<input
-						bind:value={report.meter_serial_number}
-						type="tel"
-						inputmode="numeric"
-						pattern="[0-9]*"
-						class="h-11 w-full rounded-md border px-3 text-base"
-						placeholder="Номер нового ПУ"
-					/>
+					<button
+						type="button"
+						class="flex h-11 w-full items-center rounded-md border px-3 text-left text-base {report.meter_serial_number ? '' : 'text-muted-foreground'}"
+						onclick={() => openNumberDialog('admission', report.meter_serial_number)}
+					>
+						{report.meter_serial_number || 'Введите номер нового ПУ'}
+					</button>
 					{#if stageError}<p class="mt-2 text-xs text-destructive">{stageError}</p>{/if}
 					<Button class="mt-3 w-full" onclick={admissionSerialNext}>Далее</Button>
 				</div>
@@ -1280,14 +1322,12 @@
 									>
 										{row.place || 'Место пломбы'}
 									</button>
-									<input
-										bind:value={row.number}
-										type="tel"
-										inputmode="numeric"
-										pattern="[0-9]*"
-										class="h-10 rounded border px-2 text-sm"
-										placeholder="Номер"
-									/>
+									<button
+										class="h-10 rounded border px-2 text-left text-sm {row.number ? '' : 'text-muted-foreground'}"
+										onclick={() => openNumberDialog('seal', row.number, i)}
+									>
+										{row.number || 'Номер'}
+									</button>
 									<button class="h-10 rounded border text-xs" onclick={() => sealPhoto(i)}>
 										{row.photo ? 'Фото ✓' : '📷 Фото'}
 									</button>
@@ -1304,14 +1344,13 @@
 			{:else if pstage === 'new_vpu_serial'}
 				<div class="mt-2 rounded-xl border bg-card p-4">
 					<div class="mb-3 text-base font-semibold">Номер нового ПУ</div>
-					<input
-						bind:value={report.meter_serial_number}
-						type="tel"
-						inputmode="numeric"
-						pattern="[0-9]*"
-						class="h-11 w-full rounded-md border px-3 text-base"
-						placeholder="Номер нового ПУ"
-					/>
+					<button
+						type="button"
+						class="flex h-11 w-full items-center rounded-md border px-3 text-left text-base {report.meter_serial_number ? '' : 'text-muted-foreground'}"
+						onclick={() => openNumberDialog('new_vpu', report.meter_serial_number)}
+					>
+						{report.meter_serial_number || 'Введите номер нового ПУ'}
+					</button>
 					{#if stageError}<p class="mt-2 text-xs text-destructive">{stageError}</p>{/if}
 					<Button class="mt-3 w-full" onclick={newVpuSerialNext}>Далее</Button>
 				</div>
@@ -1347,24 +1386,48 @@
 
 			{#if pstage === 'tariffs'}
 				<div class="mt-2 rounded-xl border bg-card p-4">
-					<div class="mb-3 text-base font-semibold">Число тарифов ПУ</div>
-					<div class="grid grid-cols-3 gap-2">
-						{#each [1, 2, 3] as n}
-							<Button variant="outline" class="py-4 text-lg" onclick={() => chooseTariffs(n)}>
-								{n}
-							</Button>
-						{/each}
+					<div class="text-base font-semibold">Показания</div>
+					<div class="mt-1 text-xs text-muted-foreground">Число тарифов ПУ: {knownTariffs || '—'}</div>
+
+					<div class="mt-3 space-y-2">
+						<button
+							class="flex w-full items-center gap-2 rounded-lg border px-3 py-3 text-left text-sm {report.readings_impossible === 'да' ? 'border-amber-300 bg-amber-50' : ''}"
+							onclick={toggleReadingsImpossible}
+						>
+							<span class="text-lg">{report.readings_impossible === 'да' ? '☑' : '☐'}</span>
+							Невозможно снять показания
+						</button>
+						<button
+							class="flex w-full items-center gap-2 rounded-lg border px-3 py-3 text-left text-sm {report.meter_high === 'да' ? 'border-emerald-300 bg-emerald-50' : ''}"
+							onclick={toggleMeterHigh}
+						>
+							<span class="text-lg">{report.meter_high === 'да' ? '☑' : '☐'}</span>
+							ПУ установлен на высоте (нужно фото)
+						</button>
 					</div>
+					{#if stageError}<p class="mt-2 text-xs text-destructive">{stageError}</p>{/if}
+
+					{#if report.readings_impossible === 'да'}
+						<div class="mt-3 flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone('failure')}">
+							<span class="shrink-0 text-sm font-semibold">Показания</span>
+							<span class="text-right text-xs text-muted-foreground">Невозможно снять показания</span>
+						</div>
+						<Button class="mt-2 w-full" onclick={goAct}>Продолжить</Button>
+					{:else if knownTariffs > 0}
+						<Button class="mt-3 w-full" onclick={() => chooseTariffs(knownTariffs)}>Продолжить</Button>
+					{:else}
+						<div class="mt-3 grid grid-cols-3 gap-2">
+							{#each [1, 2, 3] as n}
+								<Button variant="outline" class="py-4 text-lg" onclick={() => chooseTariffs(n)}>
+									{n}
+								</Button>
+							{/each}
+						</div>
+					{/if}
 				</div>
 			{/if}
 
-			{#if pstage === 'reading' && report.is_connected === 'нет'}
-				<div class="mt-2 flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone('failure')}">
-					<span class="shrink-0 text-sm font-semibold">Показания</span>
-					<span class="text-right text-xs text-muted-foreground">Невозможно снять показания, объект отключен</span>
-				</div>
-				<Button class="mt-2 w-full" onclick={goAct}>Продолжить</Button>
-			{:else if pstage === 'reading'}
+			{#if pstage === 'reading'}
 				{#each Array(readingIdx - 1) as _, idx}
 					<button
 						class="mt-1 flex h-14 w-full items-center justify-between gap-3 overflow-hidden rounded-lg border px-3 py-2 text-left {barTone('success')}"
@@ -1375,9 +1438,44 @@
 					</button>
 				{/each}
 				<div class="mt-2 rounded-xl border bg-card p-4">
-					<div class="mb-3 text-base font-semibold">Показания · тариф {readingIdx}</div>
-					<Button class="w-full" onclick={() => { stageError = ''; readingDialogOpen = true; }}>Ввести показания</Button>
-					{#if stageError}<p class="mt-2 text-xs text-destructive">{stageError}</p>{/if}
+					<div class="text-base font-semibold">Показания</div>
+					<div class="mt-1 text-xs text-muted-foreground">
+						Тариф {readingIdx} из {report.tariff_count || knownTariffs || '—'}
+					</div>
+
+					<div class="mt-3 space-y-2">
+						<button
+							class="flex w-full items-center gap-2 rounded-lg border px-3 py-3 text-left text-sm {report.readings_impossible === 'да' ? 'border-amber-300 bg-amber-50' : ''}"
+							onclick={toggleReadingsImpossible}
+						>
+							<span class="text-lg">{report.readings_impossible === 'да' ? '☑' : '☐'}</span>
+							Невозможно снять показания
+						</button>
+						<button
+							class="flex w-full items-center gap-2 rounded-lg border px-3 py-3 text-left text-sm {report.meter_high === 'да' ? 'border-emerald-300 bg-emerald-50' : ''}"
+							onclick={toggleMeterHigh}
+						>
+							<span class="text-lg">{report.meter_high === 'да' ? '☑' : '☐'}</span>
+							ПУ установлен на высоте (нужно фото)
+						</button>
+					</div>
+
+					{#if report.readings_impossible === 'да'}
+						<div class="mt-3 flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone('failure')}">
+							<span class="shrink-0 text-sm font-semibold">Показания</span>
+							<span class="text-right text-xs text-muted-foreground">Невозможно снять показания</span>
+						</div>
+						<Button class="mt-2 w-full" onclick={goAct}>Продолжить</Button>
+					{:else if report.is_connected === 'нет'}
+						<div class="mt-3 flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone('failure')}">
+							<span class="shrink-0 text-sm font-semibold">Показания</span>
+							<span class="text-right text-xs text-muted-foreground">Невозможно снять показания, объект отключен</span>
+						</div>
+						<Button class="mt-2 w-full" onclick={goAct}>Продолжить</Button>
+					{:else}
+						<Button class="mt-3 w-full" onclick={() => { stageError = ''; readingDialogOpen = true; }}>Ввести показания</Button>
+						{#if stageError}<p class="mt-2 text-xs text-destructive">{stageError}</p>{/if}
+					{/if}
 				</div>
 			{:else if pstage === 'done'}
 				{#each Array(report.tariff_count || 0) as _, idx}
@@ -1392,15 +1490,28 @@
 			{/if}
 
 			{#if pstage === 'act' || reportReady}
-				{#each Array(report.tariff_count || 0) as _, idx}
-					<button
-						class="mt-1 flex h-14 w-full items-center justify-between gap-3 overflow-hidden rounded-lg border px-3 py-2 text-left {barTone('success')}"
-						onclick={() => editReading(idx + 1)}
-					>
-						<span class="truncate text-sm font-semibold">Показания - тариф {idx + 1}</span>
-						<span class="line-clamp-2 text-right text-xs text-muted-foreground">{report[`t${idx + 1}`] || '—'}</span>
-					</button>
-				{/each}
+				{#if report.readings_impossible === 'да'}
+					<div class="mt-1 flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone('failure')}">
+						<span class="shrink-0 text-sm font-semibold">Показания</span>
+						<span class="text-right text-xs text-muted-foreground">Невозможно снять показания</span>
+					</div>
+				{:else}
+					{#each Array(report.tariff_count || 0) as _, idx}
+						<button
+							class="mt-1 flex h-14 w-full items-center justify-between gap-3 overflow-hidden rounded-lg border px-3 py-2 text-left {barTone('success')}"
+							onclick={() => editReading(idx + 1)}
+						>
+							<span class="truncate text-sm font-semibold">Показания - тариф {idx + 1}</span>
+							<span class="line-clamp-2 text-right text-xs text-muted-foreground">{report[`t${idx + 1}`] || '—'}</span>
+						</button>
+					{/each}
+				{/if}
+				{#if report.meter_high === 'да'}
+					<div class="mt-1 flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone('neutral')}">
+						<span class="shrink-0 text-sm font-semibold">ПУ установлен на высоте</span>
+						<span class="text-right text-xs text-muted-foreground">фото подтверждено</span>
+					</div>
+				{/if}
 			{/if}
 			</div>
 
@@ -1597,6 +1708,16 @@
 {/if}
 
 <Panels {panel} {report} {dicts} {models} {workType} onPhoto={(type) => addPhoto(type)} onClose={() => (panel = null)} />
+
+{#if numberDialog}
+	<NumberDialog
+		title={numberDialog.kind === 'seal' ? 'Номер пломбы' : 'Номер нового ПУ'}
+		value={numberDialogValue}
+		placeholder="Введите номер"
+		onSave={saveNumberDialog}
+		onCancel={() => (numberDialog = null)}
+	/>
+{/if}
 
 {#if readingDialogOpen}
 	<div class="fixed inset-0 z-[80] flex items-end justify-center bg-black/40 p-3 pb-6">
