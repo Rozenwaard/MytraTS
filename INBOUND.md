@@ -36,10 +36,15 @@
 Перед импортом:
 
 ```bash
+sudo -u mytra python3 /opt/mytra/scripts/refine_unresolved_coords.py
 sudo -u mytra python3 /opt/mytra/scripts/backfill_departments.py
 ```
 
-Скрипт:
+`refine_unresolved_coords.py` повторно геокодирует точки, не попавшие в границы:
+сначала полный адрес, затем населённый пункт. Новые координаты принимаются только
+если точка попала в полигон отделения; иначе задание остаётся несопоставленным.
+
+`backfill_departments.py`:
 
 - добавляет `incoming_tasks.department_our`;
 - для каждой точки ищет H3-ячейку в `zone_h3` и берёт отделение полигона;
