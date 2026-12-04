@@ -41,7 +41,7 @@ def _connect(path: Path) -> sqlite3.Connection:
 def _ensure_schema(con: sqlite3.Connection, inbound: bool = False) -> None:
     if inbound:
         cols = {r[1] for r in con.execute('PRAGMA table_info(incoming_tasks)')}
-        for col in ('imported_at', 'imported_task_number'):
+        for col in ('imported_at', 'imported_task_number', 'department_our'):
             if col not in cols:
                 con.execute(f'ALTER TABLE incoming_tasks ADD COLUMN {col} TEXT')
         return
@@ -112,15 +112,18 @@ def import_new() -> dict:
         contract = re.sub(r'\s+', '', (r['contract_number'] or '').replace('/', '\\')).upper()
         existing = by_uid.get(uid) or (by_contract.get(contract) if r['existing_in_sand'] else None)
         if existing:
+            dept = r['department_our'] or _full_dept(r['zone_dept'], r['department'])
             if not existing['task_uid']:
-                sand.execute('UPDATE owntask SET task_uid=?, source=?, basis=?, zone_dept=?, zone_source=? WHERE task_number=?',
-                             (uid, r['source'], r['basis'], r['zone_dept'], r['zone_source'], existing['task_number']))
+                sand.execute('UPDATE owntask SET task_uid=?, source=?, basis=?, zone_dept=?, zone_source=?, department=COALESCE(?, department) WHERE task_number=?',
+                             (uid, r['source'], r['basis'], r['zone_dept'], r['zone_source'], dept, existing['task_number']))
+            elif dept:
+                sand.execute('UPDATE owntask SET department=? WHERE task_number=?', (dept, existing['task_number']))
             inbound.execute('UPDATE incoming_tasks SET imported_at=?, imported_task_number=? WHERE task_uid=?',
                             (now, existing['task_number'], uid))
             linked += 1
             continue
         prefix = r['dept_prefix'] or PREFIX.get(r['zone_dept'] or '')
-        dept = _full_dept(r['zone_dept'], r['department'])
+        dept = r['department_our'] or _full_dept(r['zone_dept'], r['department'])
         if not prefix or not dept:
             errors += 1
             continue
