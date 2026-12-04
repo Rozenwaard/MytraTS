@@ -913,7 +913,7 @@
 				<div class="text-sm font-semibold">{task.subscriber_name ?? '—'}</div>
 				<div class="text-xs text-muted-foreground">{task.address ?? '—'}</div>
 				{#if task.energy_object_code}
-					<div class="mt-1 text-xs font-medium text-muted-foreground">№ ЭО: {task.energy_object_code}</div>
+					<div class="mt-1 text-sm font-medium text-muted-foreground">№ ЭО: {task.energy_object_code}</div>
 				{/if}
 				{#if phones.length}
 					<div class="mt-1 flex flex-wrap gap-x-3 gap-y-1">
@@ -997,7 +997,7 @@
 				<div class="text-sm font-semibold">{task.subscriber_name ?? '—'}</div>
 				<div class="text-xs text-muted-foreground">{task.address ?? '—'}</div>
 				{#if task.energy_object_code}
-					<div class="mt-1 text-xs font-medium text-muted-foreground">№ ЭО: {task.energy_object_code}</div>
+					<div class="mt-1 text-sm font-medium text-muted-foreground">№ ЭО: {task.energy_object_code}</div>
 				{/if}
 			</div>
 			<div class="mb-1 grid grid-cols-2 gap-1">
