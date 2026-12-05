@@ -299,9 +299,10 @@ async def api_admin_user_executor_name(
         return _json({"error": "Пользователь не найден"}, 404)
 
     executor_name = _clean(data.get("executor_name"))
+    full_name = executor_name or target.full_name
     await db_session.execute(
-        text("UPDATE users SET executor_name = :e WHERE id = :id"),
-        {"e": executor_name, "id": user_id})
+        text("UPDATE users SET executor_name = :e, full_name = :f WHERE id = :id"),
+        {"e": executor_name, "f": full_name, "id": user_id})
     if executor_name:
         # Сопоставление: убираем исполнителя из карантина совсем.
         await db_session.execute(
