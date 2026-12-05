@@ -8,6 +8,7 @@
 		deleteUser,
 		resetPassword,
 		updateExecutorName,
+		createUser,
 		impersonate,
 		type AdminUser
 	} from '$lib/api/admin';
@@ -54,6 +55,19 @@
 
 	let tempPassword = $state('');
 	let tempPasswordUser = $state('');
+
+	let createOpen = $state(false);
+	let createSaving = $state(false);
+	const createForm = $state({
+		full_name: '',
+		staff_id: '',
+		dept: '',
+		locale: '',
+		position: '',
+		role: 'оператор' as string,
+		executor_name: ''
+	});
+	const ROLES = ['администратор', 'специалист', 'менеджер', 'оператор', 'работник'];
 
 	const filteredUsers = $derived(
 		search.trim()
@@ -185,6 +199,48 @@
 		tempPassword = '';
 		tempPasswordUser = '';
 	}
+
+	function openCreate() {
+		createForm.full_name = '';
+		createForm.staff_id = '';
+		createForm.dept = '';
+		createForm.locale = '';
+		createForm.position = '';
+		createForm.role = 'оператор';
+		createForm.executor_name = '';
+		createOpen = true;
+	}
+
+	function closeCreate() {
+		createOpen = false;
+	}
+
+	async function submitCreate() {
+		if (!createForm.full_name.trim() || !createForm.staff_id.trim()) {
+			toast('ФИО и табельный номер обязательны');
+			return;
+		}
+		createSaving = true;
+		try {
+			const result = await createUser({
+				full_name: createForm.full_name.trim(),
+				staff_id: createForm.staff_id.trim(),
+				dept: createForm.dept.trim(),
+				locale: createForm.locale.trim(),
+				position: createForm.position.trim(),
+				role: (createForm.role as 'администратор' | 'специалист' | 'менеджер' | 'оператор' | 'работник') || null,
+				executor_name: createForm.executor_name.trim()
+			});
+			tempPasswordUser = createForm.full_name.trim();
+			tempPassword = result.temp_password;
+			closeCreate();
+			await load();
+		} catch (e) {
+			toast(e instanceof Error ? e.message : 'Ошибка создания');
+		} finally {
+			createSaving = false;
+		}
+	}
 </script>
 
 <div class="flex h-full w-full flex-col gap-4 overflow-hidden p-4">
@@ -203,6 +259,7 @@
 					</div>
 					<div class="flex items-center gap-2">
 						<Input bind:value={search} placeholder="Поиск…" class="w-56" />
+						<Button size="sm" onclick={openCreate}>Добавить пользователя</Button>
 					</div>
 				</div>
 			</CardHeader>
@@ -365,6 +422,56 @@
 				<Button variant="outline" onclick={closeEditName} disabled={editSaving}>Отмена</Button>
 				<Button onclick={saveEditName} disabled={editSaving}>
 					{editSaving ? 'Сохранение…' : 'Сохранить'}
+				</Button>
+			</div>
+		</div>
+	</div>
+{/if}
+
+{#if createOpen}
+	<div
+		class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+		role="button"
+		tabindex="-1"
+		aria-label="Закрыть"
+		onclick={(e) => {
+			if (e.target === e.currentTarget) closeCreate();
+		}}
+		onkeydown={(e) => {
+			if (e.key === 'Escape') closeCreate();
+		}}
+	>
+		<div class="w-full max-w-sm rounded-lg border bg-card p-4 shadow-lg" role="dialog" aria-modal="true">
+			<div class="mb-3 flex items-center justify-between">
+				<h3 class="text-base font-semibold">Новый пользователь</h3>
+				<Button variant="ghost" size="icon-sm" onclick={closeCreate} aria-label="Закрыть">
+					<X class="size-4" />
+				</Button>
+			</div>
+			<div class="space-y-2">
+				<label class="text-sm font-medium" for="create-full-name">ФИО</label>
+				<Input id="create-full-name" bind:value={createForm.full_name} placeholder="Иванова Анна Ивановна" />
+				<label class="text-sm font-medium" for="create-staff-id">Табельный номер</label>
+				<Input id="create-staff-id" bind:value={createForm.staff_id} placeholder="12345" />
+				<label class="text-sm font-medium" for="create-role">Роль</label>
+				<select id="create-role" bind:value={createForm.role} class="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
+					{#each ROLES as r (r)}
+						<option value={r}>{r}</option>
+					{/each}
+				</select>
+				<label class="text-sm font-medium" for="create-dept">Отделение</label>
+				<Input id="create-dept" bind:value={createForm.dept} placeholder="Отдел организации" />
+				<label class="text-sm font-medium" for="create-position">Должность</label>
+				<Input id="create-position" bind:value={createForm.position} placeholder="Оператор" />
+				<label class="text-sm font-medium" for="create-locale">Офис/локация</label>
+				<Input id="create-locale" bind:value={createForm.locale} placeholder="Необязательно" />
+				<label class="text-sm font-medium" for="create-exec">Алькор (необязательно)</label>
+				<Input id="create-exec" bind:value={createForm.executor_name} placeholder="ФИО как в main_afl" />
+			</div>
+			<div class="mt-4 flex justify-end gap-2">
+				<Button variant="outline" onclick={closeCreate} disabled={createSaving}>Отмена</Button>
+				<Button onclick={submitCreate} disabled={createSaving}>
+					{createSaving ? 'Создание…' : 'Создать'}
 				</Button>
 			</div>
 		</div>
