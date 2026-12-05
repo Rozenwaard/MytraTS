@@ -28,15 +28,16 @@ _IN_CHUNK = 32500
 
 
 # ─── 1С-файл (вкладка «1С» отчёта по нормативам) ───
-# TDSheet («Полная выгрузка из 1С УЛР»): «Дата работ» (13/N) — период строки,
-# «Поручение контрагента» (10/K), «Непосредственный исполнитель1/2» (22/23 W/X),
-# «Заказчик.Входит в группу» (7/H, ЛЭ ≡ РЛЭ / ПСК), «Проект строка» (5/F).
-COL_1C_DATE = 13
-COL_1C_WORK = 10
-COL_1C_EXECUTOR1 = 22
-COL_1C_EXECUTOR2 = 23
-COL_1C_PROJECT = 5
-COL_1C_CUSTOMER = 7
+# TDSheet («Полная выгрузка из 1С УЛР»): «Дата работ» (9/J),
+# «Поручение контрагента» (5/F), «Непосредственный исполнитель1/2» (15/16 P/Q),
+# «Заказчик.Входит в группу» (3/D, первый токен, ЛЭ ≡ РЛЭ / ПСК),
+# «Проект строка» (1/B).
+COL_1C_DATE = 9
+COL_1C_WORK = 5
+COL_1C_EXECUTOR1 = 15
+COL_1C_EXECUTOR2 = 16
+COL_1C_PROJECT = 1
+COL_1C_CUSTOMER = 3
 
 # «Дата работ» > 30.09.2026 → норматив из work_catalog, иначе из carte.
 CUTOVER_1C = (2026, 9, 30)
@@ -106,6 +107,12 @@ def _as_int(value):
     return value
 
 
+def _1c_customer(value) -> str:
+    """«ПСК, ЦОДК, ПСК» → «ПСК»; «ЛЭ, СЭС» → «РЛЭ»."""
+    first = (str(value or "").strip()).split(",")[0].strip()
+    return "РЛЭ" if first == "ЛЭ" else first
+
+
 def _read_1c_sheet(content: bytes) -> list[list]:
     """Читает TDSheet из 1С-файла (calamine, fallback openpyxl)."""
     try:
@@ -169,8 +176,7 @@ async def build_1c_rows(db_session: AsyncSession, content: bytes, period: str = 
             continue
 
         if (y, m, d) > CUTOVER_1C:
-            customer = _cell(row, COL_1C_CUSTOMER)
-            customer = "РЛЭ" if customer == "ЛЭ" else customer  # «ЛЭ» ≡ «РЛЭ»
+            customer = _1c_customer(_cell(row, COL_1C_CUSTOMER))
             project = _cell(row, COL_1C_PROJECT) if work == "Снятие показаний" else None
             entry = WORK_MAP_1C_WC.get((work, project))
             short = entry.get(customer) if entry else None
