@@ -69,6 +69,10 @@
 	});
 	const ROLES = ['администратор', 'специалист', 'менеджер', 'оператор', 'работник'];
 
+	const deptOptions = $derived([...new Set(users.map((u) => u.dept).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru')));
+	const localeOptions = $derived([...new Set(users.map((u) => u.locale).filter((v): v is string => !!v))].sort((a, b) => a.localeCompare(b, 'ru')));
+	const positionOptions = $derived([...new Set(users.map((u) => u.position).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru')));
+
 	const filteredUsers = $derived(
 		search.trim()
 			? users.filter((u) =>
@@ -460,11 +464,26 @@
 					{/each}
 				</select>
 				<label class="text-sm font-medium" for="create-dept">Отделение</label>
-				<Input id="create-dept" bind:value={createForm.dept} placeholder="Отдел организации" />
+				<select id="create-dept" bind:value={createForm.dept} class="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
+					<option value="">—</option>
+					{#each deptOptions as d (d)}
+						<option value={d}>{d}</option>
+					{/each}
+				</select>
 				<label class="text-sm font-medium" for="create-position">Должность</label>
-				<Input id="create-position" bind:value={createForm.position} placeholder="Оператор" />
-				<label class="text-sm font-medium" for="create-locale">Офис/локация</label>
-				<Input id="create-locale" bind:value={createForm.locale} placeholder="Необязательно" />
+				<select id="create-position" bind:value={createForm.position} class="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
+					<option value="">—</option>
+					{#each positionOptions as p (p)}
+						<option value={p}>{p}</option>
+					{/each}
+				</select>
+				<label class="text-sm font-medium" for="create-locale">Офис</label>
+				<select id="create-locale" bind:value={createForm.locale} class="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
+					<option value="">—</option>
+					{#each localeOptions as l (l)}
+						<option value={l}>{l}</option>
+					{/each}
+				</select>
 				<label class="text-sm font-medium" for="create-exec">Алькор (необязательно)</label>
 				<Input id="create-exec" bind:value={createForm.executor_name} placeholder="ФИО как в main_afl" />
 			</div>
