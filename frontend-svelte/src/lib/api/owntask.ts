@@ -221,10 +221,20 @@ export async function resetOwnReestr(_taskNumbers: string[]): Promise<{ success:
 	throw new Error('Реестр для owntask пока не поддерживается');
 }
 
-export async function fetchOwnTaskReport(_taskNumber: string): Promise<OwnTaskReport | null> {
-	return null;
+export async function fetchOwnTaskReport(taskNumber: string): Promise<OwnTaskReport | null> {
+	const res = await fetch(`/api/rks/tasks/${encodeURIComponent(taskNumber)}/report`, {
+		credentials: 'include'
+	});
+	if (!res.ok) throw new Error('Не удалось получить отчёт');
+	const body = (await res.json()) as { report: OwnTaskReport | null };
+	return body.report;
 }
 
-export async function fetchOwnTaskPhotos(_taskNumber: string): Promise<OwnTaskPhoto[]> {
-	return [];
+export async function fetchOwnTaskPhotos(taskNumber: string): Promise<OwnTaskPhoto[]> {
+	const res = await fetch(`/api/rks/tasks/${encodeURIComponent(taskNumber)}/photos`, {
+		credentials: 'include'
+	});
+	if (!res.ok) throw new Error('Не удалось получить фото');
+	const body = (await res.json()) as { photos: OwnTaskPhoto[] };
+	return body.photos;
 }
