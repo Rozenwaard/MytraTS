@@ -377,7 +377,7 @@ class CameraStreamPlugin : Plugin() {
 
     private fun addBars(src: Bitmap): Bitmap {
         val density = context.resources.displayMetrics.density
-        val barH = Math.round(38f * density)
+        val barH = Math.round(46f * density)
         val out = Bitmap.createBitmap(src.width, src.height + barH * 2, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         val bg = Paint().apply { color = Color.parseColor("#F47B20") }
@@ -387,14 +387,14 @@ class CameraStreamPlugin : Plugin() {
 
         val textPaint = Paint().apply {
             color = Color.WHITE
-            textSize = 12f * density
+            textSize = 15f * density
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             isAntiAlias = true
         }
         val top = topText.ifBlank { skirtText }
         val bottom = bottomText.ifBlank { skirtText }
-        drawFitted(canvas, top, textPaint, 8f * density, barH.toFloat(), density)
-        drawFitted(canvas, bottom, textPaint, 8f * density, (src.height + barH * 2).toFloat(), density)
+        drawFitted(canvas, top, textPaint, 10f * density, barH.toFloat(), density)
+        drawFitted(canvas, bottom, textPaint, 10f * density, (src.height + barH * 2).toFloat(), density)
         return out
     }
 

@@ -498,20 +498,18 @@
 		['result', 'Результат'],
 		['status', 'Статус'],
 		['done_day', 'Дата работ'],
-		['object_detected', 'Наличие объекта'],
-		['object_present', 'Объект присутствует'],
-		['object_in_operation', 'Эксплуатация'],
-		['object_purpose', 'Соответствие назначению'],
+		['object_detected', 'Объект найден'],
+		['object_present', 'Объект в наличии'],
+		['object_in_operation', 'Объект эксплуатируется'],
+		['object_purpose', 'Назначение использования'],
 		['is_connected', 'Подключение'],
-		['connected_to_mkd', 'Подключён к МКД'],
-		['inspection_admitted', 'Допуск'],
 		['network_object_type', 'Тип сетевого объекта'],
 		['network_object_name', 'Сетевой объект'],
-		['meter_installation_place', 'Место ПУ'],
-		['meter_inspection_results', 'Проверка ПУ'],
-		['meter_branch', 'Ветка ПУ'],
+		['meter_installation_place', 'Место установки ПУ'],
+		['meter_installation_zone', 'Зона установки ПУ'],
+		['meter_high', 'ПУ установлен на высоте'],
+		['meter_branch', 'Соответствие ПУ'],
 		['meter_serial_number', 'Номер ПУ'],
-		['meter_admission_result', 'Допуск ПУ'],
 		['meter_rejection_reason', 'Причина недопуска'],
 		['meter_model', 'Модель ПУ'],
 		['meter_type', 'Тип ПУ'],
@@ -520,7 +518,6 @@
 		['t1', 'T1'],
 		['t2', 'T2'],
 		['t3', 'T3'],
-		['final_meter_status', 'Итог по ПУ'],
 		['seal_place', 'Место пломбы'],
 		['seal_type', 'Тип пломбы'],
 		['seal_number', 'Номер пломбы'],
@@ -544,6 +541,31 @@
 			}
 		}
 		return String(value);
+	}
+
+	function reportDisplay(key: string, value: unknown): string {
+		const raw = reportText(value);
+		if (!raw) return key === 'meter_branch' ? 'Соответствует' : '';
+		const low = raw.toLowerCase();
+		const cap = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+		if (key === 'object_detected') return low === 'да' ? 'Найден' : low === 'нет' ? 'Не найден' : cap(raw);
+		if (key === 'object_present') return low === 'да' ? 'В наличии' : low === 'нет' ? 'Отсутствует' : cap(raw);
+		if (key === 'object_in_operation') return low === 'да' ? 'Эксплуатируется' : low === 'нет' ? 'Не эксплуатируется' : cap(raw);
+		if (key === 'is_connected') return low === 'да' ? 'Подключён' : low === 'нет' ? 'Не подключён' : cap(raw);
+		if (key === 'meter_installation_zone') {
+			if (low === 'perimeter') return 'В периметре';
+			if (low === 'free_access') return 'В свободном доступе';
+			return cap(raw);
+		}
+		if (key === 'meter_branch') {
+			if (low === 'absent') return 'ПУ отсутствует';
+			if (low === 'replacement') return 'Самовольная замена';
+			if (low === 'new_vpu') return 'Установлен новый ВПУ';
+			if (!raw) return 'Соответствует';
+			return cap(raw);
+		}
+		if (key === 'meter_high') return low === 'да' ? 'Да' : low === 'нет' ? 'Нет' : cap(raw);
+		return cap(raw);
 	}
 
 	function reportTone(value: unknown): string {
@@ -1135,7 +1157,7 @@
 				{:else}
 					<div class="space-y-1.5">
 						{#each REPORT_BARS as [key, label]}
-							{@const value = reportText(reportData[key])}
+							{@const value = reportDisplay(key, reportData[key])}
 							{#if value}
 								<div class={`flex items-center justify-between gap-4 rounded-md border border-l-4 px-3 py-2 text-sm ${reportTone(reportData[key])}`}>
 									<span class="text-muted-foreground">{label}</span>
@@ -1186,22 +1208,31 @@
 {#if photoIndex != null && photos[photoIndex]}
 	<button type="button" class="fixed inset-0 z-[60] bg-black/80" aria-label="Закрыть фото" onclick={() => (photoIndex = null)}></button>
 	<div class="pointer-events-none fixed inset-0 z-[70] flex items-center justify-center p-4">
-		<div class="pointer-events-auto relative max-h-[92vh] max-w-[92vw]">
-			<img src={photos[photoIndex].url} alt={photoLabel(photos[photoIndex].photo_type)} class="max-h-[92vh] max-w-[92vw] rounded-lg object-contain shadow-2xl" />
-			{#if photos.length > 1}
-				<Button variant="secondary" size="icon" class="absolute left-2 top-1/2 -translate-y-1/2" onclick={() => stepPhoto(-1)} aria-label="Предыдущее фото">
-					<ChevronLeft class="size-5" />
+		<div class="pointer-events-auto flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-lg border bg-card shadow-2xl" role="dialog" aria-modal="true">
+			<div class="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-2">
+				<div class="text-sm font-semibold">
+					{photoLabel(photos[photoIndex].photo_type)} · {photoIndex + 1}/{photos.length}
+				</div>
+				<Button variant="ghost" size="sm" onclick={() => (photoIndex = null)} aria-label="Закрыть">
+					<X class="size-4" />
 				</Button>
-				<Button variant="secondary" size="icon" class="absolute right-2 top-1/2 -translate-y-1/2" onclick={() => stepPhoto(1)} aria-label="Следующее фото">
-					<ChevronRight class="size-5" />
-				</Button>
-			{/if}
-			<div class="absolute left-2 top-2 rounded-md bg-black/60 px-2 py-1 text-xs text-white">
-				{photoLabel(photos[photoIndex].photo_type)} · {photoIndex + 1}/{photos.length}
 			</div>
-			<Button variant="secondary" size="sm" class="absolute right-2 top-2" onclick={() => (photoIndex = null)} aria-label="Закрыть">
-				<X class="size-4" />
-			</Button>
+			<div class="flex min-h-0 flex-1 items-center justify-center bg-black p-2">
+				<img
+					src={photos[photoIndex].url}
+					alt={photoLabel(photos[photoIndex].photo_type)}
+					class="max-h-[calc(92vh-120px)] max-w-full object-contain"
+				/>
+			</div>
+			<div class="flex shrink-0 items-center justify-between gap-2 border-t px-4 py-2">
+				<Button variant="outline" size="sm" disabled={photos.length <= 1} onclick={() => stepPhoto(-1)} aria-label="Предыдущее фото">
+					<ChevronLeft class="size-4" /> Назад
+				</Button>
+				<span class="text-xs text-muted-foreground">{photoIndex + 1} из {photos.length}</span>
+				<Button variant="outline" size="sm" disabled={photos.length <= 1} onclick={() => stepPhoto(1)} aria-label="Следующее фото">
+					Вперёд <ChevronRight class="size-4" />
+				</Button>
+			</div>
 		</div>
 	</div>
 {/if}
