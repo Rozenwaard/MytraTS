@@ -398,7 +398,7 @@ class CameraStreamPlugin : Plugin() {
 
         val textPaint = Paint().apply {
             color = Color.WHITE
-            textSize = 17f * density
+            textSize = 18f * density
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             isAntiAlias = true
         }

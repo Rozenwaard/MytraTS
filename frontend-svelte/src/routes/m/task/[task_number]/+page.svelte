@@ -996,9 +996,18 @@
 		</div>
 		<div class="mt-2 flex gap-2">
 			<Button variant="outline" class="flex-1" onclick={addSealRow}>+ Добавить пломбу</Button>
-			<Button class="flex-1" disabled={!sealsComplete()} onclick={finishSeals}>Завершить</Button>
+			<Button class="flex-1" onclick={finishSeals}>Завершить</Button>
 		</div>
 		{#if stageError}<p class="mt-2 text-xs text-destructive">{stageError}</p>{/if}
+	</div>
+{/snippet}
+
+{#snippet sealsSummary()}
+	<div class="mt-1 flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone('success')}">
+		<span class="shrink-0 text-sm font-semibold">Пломбы</span>
+		<span class="text-right text-xs text-muted-foreground">
+			{sealRows.length} шт. · {sealRows.map((x) => x.number).filter(Boolean).join(', ') || '—'}
+		</span>
 	</div>
 {/snippet}
 
@@ -1632,18 +1641,31 @@
 			{#if pstage === 'act' && !reportReady}
 				{#if actNoticeAcknowledged}
 					{#if isInstrumental}
-						{@render instrumentalConclusion()}
-						{@render sealsEditor()}
+						{#if !report.instrumental_conclusion}
+							{@render instrumentalConclusion()}
+						{:else}
+							<button class="mt-2 flex h-14 w-full items-center justify-between gap-3 rounded-lg border px-3 text-left {barTone('success')}" onclick={() => (report.instrumental_conclusion = '')}>
+								<span class="text-sm font-semibold">Заключение об инструментальной проверке</span>
+								<span class="text-right text-xs text-muted-foreground">{report.instrumental_conclusion} · изменить</span>
+							</button>
+							{#if !report.seals_json}
+								{@render sealsEditor()}
+							{:else}
+								{@render sealsSummary()}
+							{/if}
+						{/if}
 					{/if}
-					<div class="mt-1 space-y-1">
-						<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
-							<span class="shrink-0 text-sm font-semibold">Составлен акт</span>
-							<span class="line-clamp-2 text-right text-xs text-muted-foreground">{actLabel(report.acts)}</span>
+					{#if !isInstrumental || (report.instrumental_conclusion && report.seals_json)}
+						<div class="mt-1 space-y-1">
+							<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
+								<span class="shrink-0 text-sm font-semibold">Составлен акт</span>
+								<span class="line-clamp-2 text-right text-xs text-muted-foreground">{actLabel(report.acts)}</span>
+							</div>
+							<Button variant="outline" class="w-full" onclick={takeActPhoto}>
+								{actPhotoTaken ? '✓ Фото акта' : 'Добавить фото акта'}
+							</Button>
 						</div>
-						<Button variant="outline" class="w-full" onclick={takeActPhoto}>
-							{actPhotoTaken ? '✓ Фото акта' : 'Добавить фото акта'}
-						</Button>
-					</div>
+					{/if}
 				{/if}
 			{/if}
 
@@ -1710,9 +1732,6 @@
 			{#if reportReady}
 				{#if actNoticeAcknowledged}
 				<div id="report-tail" class="mt-1 space-y-1">
-					{#if hasRestoration}
-						{@render sealsEditor()}
-					{/if}
 					{#if impossibleReason}
 						<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone('failure')}">
 							<span class="shrink-0 text-sm font-semibold">Невозможно провести проверку</span>
@@ -1764,6 +1783,13 @@
 							</span>
 						</button>
 					{/if}
+					{#if hasRestoration}
+						{#if !report.seals_json}
+							{@render sealsEditor()}
+						{:else}
+							{@render sealsSummary()}
+						{/if}
+					{/if}
 					<Button class="mt-2 h-14 w-full whitespace-nowrap text-sm" onclick={submit} disabled={submitting}>
 						{submitting ? 'Отправка…' : 'Утвердить отчёт'}
 					</Button>
@@ -1775,9 +1801,6 @@
 	{:else}
 		<div class="p-4 pb-28">
 			{#if actNoticeAcknowledged}
-			{#if hasRestoration}
-				{@render sealsEditor()}
-			{/if}
 			<div class="mb-3 space-y-1">
 				{#if report.acts}
 					<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
@@ -1829,6 +1852,13 @@
 						<span class="inline-block size-6 rounded-full bg-white shadow transition-transform {hasRestoration ? 'translate-x-5' : 'translate-x-0.5'}"></span>
 					</span>
 				</button>
+			{/if}
+			{#if hasRestoration}
+				{#if !report.seals_json}
+					{@render sealsEditor()}
+				{:else}
+					{@render sealsSummary()}
+				{/if}
 			{/if}
 			<Button class="mt-2 h-14 w-full whitespace-nowrap text-sm" onclick={submit} disabled={submitting}>
 				{submitting ? 'Отправка…' : 'Утвердить отчёт'}
