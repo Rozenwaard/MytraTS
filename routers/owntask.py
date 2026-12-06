@@ -506,10 +506,10 @@ async def api_own_recall(request: Request, db_session: AsyncSession,
         reported = {r[0] for r in (await sand_session.execute(text(
             f"SELECT task_number FROM rks_mobile_reports WHERE task_number IN ({names})"), params)).all()}
         blocked = [tn for tn in allowed
-                   if tn in reported or status_by_number.get(tn) not in ("Создано", "Назначено")]
+                   if tn in reported or status_by_number.get(tn) not in ("Создано", "Назначено", "Доставлено на МП")]
         if blocked:
             return Response(content=json.dumps({
-                "error": "Нельзя отозвать: задание уже доставлено на МП или по нему утверждён отчёт",
+                "error": "Нельзя отозвать: задание уже выполнено или по нему утверждён отчёт",
                 "blocked": blocked,
             }, ensure_ascii=False), media_type="application/json", status_code=409)
         result = await sand_session.execute(text(
