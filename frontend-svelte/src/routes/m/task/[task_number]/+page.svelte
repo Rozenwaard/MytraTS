@@ -163,10 +163,10 @@
 	function tapFound() {
 		entryFound = !entryFound;
 		if (!entryFound) {
-			report.object_present = 'нет';
+			report.object_detected = 'нет';
 			absenceDialog = 'found';
 		} else {
-			report.object_present = 'да';
+			report.object_detected = 'да';
 		}
 	}
 
@@ -195,11 +195,16 @@
 		absenceDialog = null;
 		if (!kind) return;
 		if (!yes) {
-			if (kind === 'connected') entryConnected = true;
-			else if (kind === 'present') entryPresent = true;
-			else entryFound = true;
-			report.object_present = 'да';
-			report.is_connected = 'да';
+			if (kind === 'connected') {
+				entryConnected = true;
+				report.is_connected = 'да';
+			} else if (kind === 'present') {
+				entryPresent = true;
+				report.object_present = 'да';
+			} else {
+				entryFound = true;
+				report.object_detected = 'да';
+			}
 			return;
 		}
 		const type = kind === 'connected' ? 'connection' : 'object';
@@ -211,7 +216,12 @@
 			pstage = 'status';
 			return;
 		}
-		report.object_present = 'нет';
+		if (kind === 'found') {
+			report.object_detected = 'нет';
+			report.object_present = 'нет';
+		} else {
+			report.object_present = 'нет';
+		}
 		report.acts = kind === 'present' ? 'визуальной проверки' : '';
 		impossibleReason = 'объект отсутствует';
 		actPhotoTaken = false;
