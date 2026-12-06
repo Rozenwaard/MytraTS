@@ -22,6 +22,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
@@ -39,6 +40,7 @@ import com.getcapacitor.annotation.Permission
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.text.SimpleDateFormat
+import java.util.concurrent.TimeUnit
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -298,12 +300,26 @@ class CameraStreamPlugin : Plugin() {
         }
     }
 
+    private fun focusCenter() {
+        val cam = camera ?: return
+        val pv = previewView ?: return
+        if (pv.width <= 0 || pv.height <= 0) return
+        val point = pv.meteringPointFactory.createPoint(pv.width / 2f, pv.height / 2f)
+        val action = FocusMeteringAction.Builder(
+            point,
+            FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
+        ).setAutoCancelDuration(2, TimeUnit.SECONDS).build()
+        cam.cameraControl.startFocusAndMetering(action)
+    }
+
     private fun capturePhoto() {
         if (capturing) return
         capturing = true
         val capture = imageCapture ?: run { capturing = false; return }
         val file = File.createTempFile("mytra_capture", ".jpg", context.cacheDir)
         val output = ImageCapture.OutputFileOptions.Builder(file).build()
+        focusCenter()
+        Handler(Looper.getMainLooper()).postDelayed({
         capture.takePicture(output, executor, object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(results: ImageCapture.OutputFileResults) {
                 try {
@@ -336,6 +352,7 @@ class CameraStreamPlugin : Plugin() {
                 rejectAfterHide("Ошибка съёмки: ${exc.message}")
             }
         })
+        }, 350)
     }
 
     private fun resolveAfterHide(res: JSObject) {

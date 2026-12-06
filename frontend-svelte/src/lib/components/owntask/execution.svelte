@@ -522,7 +522,7 @@
 		['meter_installation_place', 'Способ установки ПУ'],
 		['meter_installation_zone', 'Место установки ПУ'],
 		['meter_high', 'ПУ установлен на высоте'],
-		['instrumental_conclusion', 'Заключение об инструментальной проверке'],
+		['instrumental_conclusion', 'Результат ИП'],
 		['meter_branch', 'Соответствие ПУ'],
 		['final_meter_status', 'Наличие приборного учёта'],
 		['meter_serial_number', 'Номер ПУ'],
@@ -561,7 +561,7 @@
 
 	function reportDisplay(key: string, value: unknown): string {
 		const raw = reportText(value);
-		if (!raw) return key === 'meter_branch' ? 'Соответствует' : '';
+		if (!raw) return key === 'meter_branch' ? 'Соответствует ранее допущенному в эксплуатацию' : '';
 		const low = raw.toLowerCase();
 		const cap = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 		if (key === 'object_detected') return low === 'да' ? 'Найден' : low === 'нет' ? 'Не найден' : cap(raw);
@@ -1234,7 +1234,7 @@
 			<img
 				src={photos[photoIndex].url}
 				alt={photoLabel(photos[photoIndex].photo_type)}
-				class="max-h-full max-w-full cursor-zoom-in object-contain transition-transform"
+				class="relative z-10 max-h-full max-w-full cursor-zoom-in object-contain transition-transform"
 				style="transform: translateY({photoOffsetY}px) scale({photoZoom})"
 				onclick={togglePhotoZoom}
 			/>

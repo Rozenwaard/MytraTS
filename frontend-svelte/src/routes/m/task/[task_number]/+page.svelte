@@ -450,18 +450,27 @@
 	}
 
 	const hasRestoration = $derived(
-		Array.isArray(report.additional_works) &&
+		!/инструментальн/i.test(task?.work_type ?? '') &&
+			Array.isArray(report.additional_works) &&
 			(report.additional_works as string[]).includes('Восстановление учёта')
+	);
+	const hasSurveyRestoration = $derived(
+		Array.isArray(report.additional_works) &&
+			(report.additional_works as string[]).includes('Восстановление опроса')
 	);
 	let additionalWorksOpen = $state(false);
 
-	function toggleRestoration() {
+	function toggleAdditionalWork(name: string) {
 		const current = Array.isArray(report.additional_works)
 			? [...(report.additional_works as string[])]
 			: [];
-		report.additional_works = current.includes('Восстановление учёта')
-			? current.filter((x) => x !== 'Восстановление учёта')
-			: [...current, 'Восстановление учёта'];
+		report.additional_works = current.includes(name)
+			? current.filter((x) => x !== name)
+			: [...current, name];
+	}
+
+	function toggleRestoration() {
+		toggleAdditionalWork('Восстановление учёта');
 	}
 
 	async function newVpuSerialNext() {
@@ -1013,14 +1022,14 @@
 
 {#snippet instrumentalConclusion()}
 	<div class="mt-2 rounded-xl border bg-card p-4">
-		<div class="mb-2 text-sm font-semibold">Заключение об инструментальной проверке</div>
-		<div class="grid grid-cols-2 gap-2">
-			{#each ['Соответствует', 'Не соответствует'] as option (option)}
+		<div class="mb-2 text-base font-semibold">Результат ИП</div>
+		<div class="space-y-2">
+			{#each ['ПУ соответствует', 'ПУ не соответствует'] as option (option)}
 				<button
-					class="rounded-lg border px-3 py-3 text-sm {report.instrumental_conclusion === option ? 'border-[#85956e] bg-[#85956e]/10 font-semibold' : ''}"
+					class="flex h-14 w-full items-center justify-between rounded-lg border px-3 text-left text-sm {report.instrumental_conclusion === option ? 'border-[#85956e] bg-[#85956e]/10 font-semibold' : ''}"
 					onclick={() => (report.instrumental_conclusion = option)}
 				>
-					{option}
+					<span>{option}</span>
 				</button>
 			{/each}
 		</div>
@@ -1474,7 +1483,7 @@
 								? `Самовольная замена · ${report.meter_admission_result || '—'}`
 								: report.meter_branch === 'new_vpu'
 									? 'Установлен новый ВПУ'
-									: 'Соответствует'}
+									: 'Соответствует ранее допущенному в эксплуатацию'}
 					</span>
 				</button>
 			{/if}
@@ -1644,10 +1653,10 @@
 						{#if !report.instrumental_conclusion}
 							{@render instrumentalConclusion()}
 						{:else}
-							<button class="mt-2 flex h-14 w-full items-center justify-between gap-3 rounded-lg border px-3 text-left {barTone('success')}" onclick={() => (report.instrumental_conclusion = '')}>
-								<span class="text-sm font-semibold">Заключение об инструментальной проверке</span>
-								<span class="text-right text-xs text-muted-foreground">{report.instrumental_conclusion} · изменить</span>
-							</button>
+							<div class="mt-2 flex h-14 w-full items-center justify-between gap-3 rounded-lg border px-3 {barTone('success')}">
+								<span class="text-sm font-semibold">Результат ИП</span>
+								<span class="text-right text-xs text-muted-foreground">{report.instrumental_conclusion}</span>
+							</div>
 							{#if !report.seals_json}
 								{@render sealsEditor()}
 							{:else}
@@ -1776,10 +1785,18 @@
 						</Button>
 					</div>
 					{#if additionalWorksOpen}
-						<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm" onclick={toggleRestoration} aria-pressed={hasRestoration}>
-							<span>Восстановление учёта</span>
-							<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors {hasRestoration ? 'bg-[#85956e]' : 'bg-slate-300'}">
-								<span class="inline-block size-6 rounded-full bg-white shadow transition-transform {hasRestoration ? 'translate-x-5' : 'translate-x-0.5'}"></span>
+						{#if !isInstrumental}
+							<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm" onclick={toggleRestoration} aria-pressed={hasRestoration}>
+								<span>Восстановление учёта</span>
+								<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors {hasRestoration ? 'bg-[#85956e]' : 'bg-slate-300'}">
+									<span class="inline-block size-6 rounded-full bg-white shadow transition-transform {hasRestoration ? 'translate-x-5' : 'translate-x-0.5'}"></span>
+								</span>
+							</button>
+						{/if}
+						<button class="mt-2 flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm" onclick={() => toggleAdditionalWork('Восстановление опроса')} aria-pressed={hasSurveyRestoration}>
+							<span>Восстановление опроса</span>
+							<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors {hasSurveyRestoration ? 'bg-[#85956e]' : 'bg-slate-300'}">
+								<span class="inline-block size-6 rounded-full bg-white shadow transition-transform {hasSurveyRestoration ? 'translate-x-5' : 'translate-x-0.5'}"></span>
 							</span>
 						</button>
 					{/if}
@@ -1846,10 +1863,18 @@
 				</Button>
 			</div>
 			{#if additionalWorksOpen}
-				<button class="mt-2 flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm" onclick={toggleRestoration} aria-pressed={hasRestoration}>
-					<span>Восстановление учёта</span>
-					<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors {hasRestoration ? 'bg-[#85956e]' : 'bg-slate-300'}">
-						<span class="inline-block size-6 rounded-full bg-white shadow transition-transform {hasRestoration ? 'translate-x-5' : 'translate-x-0.5'}"></span>
+				{#if !isInstrumental}
+					<button class="mt-2 flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm" onclick={toggleRestoration} aria-pressed={hasRestoration}>
+						<span>Восстановление учёта</span>
+						<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors {hasRestoration ? 'bg-[#85956e]' : 'bg-slate-300'}">
+							<span class="inline-block size-6 rounded-full bg-white shadow transition-transform {hasRestoration ? 'translate-x-5' : 'translate-x-0.5'}"></span>
+						</span>
+					</button>
+				{/if}
+				<button class="mt-2 flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm" onclick={() => toggleAdditionalWork('Восстановление опроса')} aria-pressed={hasSurveyRestoration}>
+					<span>Восстановление опроса</span>
+					<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors {hasSurveyRestoration ? 'bg-[#85956e]' : 'bg-slate-300'}">
+						<span class="inline-block size-6 rounded-full bg-white shadow transition-transform {hasSurveyRestoration ? 'translate-x-5' : 'translate-x-0.5'}"></span>
 					</span>
 				</button>
 			{/if}

@@ -357,7 +357,36 @@
 	let photosLoading = $state(false);
 	let photosTask = $state('');
 	let photos = $state<RksTaskPhoto[]>([]);
-	let photoPreview = $state<string | null>(null);
+	let photoIndex = $state<number | null>(null);
+	let photoZoom = $state(1);
+	let photoOffsetY = $state(0);
+
+	const PHOTO_LABELS: Record<string, string> = {
+		general: 'Фото', object: 'Объект', meter: 'Прибор учёта', readings: 'Показания',
+		act: 'Акт', nedopusk: 'Недопуск', connection: 'Подключение', seal: 'Пломба',
+		violation: 'Нарушение', absence: 'Отсутствие', non_operation: 'Неэксплуатация'
+	};
+
+	function photoLabel(type: string | null): string {
+		return PHOTO_LABELS[type ?? ''] ?? type ?? 'Фото';
+	}
+
+	function stepPhoto(delta: number) {
+		if (photoIndex == null || photos.length === 0) return;
+		photoIndex = (photoIndex + delta + photos.length) % photos.length;
+		photoZoom = 1;
+		photoOffsetY = 0;
+	}
+
+	function togglePhotoZoom() {
+		photoZoom = photoZoom > 1 ? 1 : 2;
+		photoOffsetY = 0;
+	}
+
+	function wheelPhoto(event: WheelEvent) {
+		event.preventDefault();
+		photoOffsetY = Math.min(800, Math.max(-800, photoOffsetY - event.deltaY));
+	}
 
 	const allSelected = $derived(filteredRows.length > 0 && filteredRows.every((r) => selected.has(r.task_number ?? '')));
 
@@ -384,20 +413,20 @@
 		['result', 'Результат'],
 		['status', 'Статус'],
 		['done_day', 'Дата работ'],
-		['object_detected', 'Наличие объекта'],
-		['object_present', 'Объект присутствует'],
-		['object_in_operation', 'Эксплуатация'],
-		['object_purpose', 'Соответствие назначению'],
+		['object_detected', 'Объект найден'],
+		['object_present', 'Объект в наличии'],
+		['object_in_operation', 'Объект эксплуатируется'],
+		['object_purpose', 'Назначение использования'],
 		['is_connected', 'Подключение'],
-		['connected_to_mkd', 'Подключён к МКД'],
-		['inspection_admitted', 'Допуск'],
 		['network_object_type', 'Тип сетевого объекта'],
 		['network_object_name', 'Сетевой объект'],
-		['meter_installation_place', 'Место ПУ'],
-		['meter_inspection_results', 'Проверка ПУ'],
-		['meter_branch', 'Ветка ПУ'],
+		['meter_installation_place', 'Способ установки ПУ'],
+		['meter_installation_zone', 'Место установки ПУ'],
+		['meter_high', 'ПУ установлен на высоте'],
+		['instrumental_conclusion', 'Результат ИП'],
+		['meter_branch', 'Соответствие ПУ'],
+		['final_meter_status', 'Наличие приборного учёта'],
 		['meter_serial_number', 'Номер ПУ'],
-		['meter_admission_result', 'Допуск ПУ'],
 		['meter_rejection_reason', 'Причина недопуска'],
 		['meter_model', 'Модель ПУ'],
 		['meter_type', 'Тип ПУ'],
@@ -406,7 +435,6 @@
 		['t1', 'T1'],
 		['t2', 'T2'],
 		['t3', 'T3'],
-		['final_meter_status', 'Итог по ПУ'],
 		['seal_place', 'Место пломбы'],
 		['seal_type', 'Тип пломбы'],
 		['seal_number', 'Номер пломбы'],
@@ -430,6 +458,31 @@
 			}
 		}
 		return String(value);
+	}
+
+	function reportDisplay(key: string, value: unknown): string {
+		const raw = reportText(value);
+		if (!raw) return key === 'meter_branch' ? 'Соответствует ранее допущенному в эксплуатацию' : '';
+		const low = raw.toLowerCase();
+		const cap = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+		if (key === 'object_detected') return low === 'да' ? 'Найден' : low === 'нет' ? 'Не найден' : cap(raw);
+		if (key === 'object_present') return low === 'да' ? 'В наличии' : low === 'нет' ? 'Отсутствует' : cap(raw);
+		if (key === 'object_in_operation') return low === 'да' ? 'Эксплуатируется' : low === 'нет' ? 'Не эксплуатируется' : cap(raw);
+		if (key === 'is_connected') return low === 'да' ? 'Подключён' : low === 'нет' ? 'Не подключён' : cap(raw);
+		if (key === 'meter_installation_zone') {
+			if (low === 'perimeter') return 'В периметре потребителя';
+			if (low === 'free_access') return 'В свободном доступе';
+			return cap(raw);
+		}
+		if (key === 'meter_branch') {
+			if (low === 'absent') return 'ПУ отсутствует';
+			if (low === 'replacement') return 'Самовольная замена';
+			if (low === 'new_vpu') return 'Установлен новый ВПУ';
+			return 'Соответствует ранее допущенному в эксплуатацию';
+		}
+		if (key === 'final_meter_status') return low === 'да' ? 'Да' : low === 'нет' ? 'Нет' : cap(raw);
+		if (key === 'meter_high') return low === 'да' ? 'Да' : low === 'нет' ? 'Нет' : cap(raw);
+		return cap(raw);
 	}
 
 	function reportTone(value: unknown): string {
@@ -958,7 +1011,7 @@
 				{:else}
 					<div class="space-y-1.5">
 						{#each REPORT_BARS as [key, label]}
-							{@const value = reportText(reportData[key])}
+							{@const value = reportDisplay(key, reportData[key])}
 							{#if value}
 								<div class={`flex items-center justify-between gap-4 rounded-md border border-l-4 px-3 py-2 text-sm ${reportTone(reportData[key])}`}>
 									<span class="text-muted-foreground">{label}</span>
@@ -974,12 +1027,12 @@
 {/if}
 
 {#if photosOpen}
-	<button type="button" class="fixed inset-0 z-40 bg-black/50" aria-label="Закрыть фото" onclick={() => { photosOpen = false; photoPreview = null; }}></button>
+	<button type="button" class="fixed inset-0 z-40 bg-black/50" aria-label="Закрыть фото" onclick={() => { photosOpen = false; photoIndex = null; }}></button>
 	<div class="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4">
 		<div class="pointer-events-auto flex max-h-[90vh] w-full max-w-4xl flex-col rounded-lg border bg-card shadow-lg" role="dialog" aria-modal="true">
 			<div class="flex items-center justify-between border-b px-5 py-3">
 				<h2 class="text-lg font-semibold">Фото по заданию {photosTask}</h2>
-				<Button variant="ghost" size="sm" onclick={() => { photosOpen = false; photoPreview = null; }} aria-label="Закрыть">
+				<Button variant="ghost" size="sm" onclick={() => { photosOpen = false; photoIndex = null; }} aria-label="Закрыть">
 					<X class="size-4" />
 				</Button>
 			</div>
@@ -990,8 +1043,8 @@
 					<p class="text-sm text-muted-foreground">По этому заданию фото ещё нет.</p>
 				{:else}
 					<div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
-						{#each photos as photo (photo.id)}
-							<button type="button" class="group overflow-hidden rounded-lg border bg-muted/30 text-left" onclick={() => (photoPreview = photo.url)}>
+						{#each photos as photo, i (photo.id)}
+							<button type="button" class="group overflow-hidden rounded-lg border bg-muted/30 text-left" onclick={() => (photoIndex = i)}>
 								<img src={photo.url} alt={photo.photo_type ?? 'Фото'} class="h-40 w-full object-cover transition group-hover:scale-[1.02]" loading="lazy" />
 								<div class="flex items-center justify-between gap-2 px-2 py-1.5 text-xs">
 									<span class="truncate">{photo.photo_type ?? 'фото'}</span>
@@ -1006,14 +1059,31 @@
 	</div>
 {/if}
 
-{#if photoPreview}
-	<button type="button" class="fixed inset-0 z-[60] bg-black/80" aria-label="Закрыть фото" onclick={() => (photoPreview = null)}></button>
-	<div class="pointer-events-none fixed inset-0 z-[70] flex items-center justify-center p-4">
-		<div class="pointer-events-auto relative max-h-[92vh] max-w-[92vw]">
-			<img src={photoPreview} alt="Фото" class="max-h-[92vh] max-w-[92vw] rounded-lg object-contain shadow-2xl" />
-			<Button variant="secondary" size="sm" class="absolute right-2 top-2" onclick={() => (photoPreview = null)} aria-label="Закрыть">
-				<X class="size-4" />
+{#if photoIndex != null && photos[photoIndex]}
+	<button type="button" class="fixed inset-0 z-[60] bg-black/80" aria-label="Закрыть фото" onclick={() => (photoIndex = null)}></button>
+	<div class="fixed inset-0 z-[70] flex flex-col bg-black/95">
+		<div class="relative h-12 shrink-0 text-white">
+			<span class="absolute left-[25vw] top-1/2 -translate-y-1/2 text-base font-semibold">{photoIndex + 1}/{photos.length}</span>
+			<Button variant="secondary" size="icon" class="absolute right-[25vw] top-1/2 -translate-y-1/2" onclick={() => (photoIndex = null)} aria-label="Закрыть">
+				<X class="size-5" />
 			</Button>
+		</div>
+		<div class="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden px-16 py-2" onwheel={wheelPhoto}>
+			<img
+				src={photos[photoIndex].url}
+				alt={photoLabel(photos[photoIndex].photo_type)}
+				class="relative z-10 max-h-full max-w-full cursor-zoom-in object-contain transition-transform"
+				style="transform: translateY({photoOffsetY}px) scale({photoZoom})"
+				onclick={togglePhotoZoom}
+			/>
+			{#if photos.length > 1}
+				<Button variant="secondary" size="icon" class="absolute left-[25vw] top-1/2 size-12 -translate-y-1/2" onclick={() => stepPhoto(-1)} aria-label="Предыдущее фото">
+					<ChevronLeft class="size-10" />
+				</Button>
+				<Button variant="secondary" size="icon" class="absolute right-[25vw] top-1/2 size-12 -translate-y-1/2" onclick={() => stepPhoto(1)} aria-label="Следующее фото">
+					<ChevronRight class="size-10" />
+				</Button>
+			{/if}
 		</div>
 	</div>
 {/if}
