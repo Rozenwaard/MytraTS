@@ -500,6 +500,18 @@ async def api_own_recall(request: Request, db_session: AsyncSession,
             raise NotAuthorizedException()
         names = ", ".join(f":t{i}" for i in range(len(allowed)))
         params = {f"t{i}": tn for i, tn in enumerate(allowed)}
+        status_rows = (await sand_session.execute(text(
+            f"SELECT task_number, status FROM owntask WHERE task_number IN ({names})"), params)).mappings().all()
+        status_by_number = {r["task_number"]: (r["status"] or "") for r in status_rows}
+        reported = {r[0] for r in (await sand_session.execute(text(
+            f"SELECT task_number FROM rks_mobile_reports WHERE task_number IN ({names})"), params)).all()}
+        blocked = [tn for tn in allowed
+                   if tn in reported or status_by_number.get(tn) not in ("Создано", "Назначено")]
+        if blocked:
+            return Response(content=json.dumps({
+                "error": "Нельзя отозвать: задание уже доставлено на МП или по нему утверждён отчёт",
+                "blocked": blocked,
+            }, ensure_ascii=False), media_type="application/json", status_code=409)
         result = await sand_session.execute(text(
             f"UPDATE owntask SET assignee = NULL, status = 'Создано', updated_at = datetime('now') "
             f"WHERE task_number IN ({names})"), params)
