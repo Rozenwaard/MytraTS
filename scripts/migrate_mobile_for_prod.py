@@ -13,6 +13,9 @@ from pathlib import Path
 
 SEED = Path(__file__).with_name('mobile_dict_seed.json')
 COLUMNS = {
+    'owntask': {
+        'meter_high': 'TEXT',
+    },
     'rks_mobile_reports': {
         'tariff_count': 'INTEGER',
         'meter_branch': 'TEXT',

@@ -1412,17 +1412,17 @@
 							aria-pressed={report.readings_impossible === 'да'}
 						>
 							<span>Невозможно снять показания</span>
-							<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors {report.readings_impossible === 'да' ? 'bg-emerald-500' : 'bg-slate-300'}">
+							<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors {report.readings_impossible === 'да' ? 'bg-[#85956e]' : 'bg-slate-300'}">
 								<span class="inline-block size-6 rounded-full bg-white shadow transition-transform {report.readings_impossible === 'да' ? 'translate-x-5' : 'translate-x-0.5'}"></span>
 							</span>
 						</button>
 						<button
-							class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {report.meter_high === 'да' ? 'border-emerald-300 bg-emerald-50' : ''}"
+							class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {report.meter_high === 'да' ? 'border-[#85956e]/40 bg-[#85956e]/10' : ''}"
 							onclick={toggleMeterHigh}
 							aria-pressed={report.meter_high === 'да'}
 						>
 							<span>ПУ установлен на высоте (нужно фото)</span>
-							<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors {report.meter_high === 'да' ? 'bg-emerald-500' : 'bg-slate-300'}">
+							<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors {report.meter_high === 'да' ? 'bg-[#85956e]' : 'bg-slate-300'}">
 								<span class="inline-block size-6 rounded-full bg-white shadow transition-transform {report.meter_high === 'да' ? 'translate-x-5' : 'translate-x-0.5'}"></span>
 							</span>
 						</button>
@@ -1473,17 +1473,17 @@
 							aria-pressed={report.readings_impossible === 'да'}
 						>
 							<span>Невозможно снять показания</span>
-							<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors {report.readings_impossible === 'да' ? 'bg-emerald-500' : 'bg-slate-300'}">
+							<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors {report.readings_impossible === 'да' ? 'bg-[#85956e]' : 'bg-slate-300'}">
 								<span class="inline-block size-6 rounded-full bg-white shadow transition-transform {report.readings_impossible === 'да' ? 'translate-x-5' : 'translate-x-0.5'}"></span>
 							</span>
 						</button>
 						<button
-							class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {report.meter_high === 'да' ? 'border-emerald-300 bg-emerald-50' : ''}"
+							class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {report.meter_high === 'да' ? 'border-[#85956e]/40 bg-[#85956e]/10' : ''}"
 							onclick={toggleMeterHigh}
 							aria-pressed={report.meter_high === 'да'}
 						>
 							<span>ПУ установлен на высоте (нужно фото)</span>
-							<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors {report.meter_high === 'да' ? 'bg-emerald-500' : 'bg-slate-300'}">
+							<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors {report.meter_high === 'да' ? 'bg-[#85956e]' : 'bg-slate-300'}">
 								<span class="inline-block size-6 rounded-full bg-white shadow transition-transform {report.meter_high === 'да' ? 'translate-x-5' : 'translate-x-0.5'}"></span>
 							</span>
 						</button>
@@ -1834,4 +1834,5 @@
 		onClose={() => (pickerOpen = false)}
 	/>
 {/if}
+
 

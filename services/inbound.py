@@ -46,7 +46,7 @@ def _ensure_schema(con: sqlite3.Connection, inbound: bool = False) -> None:
                 con.execute(f'ALTER TABLE incoming_tasks ADD COLUMN {col} TEXT')
         return
     cols = {r[1] for r in con.execute('PRAGMA table_info(owntask)')}
-    for col in ('task_uid', 'source', 'basis', 'zone_dept', 'zone_source', 'imported_at'):
+    for col in ('task_uid', 'source', 'basis', 'zone_dept', 'zone_source', 'imported_at', 'meter_high'):
         if col not in cols:
             con.execute(f'ALTER TABLE owntask ADD COLUMN {col} TEXT')
     con.execute('CREATE UNIQUE INDEX IF NOT EXISTS ux_owntask_task_uid ON owntask(task_uid)')
@@ -203,6 +203,12 @@ def import_new() -> dict:
             number += 1
         counters[prefix] = number
         task_number = f'{number}-{prefix}26'
+        prior = None
+        if r['source'] != 'test' and r['tu_id']:
+            prior = sand.execute(
+                "SELECT meter_high FROM owntask WHERE tu_id=? AND meter_high IS NOT NULL "
+                "ORDER BY updated_at DESC LIMIT 1", (r['tu_id'],)).fetchone()
+        inherited_meter_high = prior['meter_high'] if prior else None
         sand.execute('''
             INSERT INTO owntask (
               task_number, task_uid, source, basis, zone_dept, zone_source,
@@ -210,10 +216,10 @@ def import_new() -> dict:
               email, region, district, settlement, address, object_type, house_type,
               balance_ownership, tp_name, department, contract_status, meter_model, meter_serial,
               phase, tariff_count, meter_year, mpi, verification_date, current_rating, voltage_rating,
-              seal_number, seal_place, digits_int, digits_frac, meter_installation_place,
+              seal_number, seal_place, digits_int, digits_frac, meter_installation_place, meter_high,
               work_type, task_type, due_date, priority, note, status, assignee,
               lat, lng, coord_source, h3_res12, created_at, updated_at, imported_at, fl_yul, tag
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ''', (
             task_number, uid, r['source'], r['basis'], r['zone_dept'], r['zone_source'],
             r['tu_id'], r['customer'], r['grid'], r['contract_number'], r['consumer_name'],
@@ -222,7 +228,7 @@ def import_new() -> dict:
             dept, r['contract_status'], r['meter_model'], r['meter_serial'], r['phase'],
             r['tariff_count'], r['meter_year'], r['mpi'], r['verification_date'], r['current_rating'],
             r['voltage_rating'], r['seal_number'], r['seal_place'], r['digits_int'], r['digits_frac'],
-            r['meter_installation_place'], r['work_type'], r['task_type'], r['due_date'], r['priority'],
+            r['meter_installation_place'], inherited_meter_high, r['work_type'], r['task_type'], r['due_date'], r['priority'],
             r['basis'], 'Создано', None, r['lat'], r['lng'], r['coord_source'], r['h3_res12'],
             now, now, now, 'ФЛ', None,
         ))

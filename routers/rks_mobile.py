@@ -419,10 +419,14 @@ async def api_m_reports(request: Request, db_session: AsyncSession,
         report_status = (data.get("status") or "").strip()
         new_task_status = STATUS_DONE if report_status == "выполнено" else STATUS_IN_WORK
         if own_task is not None:
+            sets = "status = :st, updated_at = :ts"
+            params = {"st": "Выполнено" if report_status == "выполнено" else "В работе",
+                      "ts": _now(), "tn": task_number}
+            if "meter_high" in data:
+                sets += ", meter_high = :mh"
+                params["mh"] = (data.get("meter_high") or "").strip() or None
             await sand_session.execute(text(
-                "UPDATE owntask SET status = :st, updated_at = :ts WHERE task_number = :tn"),
-                {"st": "Выполнено" if report_status == "выполнено" else "В работе",
-                 "ts": _now(), "tn": task_number})
+                f"UPDATE owntask SET {sets} WHERE task_number = :tn"), params)
         else:
             await sand_session.execute(text(
                 "UPDATE rks_task SET status = :st WHERE task_number = :tn"),
