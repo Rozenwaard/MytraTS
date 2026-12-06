@@ -450,6 +450,7 @@
 	let photos = $state<RksTaskPhoto[]>([]);
 	let photoIndex = $state<number | null>(null);
 	let photoZoom = $state(1);
+	let photoOffsetY = $state(0);
 
 	const PHOTO_LABELS: Record<string, string> = {
 		general: 'Фото',
@@ -473,15 +474,17 @@
 		if (photoIndex == null || photos.length === 0) return;
 		photoIndex = (photoIndex + delta + photos.length) % photos.length;
 		photoZoom = 1;
+		photoOffsetY = 0;
 	}
 
 	function togglePhotoZoom() {
 		photoZoom = photoZoom > 1 ? 1 : 2;
+		photoOffsetY = 0;
 	}
 
 	function wheelPhoto(event: WheelEvent) {
 		event.preventDefault();
-		photoZoom = Math.min(4, Math.max(1, photoZoom + (event.deltaY < 0 ? 0.25 : -0.25)));
+		photoOffsetY = Math.min(800, Math.max(-800, photoOffsetY - event.deltaY));
 	}
 
 	const allSelected = $derived(matchingIds.length > 0 && matchingIds.every((id) => selected.has(id)));
@@ -1232,7 +1235,7 @@
 				src={photos[photoIndex].url}
 				alt={photoLabel(photos[photoIndex].photo_type)}
 				class="max-h-full max-w-full cursor-zoom-in object-contain transition-transform"
-				style="transform: scale({photoZoom})"
+				style="transform: translateY({photoOffsetY}px) scale({photoZoom})"
 				onclick={togglePhotoZoom}
 			/>
 			{#if photos.length > 1}

@@ -71,6 +71,7 @@
 	let readingFocused = false;
 	let readingCaptured = false;
 	let readingDialogOpen = $state(false);
+	let readingsOptionsHidden = $state(false);
 	let numberDialog = $state<{ kind: 'admission' | 'new_vpu' | 'seal'; index?: number } | null>(null);
 	let numberDialogValue = $state('');
 
@@ -595,6 +596,7 @@
 		if (n < 2) report.t2 = '';
 		if (n < 3) report.t3 = '';
 		pstage = 'reading';
+		readingsOptionsHidden = true;
 		readingIdx = 1;
 		readingVal = report.t1 ?? '';
 		readingPhotoTaken = false;
@@ -610,6 +612,7 @@
 
 	function editReading(i: number) {
 		reportReady = false;
+		readingsOptionsHidden = true;
 		readingIdx = i;
 		readingVal = report[`t${i}`] ?? '';
 		readingPhotoTaken = false;
@@ -1533,7 +1536,7 @@
 						<span class="line-clamp-2 text-right text-xs text-muted-foreground">{report[`t${idx + 1}`] || '—'}</span>
 					</button>
 				{/each}
-				{#if !readingDialogOpen}
+				{#if !readingDialogOpen && !readingsOptionsHidden}
 					<div class="mt-2 rounded-xl border bg-card p-4">
 						<div class="text-base font-semibold">Показания</div>
 						<div class="mt-1 text-xs text-muted-foreground">
@@ -1576,7 +1579,7 @@
 						</div>
 						<Button class="mt-2 w-full" onclick={goAct}>Продолжить</Button>
 					{:else}
-						<Button class="mt-3 w-full" onclick={() => { stageError = ''; readingDialogOpen = true; }}>Ввести показания</Button>
+						<Button class="mt-3 w-full" onclick={() => { stageError = ''; readingsOptionsHidden = true; readingDialogOpen = true; }}>Ввести показания</Button>
 						{#if stageError}<p class="mt-2 text-xs text-destructive">{stageError}</p>{/if}
 					{/if}
 				</div>
