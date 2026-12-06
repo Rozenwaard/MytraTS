@@ -508,6 +508,7 @@
 		['meter_installation_place', 'Способ установки ПУ'],
 		['meter_installation_zone', 'Место установки ПУ'],
 		['meter_high', 'ПУ установлен на высоте'],
+		['instrumental_conclusion', 'Заключение об инструментальной проверке'],
 		['meter_branch', 'Соответствие ПУ'],
 		['final_meter_status', 'Наличие приборного учёта'],
 		['meter_serial_number', 'Номер ПУ'],

@@ -56,7 +56,7 @@
 		task_report: '', status: '', tariff_count: 0,
 		meter_branch: '', meter_serial_number: '', meter_admission_result: '',
 		meter_rejection_reason: '', seals_json: '',
-		readings_impossible: '', meter_high: '',
+		readings_impossible: '', meter_high: '', instrumental_conclusion: '',
 		lat: null, lng: null, h3_res12: '', satellites: null, is_mock: 0
 	});
 
@@ -442,7 +442,26 @@
 		report.seal_place = sealRows[0].place;
 		report.seal_number = sealRows[0].number;
 		stageError = '';
+		if (screen === 'report' || pstage === 'act' || reportReady) {
+			pstage = 'act';
+			return;
+		}
 		pstage = 'tariffs';
+	}
+
+	const hasRestoration = $derived(
+		Array.isArray(report.additional_works) &&
+			(report.additional_works as string[]).includes('Восстановление учёта')
+	);
+	let additionalWorksOpen = $state(false);
+
+	function toggleRestoration() {
+		const current = Array.isArray(report.additional_works)
+			? [...(report.additional_works as string[])]
+			: [];
+		report.additional_works = current.includes('Восстановление учёта')
+			? current.filter((x) => x !== 'Восстановление учёта')
+			: [...current, 'Восстановление учёта'];
 	}
 
 	async function newVpuSerialNext() {
@@ -654,6 +673,7 @@
 	const knownTariffs = $derived(isOwn ? Number(task?.tariff_count || 0) : 0);
 	const isRo = $derived(/проверк\s*ро/i.test(workType));
 	const isNotify = $derived(/уведомл/i.test(workType));
+	const isInstrumental = $derived(/инструментальн/i.test(workType));
 	const resolvedShort = $derived(resolveShort(task?.work_type ?? '', task?.task_type, report.phase));
 	const workDone = $derived(
 		report.meter_branch === 'replacement'
@@ -940,6 +960,57 @@
 		}
 	}
 </script>
+
+{#snippet sealsEditor()}
+	<div class="mt-2 rounded-xl border bg-card p-4">
+		<div class="mb-2 text-sm font-semibold">Пломбы</div>
+		<div class="space-y-2">
+			{#each sealRows as row, i}
+				<div class="rounded-lg border p-2">
+					<div class="mb-1 text-xs text-muted-foreground">Пломба {i + 1}</div>
+					<div class="grid grid-cols-2 gap-1">
+						<button class="rounded border px-2 py-2 text-left text-xs" onclick={() => openSealPicker(i, 'type')}>
+							{row.type || 'Тип пломбы'}
+						</button>
+						<button class="rounded border px-2 py-2 text-left text-xs" onclick={() => openSealPicker(i, 'place')}>
+							{row.place || 'Место пломбы'}
+						</button>
+						<button class="h-10 rounded border px-2 text-left text-sm {row.number ? '' : 'text-muted-foreground'}" onclick={() => openNumberDialog('seal', row.number, i)}>
+							{row.number || 'Номер'}
+						</button>
+						<button class="h-10 rounded border text-xs" onclick={() => sealPhoto(i)}>
+							{row.photo ? 'Фото ✓' : '📷 Фото'}
+						</button>
+					</div>
+					{#if sealRows.length > 1}
+						<button class="mt-1 text-xs text-destructive" onclick={() => removeSealRow(i)}>Удалить пломбу</button>
+					{/if}
+				</div>
+			{/each}
+		</div>
+		<div class="mt-2 flex gap-2">
+			<Button variant="outline" class="flex-1" onclick={addSealRow}>+ Добавить пломбу</Button>
+			<Button class="flex-1" disabled={!sealsComplete()} onclick={finishSeals}>Завершить</Button>
+		</div>
+		{#if stageError}<p class="mt-2 text-xs text-destructive">{stageError}</p>{/if}
+	</div>
+{/snippet}
+
+{#snippet instrumentalConclusion()}
+	<div class="mt-2 rounded-xl border bg-card p-4">
+		<div class="mb-2 text-sm font-semibold">Заключение об инструментальной проверке</div>
+		<div class="grid grid-cols-2 gap-2">
+			{#each ['Соответствует', 'Не соответствует'] as option (option)}
+				<button
+					class="rounded-lg border px-3 py-3 text-sm {report.instrumental_conclusion === option ? 'border-[#85956e] bg-[#85956e]/10 font-semibold' : ''}"
+					onclick={() => (report.instrumental_conclusion = option)}
+				>
+					{option}
+				</button>
+			{/each}
+		</div>
+	</div>
+{/snippet}
 
 {#if !task}
 	<div class="p-4 text-sm text-muted-foreground">{error || 'Загрузка…'}</div>
@@ -1629,6 +1700,12 @@
 			{#if reportReady}
 				{#if actNoticeAcknowledged}
 				<div id="report-tail" class="mt-1 space-y-1">
+					{#if isInstrumental}
+						{@render instrumentalConclusion()}
+					{/if}
+					{#if isInstrumental || hasRestoration}
+						{@render sealsEditor()}
+					{/if}
 					{#if impossibleReason}
 						<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone('failure')}">
 							<span class="shrink-0 text-sm font-semibold">Невозможно провести проверку</span>
@@ -1668,10 +1745,21 @@
 						<Button variant="outline" class="h-14 min-w-0 flex-1 whitespace-normal text-center text-sm leading-tight" onclick={() => (commentOpen = true)}>
 							Добавить комментарий
 						</Button>
-						<Button class="h-14 min-w-0 flex-1 whitespace-normal text-center text-sm leading-tight" onclick={submit} disabled={submitting}>
-							{#if submitting}Отправка…{:else}Утвердить<br />отчёт{/if}
+						<Button variant="outline" class="h-14 min-w-0 flex-1 whitespace-normal text-center text-sm leading-tight" onclick={() => (additionalWorksOpen = !additionalWorksOpen)}>
+							Дополнительные работы
 						</Button>
 					</div>
+					{#if additionalWorksOpen}
+						<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm" onclick={toggleRestoration} aria-pressed={hasRestoration}>
+							<span>Восстановление учёта</span>
+							<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors {hasRestoration ? 'bg-[#85956e]' : 'bg-slate-300'}">
+								<span class="inline-block size-6 rounded-full bg-white shadow transition-transform {hasRestoration ? 'translate-x-5' : 'translate-x-0.5'}"></span>
+							</span>
+						</button>
+					{/if}
+					<Button class="mt-2 h-14 w-full whitespace-nowrap text-sm" onclick={submit} disabled={submitting}>
+						{submitting ? 'Отправка…' : 'Утвердить отчёт'}
+					</Button>
 					{#if error}<p class="mt-2 text-sm text-destructive">{error}</p>{/if}
 				</div>
 				{/if}
@@ -1680,6 +1768,12 @@
 	{:else}
 		<div class="p-4 pb-28">
 			{#if actNoticeAcknowledged}
+			{#if isInstrumental}
+				{@render instrumentalConclusion()}
+			{/if}
+			{#if isInstrumental || hasRestoration}
+				{@render sealsEditor()}
+			{/if}
 			<div class="mb-3 space-y-1">
 				{#if report.acts}
 					<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
@@ -1717,13 +1811,24 @@
 			</div>
 
 			<div class="flex gap-2">
-				<Button variant="outline" class="flex-1" onclick={() => (commentOpen = true)}>
+				<Button variant="outline" class="h-14 flex-1 whitespace-normal text-center text-sm leading-tight" onclick={() => (commentOpen = true)}>
 					Добавить комментарий
 				</Button>
-				<Button class="flex-1" onclick={submit} disabled={submitting}>
-					{submitting ? 'Отправка…' : 'Утвердить отчёт'}
+				<Button variant="outline" class="h-14 flex-1 whitespace-normal text-center text-sm leading-tight" onclick={() => (additionalWorksOpen = !additionalWorksOpen)}>
+					Дополнительные работы
 				</Button>
 			</div>
+			{#if additionalWorksOpen}
+				<button class="mt-2 flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm" onclick={toggleRestoration} aria-pressed={hasRestoration}>
+					<span>Восстановление учёта</span>
+					<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors {hasRestoration ? 'bg-[#85956e]' : 'bg-slate-300'}">
+						<span class="inline-block size-6 rounded-full bg-white shadow transition-transform {hasRestoration ? 'translate-x-5' : 'translate-x-0.5'}"></span>
+					</span>
+				</button>
+			{/if}
+			<Button class="mt-2 h-14 w-full whitespace-nowrap text-sm" onclick={submit} disabled={submitting}>
+				{submitting ? 'Отправка…' : 'Утвердить отчёт'}
+			</Button>
 			{#if error}<p class="mt-2 text-sm text-destructive">{error}</p>{/if}
 
 			<button

@@ -26,6 +26,7 @@ COLUMNS = {
         'meter_installation_zone': 'TEXT',
         'readings_impossible': 'TEXT',
         'meter_high': 'TEXT',
+        'instrumental_conclusion': 'TEXT',
     },
 }
 
