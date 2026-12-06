@@ -209,8 +209,15 @@ export async function addOwnPoint(_taskNumber: string, _tuId: string): Promise<{
 	throw new Error('Добавление точек для owntask пока не поддерживается');
 }
 
-export async function removeOwnControl(_taskNumber: string): Promise<{ success: boolean; deleted: number }> {
-	throw new Error('Снятие с контроля для owntask пока не поддерживается');
+export async function removeOwnControl(taskNumber: string): Promise<{ success: boolean; deleted: number }> {
+	const res = await fetch('/api/rks/remove-control', {
+		method: 'POST',
+		credentials: 'include',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ task_number: taskNumber })
+	});
+	if (!res.ok) throw new Error('Не удалось снять с контроля');
+	return res.json();
 }
 
 export async function createOwnReestr(_taskNumbers: string[]): Promise<{ success: boolean; reestrs: string[]; skipped: number }> {
