@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
@@ -134,6 +135,16 @@ class CameraStreamPlugin : Plugin() {
             val pv = PreviewView(act)
             ov.addView(pv, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+            val focusRing = android.view.View(act)
+            focusRing.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.TRANSPARENT)
+                setStroke(dp(2), Color.argb(230, 255, 255, 255))
+            }
+            val ringSize = dp(78)
+            ov.addView(focusRing, FrameLayout.LayoutParams(
+                ringSize, ringSize, Gravity.CENTER))
 
             val btnBar = LinearLayout(act)
             btnBar.orientation = LinearLayout.HORIZONTAL
@@ -377,7 +388,7 @@ class CameraStreamPlugin : Plugin() {
 
     private fun addBars(src: Bitmap): Bitmap {
         val density = context.resources.displayMetrics.density
-        val barH = Math.round(46f * density)
+        val barH = Math.round(38f * density)
         val out = Bitmap.createBitmap(src.width, src.height + barH * 2, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         val bg = Paint().apply { color = Color.parseColor("#F47B20") }
@@ -387,18 +398,18 @@ class CameraStreamPlugin : Plugin() {
 
         val textPaint = Paint().apply {
             color = Color.WHITE
-            textSize = 15f * density
+            textSize = 14f * density
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             isAntiAlias = true
         }
         val top = topText.ifBlank { skirtText }
         val bottom = bottomText.ifBlank { skirtText }
-        drawFitted(canvas, top, textPaint, 10f * density, barH.toFloat(), density)
-        drawFitted(canvas, bottom, textPaint, 10f * density, (src.height + barH * 2).toFloat(), density)
+        drawFitted(canvas, top, textPaint, 10f * density, 0f, barH.toFloat(), density)
+        drawFitted(canvas, bottom, textPaint, 10f * density, (src.height + barH).toFloat(), barH.toFloat(), density)
         return out
     }
 
-    private fun drawFitted(canvas: Canvas, text: String, paint: Paint, x: Float, barBottom: Float, density: Float) {
+    private fun drawFitted(canvas: Canvas, text: String, paint: Paint, x: Float, barTop: Float, barH: Float, density: Float) {
         if (text.isBlank()) return
         val maxWidth = canvas.width - x * 2
         var size = paint.textSize
@@ -406,7 +417,7 @@ class CameraStreamPlugin : Plugin() {
             size -= 0.5f * density
             paint.textSize = size
         }
-        val baseline = barBottom - (paint.descent() + paint.ascent()) / 2f
+        val baseline = barTop + barH / 2f - (paint.ascent() + paint.descent()) / 2f
         canvas.drawText(text, x, baseline, paint)
     }
 

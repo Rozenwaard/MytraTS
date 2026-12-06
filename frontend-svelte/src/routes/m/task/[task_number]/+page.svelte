@@ -116,9 +116,7 @@
 			stageError = 'Введите показание';
 			return;
 		}
-		readingDialogOpen = false;
 		await saveReading();
-		if (stageError) readingDialogOpen = true;
 	}
 	let stageError = $state('');
 	let readingPhotoTaken = $state(false);
@@ -664,7 +662,10 @@
 		if (readingIdx < (report.tariff_count || 1)) {
 			readingIdx++;
 			readingVal = report[`t${readingIdx}`] ?? '';
+			readingPhotoTaken = false;
+			readingDialogOpen = true;
 		} else {
+			readingDialogOpen = false;
 			goAct();
 		}
 	}

@@ -1226,7 +1226,7 @@
 				<Button
 					variant="secondary"
 					size="icon"
-					class="absolute left-2 top-1/2 size-12 -translate-y-1/2"
+					class="absolute left-[25vw] top-1/2 size-12 -translate-y-1/2"
 					onclick={() => stepPhoto(-1)}
 					aria-label="Предыдущее фото"
 				>
@@ -1235,7 +1235,7 @@
 				<Button
 					variant="secondary"
 					size="icon"
-					class="absolute right-2 top-1/2 size-12 -translate-y-1/2"
+					class="absolute right-[25vw] top-1/2 size-12 -translate-y-1/2"
 					onclick={() => stepPhoto(1)}
 					aria-label="Следующее фото"
 				>
