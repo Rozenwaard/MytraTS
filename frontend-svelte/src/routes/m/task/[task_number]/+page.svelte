@@ -1407,18 +1407,24 @@
 
 					<div class="mt-3 space-y-2">
 						<button
-							class="flex w-full items-center gap-2 rounded-lg border px-3 py-3 text-left text-sm {report.readings_impossible === 'да' ? 'border-amber-300 bg-amber-50' : ''}"
+							class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {report.readings_impossible === 'да' ? 'border-amber-300 bg-amber-50' : ''}"
 							onclick={toggleReadingsImpossible}
+							aria-pressed={report.readings_impossible === 'да'}
 						>
-							<span class="text-lg">{report.readings_impossible === 'да' ? '☑' : '☐'}</span>
-							Невозможно снять показания
+							<span>Невозможно снять показания</span>
+							<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors {report.readings_impossible === 'да' ? 'bg-emerald-500' : 'bg-slate-300'}">
+								<span class="inline-block size-6 rounded-full bg-white shadow transition-transform {report.readings_impossible === 'да' ? 'translate-x-5' : 'translate-x-0.5'}"></span>
+							</span>
 						</button>
 						<button
-							class="flex w-full items-center gap-2 rounded-lg border px-3 py-3 text-left text-sm {report.meter_high === 'да' ? 'border-emerald-300 bg-emerald-50' : ''}"
+							class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {report.meter_high === 'да' ? 'border-emerald-300 bg-emerald-50' : ''}"
 							onclick={toggleMeterHigh}
+							aria-pressed={report.meter_high === 'да'}
 						>
-							<span class="text-lg">{report.meter_high === 'да' ? '☑' : '☐'}</span>
-							ПУ установлен на высоте (нужно фото)
+							<span>ПУ установлен на высоте (нужно фото)</span>
+							<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors {report.meter_high === 'да' ? 'bg-emerald-500' : 'bg-slate-300'}">
+								<span class="inline-block size-6 rounded-full bg-white shadow transition-transform {report.meter_high === 'да' ? 'translate-x-5' : 'translate-x-0.5'}"></span>
+							</span>
 						</button>
 					</div>
 					{#if stageError}<p class="mt-2 text-xs text-destructive">{stageError}</p>{/if}
@@ -1453,26 +1459,33 @@
 						<span class="line-clamp-2 text-right text-xs text-muted-foreground">{report[`t${idx + 1}`] || '—'}</span>
 					</button>
 				{/each}
-				<div class="mt-2 rounded-xl border bg-card p-4">
-					<div class="text-base font-semibold">Показания</div>
-					<div class="mt-1 text-xs text-muted-foreground">
-						Тариф {readingIdx} из {report.tariff_count || knownTariffs || '—'}
-					</div>
+				{#if !readingDialogOpen}
+					<div class="mt-2 rounded-xl border bg-card p-4">
+						<div class="text-base font-semibold">Показания</div>
+						<div class="mt-1 text-xs text-muted-foreground">
+							Тариф {readingIdx} из {report.tariff_count || knownTariffs || '—'}
+						</div>
 
 					<div class="mt-3 space-y-2">
 						<button
-							class="flex w-full items-center gap-2 rounded-lg border px-3 py-3 text-left text-sm {report.readings_impossible === 'да' ? 'border-amber-300 bg-amber-50' : ''}"
+							class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {report.readings_impossible === 'да' ? 'border-amber-300 bg-amber-50' : ''}"
 							onclick={toggleReadingsImpossible}
+							aria-pressed={report.readings_impossible === 'да'}
 						>
-							<span class="text-lg">{report.readings_impossible === 'да' ? '☑' : '☐'}</span>
-							Невозможно снять показания
+							<span>Невозможно снять показания</span>
+							<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors {report.readings_impossible === 'да' ? 'bg-emerald-500' : 'bg-slate-300'}">
+								<span class="inline-block size-6 rounded-full bg-white shadow transition-transform {report.readings_impossible === 'да' ? 'translate-x-5' : 'translate-x-0.5'}"></span>
+							</span>
 						</button>
 						<button
-							class="flex w-full items-center gap-2 rounded-lg border px-3 py-3 text-left text-sm {report.meter_high === 'да' ? 'border-emerald-300 bg-emerald-50' : ''}"
+							class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {report.meter_high === 'да' ? 'border-emerald-300 bg-emerald-50' : ''}"
 							onclick={toggleMeterHigh}
+							aria-pressed={report.meter_high === 'да'}
 						>
-							<span class="text-lg">{report.meter_high === 'да' ? '☑' : '☐'}</span>
-							ПУ установлен на высоте (нужно фото)
+							<span>ПУ установлен на высоте (нужно фото)</span>
+							<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors {report.meter_high === 'да' ? 'bg-emerald-500' : 'bg-slate-300'}">
+								<span class="inline-block size-6 rounded-full bg-white shadow transition-transform {report.meter_high === 'да' ? 'translate-x-5' : 'translate-x-0.5'}"></span>
+							</span>
 						</button>
 					</div>
 
@@ -1493,6 +1506,7 @@
 						{#if stageError}<p class="mt-2 text-xs text-destructive">{stageError}</p>{/if}
 					{/if}
 				</div>
+				{/if}
 			{:else if pstage === 'done'}
 				{#each Array(report.tariff_count || 0) as _, idx}
 					<button
