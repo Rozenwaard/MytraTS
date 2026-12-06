@@ -22,10 +22,11 @@ export async function takePhoto(
 	taskNumber: string,
 	ctx: PhotoContext | null,
 	geo: GeoResult | null,
-	photoType = 'general'
+	photoType = 'general',
+	caption = ''
 ): Promise<TakenPhoto | null> {
 	const topText = buildTopText(geo);
-	const bottomText = buildBottomText(taskNumber, ctx, photoType);
+	const bottomText = buildBottomText(taskNumber, ctx, photoType, caption);
 	let blob: Blob | null;
 	if (Capacitor.isNativePlatform()) {
 		const res = await CameraStream.start({ topText, bottomText, lat: geo?.lat ?? 0, lng: geo?.lng ?? 0 });
@@ -73,9 +74,10 @@ const PHOTO_SITUATION: Record<string, string> = {
 };
 
 // Нижняя плашка: № задания · ЭО · ситуация фото.
-export function buildBottomText(taskNumber: string, ctx: PhotoContext | null, photoType: string): string {
+export function buildBottomText(taskNumber: string, ctx: PhotoContext | null, photoType: string, caption = ''): string {
 	const eo = ctx?.energy_object_code ?? ctx?.contract_number ?? '—';
-	return `№ ${taskNumber} · ЭО ${eo} · ${PHOTO_SITUATION[photoType] ?? photoType}`;
+	const situation = caption || PHOTO_SITUATION[photoType] || photoType;
+	return `№ ${taskNumber} · ЭО ${eo} · ${situation}`;
 }
 
 // Оставлено для совместимости со старыми вызовами.

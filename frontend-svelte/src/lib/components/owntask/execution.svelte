@@ -505,10 +505,11 @@
 		['is_connected', 'Подключение'],
 		['network_object_type', 'Тип сетевого объекта'],
 		['network_object_name', 'Сетевой объект'],
-		['meter_installation_place', 'Место установки ПУ'],
-		['meter_installation_zone', 'Зона установки ПУ'],
+		['meter_installation_place', 'Способ установки ПУ'],
+		['meter_installation_zone', 'Место установки ПУ'],
 		['meter_high', 'ПУ установлен на высоте'],
 		['meter_branch', 'Соответствие ПУ'],
+		['final_meter_status', 'Наличие приборного учёта'],
 		['meter_serial_number', 'Номер ПУ'],
 		['meter_rejection_reason', 'Причина недопуска'],
 		['meter_model', 'Модель ПУ'],
@@ -553,7 +554,7 @@
 		if (key === 'object_in_operation') return low === 'да' ? 'Эксплуатируется' : low === 'нет' ? 'Не эксплуатируется' : cap(raw);
 		if (key === 'is_connected') return low === 'да' ? 'Подключён' : low === 'нет' ? 'Не подключён' : cap(raw);
 		if (key === 'meter_installation_zone') {
-			if (low === 'perimeter') return 'В периметре';
+			if (low === 'perimeter') return 'В периметре потребителя';
 			if (low === 'free_access') return 'В свободном доступе';
 			return cap(raw);
 		}
@@ -561,9 +562,9 @@
 			if (low === 'absent') return 'ПУ отсутствует';
 			if (low === 'replacement') return 'Самовольная замена';
 			if (low === 'new_vpu') return 'Установлен новый ВПУ';
-			if (!raw) return 'Соответствует';
-			return cap(raw);
+			return 'Соответствует ранее допущенному в эксплуатацию';
 		}
+		if (key === 'final_meter_status') return low === 'да' ? 'Да' : low === 'нет' ? 'Нет' : cap(raw);
 		if (key === 'meter_high') return low === 'да' ? 'Да' : low === 'нет' ? 'Нет' : cap(raw);
 		return cap(raw);
 	}
@@ -1207,32 +1208,39 @@
 
 {#if photoIndex != null && photos[photoIndex]}
 	<button type="button" class="fixed inset-0 z-[60] bg-black/80" aria-label="Закрыть фото" onclick={() => (photoIndex = null)}></button>
-	<div class="pointer-events-none fixed inset-0 z-[70] flex items-center justify-center p-4">
-		<div class="pointer-events-auto flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-lg border bg-card shadow-2xl" role="dialog" aria-modal="true">
-			<div class="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-2">
-				<div class="text-sm font-semibold">
-					{photoLabel(photos[photoIndex].photo_type)} · {photoIndex + 1}/{photos.length}
-				</div>
-				<Button variant="ghost" size="sm" onclick={() => (photoIndex = null)} aria-label="Закрыть">
-					<X class="size-4" />
+	<div class="fixed inset-0 z-[70] flex flex-col bg-black/95">
+		<div class="flex shrink-0 items-center justify-between px-4 py-2 text-white">
+			<span class="text-base font-semibold">{photoIndex + 1}/{photos.length}</span>
+			<Button variant="secondary" size="icon" onclick={() => (photoIndex = null)} aria-label="Закрыть">
+				<X class="size-5" />
+			</Button>
+		</div>
+		<div class="relative flex min-h-0 flex-1 items-center justify-center px-16 py-2">
+			<img
+				src={photos[photoIndex].url}
+				alt={photoLabel(photos[photoIndex].photo_type)}
+				class="max-h-full max-w-full object-contain"
+			/>
+			{#if photos.length > 1}
+				<Button
+					variant="secondary"
+					size="icon"
+					class="absolute left-2 top-1/2 size-12 -translate-y-1/2"
+					onclick={() => stepPhoto(-1)}
+					aria-label="Предыдущее фото"
+				>
+					<ChevronLeft class="size-10" />
 				</Button>
-			</div>
-			<div class="flex min-h-0 flex-1 items-center justify-center bg-black p-2">
-				<img
-					src={photos[photoIndex].url}
-					alt={photoLabel(photos[photoIndex].photo_type)}
-					class="max-h-[calc(92vh-120px)] max-w-full object-contain"
-				/>
-			</div>
-			<div class="flex shrink-0 items-center justify-between gap-2 border-t px-4 py-2">
-				<Button variant="outline" size="sm" disabled={photos.length <= 1} onclick={() => stepPhoto(-1)} aria-label="Предыдущее фото">
-					<ChevronLeft class="size-4" /> Назад
+				<Button
+					variant="secondary"
+					size="icon"
+					class="absolute right-2 top-1/2 size-12 -translate-y-1/2"
+					onclick={() => stepPhoto(1)}
+					aria-label="Следующее фото"
+				>
+					<ChevronRight class="size-10" />
 				</Button>
-				<span class="text-xs text-muted-foreground">{photoIndex + 1} из {photos.length}</span>
-				<Button variant="outline" size="sm" disabled={photos.length <= 1} onclick={() => stepPhoto(1)} aria-label="Следующее фото">
-					Вперёд <ChevronRight class="size-4" />
-				</Button>
-			</div>
+			{/if}
 		</div>
 	</div>
 {/if}

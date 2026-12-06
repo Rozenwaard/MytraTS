@@ -615,7 +615,7 @@
 	}
 
 	async function takeReadingPhoto() {
-		const p = await addPhoto('readings');
+		const p = await addPhoto('readings', `показания · тариф ${readingIdx}`);
 		if (p) readingPhotoTaken = true;
 	}
 
@@ -635,7 +635,7 @@
 			stageError = 'Введите показание';
 			return;
 		}
-		const p = await addPhoto('readings');
+		const p = await addPhoto('readings', `показания · тариф ${readingIdx}`);
 		if (!p) {
 			stageError = 'Сделайте фото показаний';
 			return;
@@ -716,12 +716,12 @@
 		report.additional_works = report.additional_works.filter((c: string) => c !== code);
 	}
 
-	async function addPhoto(photoType = 'general'): Promise<TakenPhoto | null> {
+	async function addPhoto(photoType = 'general', caption = ''): Promise<TakenPhoto | null> {
 		if (photoBusy) return null;
 		photoBusy = true;
 		try {
 			const geo = await getPosition();
-			const p = await takePhoto(clientOpId, taskNumber, task, geo, photoType);
+			const p = await takePhoto(clientOpId, taskNumber, task, geo, photoType, caption);
 			if (p) {
 				const entry = { ...p, type: photoType };
 				photos = [...photos, entry];
