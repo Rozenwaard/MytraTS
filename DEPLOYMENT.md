@@ -250,6 +250,7 @@ sudo chown -R "$USER:" /opt/mytra && \
 cd /opt/mytra && git reset --hard origin/master && git pull && \
 uv sync --python-preference only-system && \
 cd frontend-svelte && bun install && bun run build && cd .. && \
+sudo -u mytra python3 /opt/mytra/scripts/migrate_mobile_for_prod.py /opt/mytra/sand.db && \
 sudo chown -R mytra:mytra /opt/mytra && \
 sudo chmod 755 /opt/mytra && \
 sudo chmod 600 /opt/mytra/.env && \
@@ -291,11 +292,14 @@ sudo chmod 644 /opt/mytra/apk_data/mytrago.apk
 
 `version.json` должен содержать `versionCode: 52`, `versionName: "52"`, актуальные `sha256` и `size`.
 
-Если в `sand.db` ещё нет `meter_installation_zone`:
+Мобильная миграция (`sand.db`) теперь входит в штатное обновление:
 
 ```bash
 sudo -u mytra python3 /opt/mytra/scripts/migrate_mobile_for_prod.py /opt/mytra/sand.db
 ```
+
+Она идемпотентно добавляет `owntask.meter_high`, `rks_mobile_reports.meter_high`
+и `rks_mobile_reports.instrumental_conclusion`; без неё запись отчёта по ИП упадёт.
 
 Порядок: бэкап БД → `systemctl stop mytra` → git reset/`uv sync`/`bun build` → копирование `inbound.db`, карт, APK → миграция → `systemctl start mytra`.
 Импорт inbound в `sand.db` запускается **вручную** в MytraGo → «Загрузка» → «Импорт новых заданий»; повторный запуск идемпотентен по `task_uid`.
