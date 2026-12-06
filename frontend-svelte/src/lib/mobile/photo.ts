@@ -76,7 +76,8 @@ const PHOTO_SITUATION: Record<string, string> = {
 // Нижняя плашка: № задания · ЭО · ситуация фото.
 export function buildBottomText(taskNumber: string, ctx: PhotoContext | null, photoType: string, caption = ''): string {
 	const eo = ctx?.energy_object_code ?? ctx?.contract_number ?? '—';
-	const situation = caption || PHOTO_SITUATION[photoType] || photoType;
+	const raw = caption || PHOTO_SITUATION[photoType] || photoType;
+	const situation = raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : raw;
 	return `№ ${taskNumber} · ЭО ${eo} · ${situation}`;
 }
 

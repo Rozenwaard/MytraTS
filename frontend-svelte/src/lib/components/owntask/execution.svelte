@@ -449,6 +449,7 @@
 	let photosTask = $state('');
 	let photos = $state<RksTaskPhoto[]>([]);
 	let photoIndex = $state<number | null>(null);
+	let photoZoom = $state(1);
 
 	const PHOTO_LABELS: Record<string, string> = {
 		general: 'Фото',
@@ -471,6 +472,16 @@
 	function stepPhoto(delta: number) {
 		if (photoIndex == null || photos.length === 0) return;
 		photoIndex = (photoIndex + delta + photos.length) % photos.length;
+		photoZoom = 1;
+	}
+
+	function togglePhotoZoom() {
+		photoZoom = photoZoom > 1 ? 1 : 2;
+	}
+
+	function wheelPhoto(event: WheelEvent) {
+		event.preventDefault();
+		photoZoom = Math.min(4, Math.max(1, photoZoom + (event.deltaY < 0 ? 0.25 : -0.25)));
 	}
 
 	const allSelected = $derived(matchingIds.length > 0 && matchingIds.every((id) => selected.has(id)));
@@ -1210,17 +1221,19 @@
 {#if photoIndex != null && photos[photoIndex]}
 	<button type="button" class="fixed inset-0 z-[60] bg-black/80" aria-label="Закрыть фото" onclick={() => (photoIndex = null)}></button>
 	<div class="fixed inset-0 z-[70] flex flex-col bg-black/95">
-		<div class="flex shrink-0 items-center justify-between px-4 py-2 text-white">
-			<span class="text-base font-semibold">{photoIndex + 1}/{photos.length}</span>
-			<Button variant="secondary" size="icon" onclick={() => (photoIndex = null)} aria-label="Закрыть">
+		<div class="relative h-12 shrink-0 text-white">
+			<span class="absolute left-[25vw] top-1/2 -translate-y-1/2 text-base font-semibold">{photoIndex + 1}/{photos.length}</span>
+			<Button variant="secondary" size="icon" class="absolute right-[25vw] top-1/2 -translate-y-1/2" onclick={() => (photoIndex = null)} aria-label="Закрыть">
 				<X class="size-5" />
 			</Button>
 		</div>
-		<div class="relative flex min-h-0 flex-1 items-center justify-center px-16 py-2">
+		<div class="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden px-16 py-2" onwheel={wheelPhoto}>
 			<img
 				src={photos[photoIndex].url}
 				alt={photoLabel(photos[photoIndex].photo_type)}
-				class="max-h-full max-w-full object-contain"
+				class="max-h-full max-w-full cursor-zoom-in object-contain transition-transform"
+				style="transform: scale({photoZoom})"
+				onclick={togglePhotoZoom}
 			/>
 			{#if photos.length > 1}
 				<Button

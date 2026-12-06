@@ -112,6 +112,7 @@
 	}
 
 	async function submitReadingDialog() {
+		if (photoBusy) return;
 		if (!readingVal.trim()) {
 			stageError = 'Введите показание';
 			return;
@@ -647,6 +648,7 @@
 	}
 
 	async function saveReading() {
+		if (photoBusy) return;
 		const value = readingVal.trim();
 		if (!value) {
 			stageError = 'Введите показание';
@@ -1626,6 +1628,10 @@
 
 			{#if pstage === 'act' && !reportReady}
 				{#if actNoticeAcknowledged}
+					{#if isInstrumental}
+						{@render instrumentalConclusion()}
+						{@render sealsEditor()}
+					{/if}
 					<div class="mt-1 space-y-1">
 						<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
 							<span class="shrink-0 text-sm font-semibold">Составлен акт</span>
@@ -1701,10 +1707,7 @@
 			{#if reportReady}
 				{#if actNoticeAcknowledged}
 				<div id="report-tail" class="mt-1 space-y-1">
-					{#if isInstrumental}
-						{@render instrumentalConclusion()}
-					{/if}
-					{#if isInstrumental || hasRestoration}
+					{#if hasRestoration}
 						{@render sealsEditor()}
 					{/if}
 					{#if impossibleReason}
@@ -1769,10 +1772,7 @@
 	{:else}
 		<div class="p-4 pb-28">
 			{#if actNoticeAcknowledged}
-			{#if isInstrumental}
-				{@render instrumentalConclusion()}
-			{/if}
-			{#if isInstrumental || hasRestoration}
+			{#if hasRestoration}
 				{@render sealsEditor()}
 			{/if}
 			<div class="mb-3 space-y-1">
