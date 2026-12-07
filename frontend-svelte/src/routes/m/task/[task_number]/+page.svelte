@@ -1552,9 +1552,9 @@
 						<Button class="mt-2 w-full" onclick={goAct}>Продолжить</Button>
 					{:else if knownTariffs > 0}
 						<Button class="mt-3 w-full" onclick={() => chooseTariffs(knownTariffs)}>Продолжить</Button>
-					{:else}
-						<div class="mt-3 grid {isOwn ? 'grid-cols-3' : 'grid-cols-2'} gap-2">
-							{#each (isOwn ? [1, 2, 3] : [1, 2]) as n}
+					{:else if !isOwn}
+						<div class="mt-3 grid grid-cols-2 gap-2">
+							{#each [1, 2] as n}
 								<Button variant="outline" class="py-4 text-lg" onclick={() => chooseTariffs(n)}>
 									{n}
 								</Button>
