@@ -25,8 +25,8 @@ def _dept_key(name: str | None) -> str:
 
 
 def _task_visible(user, row) -> bool:
-    """Зона видимости owntask: админ — всё, менеджер — отделение,
-    оператор/работник — отделение + locale."""
+    """Зона видимости owntask: админ — всё, остальные — отделение.
+    Операторы видят как начальники (без фильтра по локале)."""
     role = getattr(user, 'effective_role', None)
     if role in ADMIN_ROLES:
         return True
@@ -34,12 +34,6 @@ def _task_visible(user, row) -> bool:
         return False
     if _dept_key(row['department']) != _dept_key(user.dept):
         return False
-    if role in ('оператор', 'работник'):
-        locale = (getattr(user, 'locale', None) or '').strip().lower()
-        if locale:
-            place = f"{row['settlement'] or ''} {row['district'] or ''}".lower()
-            if locale not in place:
-                return False
     return True
 
 
@@ -133,11 +127,6 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
         else:
             where.append("TRIM(department) LIKE :dept_prefix")
             params["dept_prefix"] = f"{_dept_key(user.dept).capitalize()}%"
-            if role in ("оператор", "работник"):
-                locale = (getattr(user, "locale", None) or "").strip().lower()
-                if locale:
-                    where.append("(COALESCE(settlement,'') || ' ' || COALESCE(district,'')) LIKE :locale")
-                    params["locale"] = f"%{locale.capitalize()}%"
     if search:
         where.append(
             "LOWER(COALESCE(note,'') || ' ' || COALESCE(consumer_name,'') || ' ' || "
@@ -204,11 +193,6 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
             else:
                 base_where.append("TRIM(department) LIKE :dept_prefix")
                 option_params["dept_prefix"] = f"{_dept_key(user.dept).capitalize()}%"
-                if role in ("оператор", "работник"):
-                    locale = (getattr(user, "locale", None) or "").strip().lower()
-                    if locale:
-                        base_where.append("(COALESCE(settlement,'') || ' ' || COALESCE(district,'')) LIKE :locale")
-                        option_params["locale"] = f"%{locale.capitalize()}%"
         option_where = (" WHERE " + " AND ".join(base_where)) if base_where else ""
         work_types = [r[0] for r in (await sand_session.execute(text(
             f"SELECT DISTINCT work_type FROM owntask{option_where} AND work_type IS NOT NULL AND work_type <> '' ORDER BY work_type"

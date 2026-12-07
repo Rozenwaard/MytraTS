@@ -152,12 +152,17 @@ async def build_1c_rows(db_session: AsyncSession, content: bytes, period: str = 
         wc_norm[short] = _as_int(norm)
 
     users = (await db_session.execute(text(
-        "SELECT full_name, executor_name, position, dept FROM users"
+        "SELECT staff_id, full_name, executor_name, position, dept FROM users"
     ))).fetchall()
-    user_by_exec = {}
-    for full_name, executor_name, position, dept in users:
-        if executor_name:
-            user_by_exec[_norm_name(executor_name)] = (full_name or "", position or "", dept or "")
+    # Канонический ФИО/должность/отделение — из users по табельному номеру.
+    user_by_staff: dict[str, tuple[str, str, str]] = {}
+    staff_by_name: dict[str, str] = {}
+    for staff_id, full_name, executor_name, position, dept in users:
+        if staff_id:
+            user_by_staff[staff_id] = (full_name or "", position or "", dept or "")
+        for name in (full_name, executor_name):
+            if name:
+                staff_by_name[_norm_name(name)] = staff_id
 
     counts: dict[tuple[str, str], int] = defaultdict(int)
     norm_by_work: dict[str, int] = {}
@@ -188,11 +193,13 @@ async def build_1c_rows(db_session: AsyncSession, content: bytes, period: str = 
             title, norm = carte_map.get(work, (work, 0))
 
         norm_by_work[title] = norm
-        # Один и тот же исполнитель может стоять и в «исполнитель1», и в «исполнитель2»
-        # одной строки — тогда работу считаем один раз, а не два.
-        executors = {_cell(row, idx) for idx in (COL_1C_EXECUTOR1, COL_1C_EXECUTOR2)}
-        executors.discard("")
-        for executor in executors:
+        # Для «1ф» работ (допуск/инструменталка) второго исполнителя не считаем.
+        skip_e2 = work in ("Инструментальная проверка 1ф", "Допуск ПУ 1ф")
+        executor_names = {_cell(row, COL_1C_EXECUTOR1)}
+        if not skip_e2:
+            executor_names.add(_cell(row, COL_1C_EXECUTOR2))
+        executor_names.discard("")
+        for executor in executor_names:
             counts[(executor, title)] += 1
 
     if not counts:
@@ -200,7 +207,8 @@ async def build_1c_rows(db_session: AsyncSession, content: bytes, period: str = 
 
     rows = []
     for (executor, title), count in counts.items():
-        full_name, position, dept = user_by_exec.get(_norm_name(executor), (executor, "", ""))
+        staff_id = staff_by_name.get(_norm_name(executor))
+        full_name, position, dept = user_by_staff.get(staff_id, (executor, "", ""))
         rows.append([full_name, position, dept, title, count, count * norm_by_work[title]])
     rows.sort(key=lambda r: (_norm_name(r[0]), r[3]))
     return rows
