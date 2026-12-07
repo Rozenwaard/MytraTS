@@ -113,6 +113,16 @@ def _1c_customer(value) -> str:
     return "РЛЭ" if first == "ЛЭ" else first
 
 
+def _has_second_executor(work: str) -> bool:
+    """Считаем второго исполнителя только у допуска и инструменталки без пометки 1ф.
+
+    Все остальные виды работ — только первый исполнитель.
+    """
+    if work.startswith("Допуск ПУ") or work.startswith("Инструментальная проверка"):
+        return "1ф" not in work
+    return False
+
+
 def _read_1c_sheet(content: bytes) -> list[list]:
     """Читает TDSheet из 1С-файла (calamine, fallback openpyxl)."""
     try:
@@ -193,8 +203,9 @@ async def build_1c_rows(db_session: AsyncSession, content: bytes, period: str = 
             title, norm = carte_map.get(work, (work, 0))
 
         norm_by_work[title] = norm
-        # Для «1ф» работ (допуск/инструменталка) второго исполнителя не считаем.
-        skip_e2 = work in ("Инструментальная проверка 1ф", "Допуск ПУ 1ф")
+        # Второго считаем только у допуска/инструменталки без пометки 1ф;
+        # у всех остальных видов работ — только первый исполнитель.
+        skip_e2 = not _has_second_executor(work)
         executor_names = {_cell(row, COL_1C_EXECUTOR1)}
         if not skip_e2:
             executor_names.add(_cell(row, COL_1C_EXECUTOR2))
