@@ -188,10 +188,12 @@ async def build_1c_rows(db_session: AsyncSession, content: bytes, period: str = 
             title, norm = carte_map.get(work, (work, 0))
 
         norm_by_work[title] = norm
-        for idx in (COL_1C_EXECUTOR1, COL_1C_EXECUTOR2):
-            executor = _cell(row, idx)
-            if executor:
-                counts[(executor, title)] += 1
+        # Один и тот же исполнитель может стоять и в «исполнитель1», и в «исполнитель2»
+        # одной строки — тогда работу считаем один раз, а не два.
+        executors = {_cell(row, idx) for idx in (COL_1C_EXECUTOR1, COL_1C_EXECUTOR2)}
+        executors.discard("")
+        for executor in executors:
+            counts[(executor, title)] += 1
 
     if not counts:
         return []
