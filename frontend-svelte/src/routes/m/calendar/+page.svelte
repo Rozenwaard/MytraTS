@@ -154,10 +154,10 @@
 		</div>
 		{#if isRecentDay(selectedDay)}
 			<button
-				class="mt-2 h-14 w-full rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground"
+				class="mt-2 h-14 w-full rounded-md bg-orange-500 px-4 text-sm font-medium text-white"
 				onclick={() => (showDayList = !showDayList)}
 			>
-				Посмотреть отчёт по заданиям
+				Посмотреть отчёты по заданиям дня
 			</button>
 		{/if}
 		{#if showDayList}
