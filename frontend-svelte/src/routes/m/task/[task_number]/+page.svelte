@@ -16,6 +16,7 @@
 	import { CameraStream } from '$lib/mobile/camera';
 	import { getPosition, warmPosition } from '$lib/mobile/geo';
 	import { enqueueReport } from '$lib/mobile/queue';
+	import { addDoneTask } from '$lib/mobile/doneCache';
 	import { resolveShort } from '$lib/mobile/norm';
 	import { validPhones } from '$lib/mobile/phone';
 	import { displayWorkType } from '$lib/mobile/worktype';
@@ -863,6 +864,7 @@
 		};
 		try {
 			await mobileApi('/api/m/1/reports', { method: 'POST', body: JSON.stringify(payload) });
+			if (task) addDoneTask(task);
 			clearProgress();
 			await goto('/m/tasks');
 		} catch (err) {
@@ -877,6 +879,7 @@
 			} else {
 				// сетевая ошибка — сохраняем в офлайн-очередь
 				await enqueueReport(payload);
+				if (task) addDoneTask(task);
 				submitting = false;
 				await goto('/m/tasks');
 			}

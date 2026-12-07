@@ -4,6 +4,7 @@
 	import { getToken } from '$lib/mobile/auth.svelte';
 	import { mobileApi, MobileApiError } from '$lib/mobile/client';
 	import { flushQueue } from '$lib/mobile/queue';
+	import { getDoneTasks, type DoneTask } from '$lib/mobile/doneCache';
 	import type { MobileTask, SyncResponse } from '$lib/mobile/types';
 	import { validPhones } from '$lib/mobile/phone';
 	import { displayWorkType } from '$lib/mobile/worktype';
@@ -15,6 +16,7 @@
 	import { Button } from '$lib/components/ui/button';
 
 	let tasks = $state<MobileTask[]>([]);
+	let doneTasks = $state<DoneTask[]>([]);
 	let loading = $state(true);
 	let error = $state('');
 	let refreshing = $state(false);
@@ -66,12 +68,14 @@
 		try {
 			const data = await mobileApi<SyncResponse>('/api/m/1/sync');
 			tasks = data.tasks;
+			doneTasks = getDoneTasks();
 			localStorage.setItem('rks.cache.sync', JSON.stringify(data));
 		} catch (err) {
 			if (silent) return;
 			const cached = localStorage.getItem('rks.cache.sync');
 			if (cached) {
 				tasks = (JSON.parse(cached) as SyncResponse).tasks;
+				doneTasks = getDoneTasks();
 				error = 'Нет сети — показаны кэшированные задания';
 			} else {
 				error = err instanceof MobileApiError ? err.message : 'Ошибка загрузки заданий';
@@ -328,6 +332,31 @@
 					</div>
 				</div>
 			{/each}
+		</div>
+	{/if}
+
+	{#if doneTasks.length > 0}
+		<div class="mt-6">
+			<h2 class="mb-2 text-sm font-semibold text-muted-foreground">Выполненные · {doneTasks.length}</h2>
+			<div class="space-y-2">
+				{#each doneTasks as d (d.task_number)}
+					<button
+						class="w-full cursor-pointer rounded-lg border bg-card p-3 text-left transition-colors hover:bg-accent"
+						onclick={() => goto(`/m/report/${encodeURIComponent(d.task_number)}`)}
+					>
+						<div class="flex flex-wrap items-center gap-1.5">
+							<span class="rounded-full bg-muted px-2 py-0.5 text-[12px] text-muted-foreground">{d.task_number}</span>
+							<span class="rounded-full border border-[#85956e] bg-[#85956e] px-2 py-0.5 text-[12px] font-semibold text-white">
+								{d.task.customer || 'РЛЭ'}
+							</span>
+							<span class="ml-auto text-[12px] text-muted-foreground">{formatShortDue(d.completed_at)}</span>
+						</div>
+						<div class="mt-1 text-sm font-semibold">{displayWorkType(d.task.work_type)}</div>
+						<div class="text-xs text-muted-foreground">{d.task.subscriber_name || '—'}</div>
+						<div class="text-xs text-muted-foreground">{d.task.address || '—'}</div>
+					</button>
+				{/each}
+			</div>
 		</div>
 	{/if}
 

@@ -8,6 +8,7 @@ import json
 import os
 import secrets
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from litestar import Router
 from litestar.connection import Request
@@ -47,7 +48,11 @@ def _extract_token(request: Request) -> str:
     auth = request.headers.get("authorization", "")
     if auth.lower().startswith("bearer "):
         return auth[7:].strip()
-    return (request.headers.get("x-device-token") or "").strip()
+    header_token = (request.headers.get("x-device-token") or "").strip()
+    if header_token:
+        return header_token
+    # Для <img src> токен можно передать query-параметром (раздача фото).
+    return (request.query_params.get("token") or "").strip()
 
 
 async def _auth_device(request: Request, db_session: AsyncSession, sand_session) -> dict | None:
@@ -639,7 +644,69 @@ async def api_rks_unbind(request: Request, db_session: AsyncSession, device_pk: 
                     media_type="application/json")
 
 
+@get("/m/1/tasks/{task_number:str}/report")
+async def api_m_task_report(request: Request, task_number: str, db_session: AsyncSession) -> Response:
+    async with sand_session_factory() as sand_session:
+        auth = await _auth_device(request, db_session, sand_session)
+        if auth is None:
+            return Response(content=json.dumps({"error": "Не авторизовано"}, ensure_ascii=False),
+                            media_type="application/json", status_code=401)
+        row = (await sand_session.execute(text(
+            "SELECT * FROM rks_mobile_reports WHERE task_number = :tn "
+            "ORDER BY submitted_at DESC, rowid DESC LIMIT 1"), {"tn": task_number})).mappings().first()
+    if not row:
+        return Response(content=json.dumps({"report": None}, ensure_ascii=False),
+                        media_type="application/json")
+    report = {}
+    for key, value in dict(row).items():
+        report[key] = value.isoformat() if hasattr(value, "isoformat") else value
+    return Response(content=json.dumps({"report": report}, ensure_ascii=False),
+                    media_type="application/json")
+
+
+@get("/m/1/tasks/{task_number:str}/photos")
+async def api_m_task_photos(request: Request, task_number: str, db_session: AsyncSession) -> Response:
+    async with sand_session_factory() as sand_session:
+        auth = await _auth_device(request, db_session, sand_session)
+        if auth is None:
+            return Response(content=json.dumps({"error": "Не авторизовано"}, ensure_ascii=False),
+                            media_type="application/json", status_code=401)
+        rows = (await sand_session.execute(text(
+            "SELECT id, photo_type, width, height, created_at, sha256 "
+            "FROM rks_mobile_photos WHERE task_number = :tn ORDER BY id"), {"tn": task_number})).mappings().all()
+    photos = [{
+        "id": r["id"], "photo_type": r["photo_type"], "width": r["width"],
+        "height": r["height"], "created_at": r["created_at"],
+        "url": f"/api/m/1/photos/{r['id']}",
+    } for r in rows]
+    return Response(content=json.dumps({"photos": photos}, ensure_ascii=False),
+                    media_type="application/json")
+
+
+@get("/m/1/photos/{photo_id:int}")
+async def api_m_photo(request: Request, photo_id: int, db_session: AsyncSession) -> Response:
+    async with sand_session_factory() as sand_session:
+        auth = await _auth_device(request, db_session, sand_session)
+        if auth is None:
+            return Response(content=b"", media_type="image/jpeg", status_code=401)
+        row = (await sand_session.execute(text(
+            "SELECT path FROM rks_mobile_photos WHERE id = :id"), {"id": photo_id})).mappings().first()
+    if not row or not row["path"]:
+        return Response(content=b"", media_type="image/jpeg", status_code=404)
+    base = Path(PHOTOS_DIR).resolve()
+    path = (base / row["path"]).resolve()
+    try:
+        path.relative_to(base)
+    except ValueError:
+        return Response(content=b"", media_type="image/jpeg", status_code=404)
+    if not path.is_file():
+        return Response(content=b"", media_type="image/jpeg", status_code=404)
+    media = "image/webp" if path.suffix.lower() == ".webp" else "image/jpeg"
+    return Response(content=path.read_bytes(), media_type=media)
+
+
 mobile_router = Router("/api", route_handlers=[
     api_rks_enroll_code, api_m_enroll, api_m_logout, api_m_sync, api_m_reports, api_m_photos,
+    api_m_task_report, api_m_task_photos, api_m_photo,
     api_m_return, api_mytrago_workers, api_rks_devices, api_rks_unbind,
 ])
