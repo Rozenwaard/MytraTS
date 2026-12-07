@@ -22,17 +22,22 @@
 	let workFilter = $state('');
 	let districtFilter = $state('');
 	let tagFilter = $state('');
+	let noNedopusk = $state(false);
 	let filtersOpen = $state(false);
 	let draftWork = $state('');
 	let draftDistrict = $state('');
 	let draftTag = $state('');
+	let draftNoNedopusk = $state(false);
 
-	const activeFilterCount = $derived((workFilter ? 1 : 0) + (districtFilter ? 1 : 0) + (tagFilter ? 1 : 0));
+	const activeFilterCount = $derived(
+		(workFilter ? 1 : 0) + (districtFilter ? 1 : 0) + (tagFilter ? 1 : 0) + (noNedopusk ? 1 : 0)
+	);
 
 	function openFilters() {
 		draftWork = workFilter;
 		draftDistrict = districtFilter;
 		draftTag = tagFilter;
+		draftNoNedopusk = noNedopusk;
 		filtersOpen = true;
 	}
 
@@ -40,6 +45,7 @@
 		workFilter = draftWork;
 		districtFilter = draftDistrict;
 		tagFilter = draftTag;
+		noNedopusk = draftNoNedopusk;
 		filtersOpen = false;
 	}
 
@@ -48,6 +54,7 @@
 		workFilter = '';
 		districtFilter = '';
 		tagFilter = '';
+		noNedopusk = false;
 	}
 
 	let lastSilentSync = 0;
@@ -103,7 +110,9 @@
 			a.localeCompare(b, 'ru')
 		)
 	);
-	const hasFilters = $derived(!!search.trim() || !!workFilter || !!districtFilter || !!tagFilter);
+	const hasFilters = $derived(
+		!!search.trim() || !!workFilter || !!districtFilter || !!tagFilter || noNedopusk
+	);
 	const unfinishedCount = $derived(visibleTasks.length);
 
 	function formatShortDue(value: string | null): string {
@@ -118,6 +127,7 @@
 			if (workFilter && t.work_type !== workFilter) return false;
 			if (districtFilter && t.admin_district !== districtFilter) return false;
 			if (tagFilter && !(t.tags ?? []).includes(tagFilter)) return false;
+			if (noNedopusk && (t.nedopusk_count ?? 0) > 0) return false;
 			if (!q) return true;
 			return [t.address, t.task_number, t.energy_object_code]
 				.filter(Boolean)
@@ -214,7 +224,7 @@
 			</button>
 		</div>
 
-		{#if workFilter || districtFilter || tagFilter}
+		{#if workFilter || districtFilter || tagFilter || noNedopusk}
 			<div class="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
 				{#if workFilter}
 					<span class="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1">
@@ -232,6 +242,12 @@
 					<span class="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1">
 						{tagFilter}
 						<button onclick={() => (tagFilter = '')} aria-label="Убрать фильтр">×</button>
+					</span>
+				{/if}
+				{#if noNedopusk}
+					<span class="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1">
+						Без недопуска
+						<button onclick={() => (noNedopusk = false)} aria-label="Убрать фильтр">×</button>
 					</span>
 				{/if}
 				<button class="text-primary" onclick={clearAll}>Сбросить</button>
@@ -395,6 +411,24 @@
 					{/each}
 				</div>
 
+				<div class="mb-4">
+					<div class="mb-1 text-xs font-semibold text-muted-foreground">ПРОЧЕЕ</div>
+					<button
+						class="flex w-full items-center justify-between py-2 text-left text-sm"
+						onclick={() => (draftNoNedopusk = !draftNoNedopusk)}
+						aria-pressed={draftNoNedopusk}
+					>
+						<span>Без недопуска</span>
+						<span
+							class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors {draftNoNedopusk ? 'bg-[#85956e]' : 'bg-slate-300'}"
+						>
+							<span
+								class="inline-block size-6 rounded-full bg-white shadow transition-transform {draftNoNedopusk ? 'translate-x-5' : 'translate-x-0.5'}"
+							></span>
+						</span>
+					</button>
+				</div>
+
 				<div class="flex gap-2">
 					<Button
 						variant="outline"
@@ -403,6 +437,7 @@
 							draftWork = '';
 							draftDistrict = '';
 							draftTag = '';
+							draftNoNedopusk = false;
 						}}
 					>
 						Сбросить

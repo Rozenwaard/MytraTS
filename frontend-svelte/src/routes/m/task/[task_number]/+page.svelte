@@ -134,6 +134,17 @@
 	let commentOpen = $state(false);
 	let reportReady = $state(false);
 	let impossibleReason = $state('');
+	let editing = $state(false);
+	let editConfirmOpen = $state(false);
+
+	function confirmEdit() {
+		editConfirmOpen = true;
+	}
+
+	function startEdit() {
+		editing = true;
+		editConfirmOpen = false;
+	}
 
 	async function markImpossible(
 		field: 'object_present' | 'object_in_operation' | 'is_connected',
@@ -279,6 +290,7 @@
 	}
 
 	function onStatusBarClick() {
+		if (!editing) return;
 		if (statusMeterConflict) conflictOpen = true;
 		else editStage('status');
 	}
@@ -614,12 +626,20 @@
 	}
 
 	function editStage(stage: PointStage) {
+		if (!editing) return;
 		reportReady = false;
 		pstage = stage;
 		stageError = '';
 	}
 
+	function editAct() {
+		if (!editing) return;
+		editStage('act');
+		actPhotoTaken = false;
+	}
+
 	function editReading(i: number) {
+		if (!editing) return;
 		reportReady = false;
 		readingsOptionsHidden = true;
 		readingIdx = i;
@@ -1533,8 +1553,8 @@
 					{:else if knownTariffs > 0}
 						<Button class="mt-3 w-full" onclick={() => chooseTariffs(knownTariffs)}>Продолжить</Button>
 					{:else}
-						<div class="mt-3 grid grid-cols-3 gap-2">
-							{#each [1, 2, 3] as n}
+						<div class="mt-3 grid {isOwn ? 'grid-cols-3' : 'grid-cols-2'} gap-2">
+							{#each (isOwn ? [1, 2, 3] : [1, 2]) as n}
 								<Button variant="outline" class="py-4 text-lg" onclick={() => chooseTariffs(n)}>
 									{n}
 								</Button>
@@ -1748,10 +1768,13 @@
 						</div>
 					{/if}
 					{#if report.acts}
-						<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
-							<span class="shrink-0 text-sm font-semibold">Составлен акт</span>
+						<button
+							class="flex h-14 w-full items-center justify-between gap-3 rounded-lg border px-3 text-left {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}"
+							onclick={editAct}
+						>
+							<span class="shrink-0 truncate text-sm font-semibold">Составлен акт</span>
 							<span class="line-clamp-2 text-right text-xs text-muted-foreground">{actLabel(report.acts)}</span>
-						</div>
+						</button>
 					{/if}
 					<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
 						<span class="shrink-0 text-sm font-semibold">Выполнена работа</span>
@@ -1807,9 +1830,14 @@
 							{@render sealsSummary()}
 						{/if}
 					{/if}
-					<Button class="mt-2 h-14 w-full whitespace-nowrap text-sm" onclick={submit} disabled={submitting}>
-						{submitting ? 'Отправка…' : 'Утвердить отчёт'}
-					</Button>
+					<div class="mt-2 flex gap-2">
+						<Button variant="outline" class="h-14 flex-1 whitespace-nowrap text-sm" onclick={confirmEdit} disabled={submitting}>
+							Редактировать
+						</Button>
+						<Button class="h-14 flex-1 whitespace-nowrap text-sm" onclick={submit} disabled={submitting}>
+							{submitting ? 'Отправка…' : 'Утвердить отчёт'}
+						</Button>
+					</div>
 					{#if error}<p class="mt-2 text-sm text-destructive">{error}</p>{/if}
 				</div>
 				{/if}
@@ -1820,10 +1848,13 @@
 			{#if actNoticeAcknowledged}
 			<div class="mb-3 space-y-1">
 				{#if report.acts}
-					<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
-						<span class="shrink-0 text-sm font-semibold">Составлен акт</span>
+					<button
+						class="flex h-14 w-full items-center justify-between gap-3 rounded-lg border px-3 text-left {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}"
+						onclick={editAct}
+					>
+						<span class="shrink-0 truncate text-sm font-semibold">Составлен акт</span>
 						<span class="line-clamp-2 text-right text-xs text-muted-foreground">{actLabel(report.acts)}</span>
-					</div>
+					</button>
 				{/if}
 				<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
 					<span class="shrink-0 text-sm font-semibold">Выполнена работа</span>
@@ -1885,9 +1916,14 @@
 					{@render sealsSummary()}
 				{/if}
 			{/if}
-			<Button class="mt-2 h-14 w-full whitespace-nowrap text-sm" onclick={submit} disabled={submitting}>
-				{submitting ? 'Отправка…' : 'Утвердить отчёт'}
-			</Button>
+			<div class="mt-2 flex gap-2">
+				<Button variant="outline" class="h-14 flex-1 whitespace-nowrap text-sm" onclick={confirmEdit} disabled={submitting}>
+					Редактировать
+				</Button>
+				<Button class="h-14 flex-1 whitespace-nowrap text-sm" onclick={submit} disabled={submitting}>
+					{submitting ? 'Отправка…' : 'Утвердить отчёт'}
+				</Button>
+			</div>
 			{#if error}<p class="mt-2 text-sm text-destructive">{error}</p>{/if}
 
 			<button
@@ -1962,6 +1998,20 @@
 			<div class="flex items-center justify-between gap-3">
 				<p class="text-lg font-semibold leading-tight">Используйте бланк {task?.customer || 'РЛЭ'}</p>
 				<Button class="shrink-0" onclick={() => (actNoticeAcknowledged = true)}>ОК</Button>
+			</div>
+		</div>
+	</div>
+{/if}
+
+{#if editConfirmOpen}
+	<div class="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-4">
+		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-5 py-4 shadow-2xl" role="dialog" aria-modal="true">
+			<div class="flex items-center justify-between gap-3">
+				<p class="text-lg font-semibold leading-tight">Изменить данные?</p>
+				<div class="flex shrink-0 items-center gap-2">
+					<Button variant="outline" size="sm" onclick={() => (editConfirmOpen = false)}>Нет</Button>
+					<Button size="sm" onclick={startEdit}>Да</Button>
+				</div>
 			</div>
 		</div>
 	</div>
