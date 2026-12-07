@@ -11,12 +11,24 @@ export interface DoneTask {
 }
 
 const KEY = 'rks.cache.done';
+const STATS_KEY = 'rks.cache.done.stats';
+
+export interface DayStats {
+	count: number;
+	minutes: number;
+}
 
 function startOfYesterday(): number {
 	const d = new Date();
 	d.setHours(0, 0, 0, 0);
 	d.setDate(d.getDate() - 1);
 	return d.getTime();
+}
+
+function dayKey(d: Date): string {
+	const m = String(d.getMonth() + 1).padStart(2, '0');
+	const day = String(d.getDate()).padStart(2, '0');
+	return `${d.getFullYear()}-${m}-${day}`;
 }
 
 function loadDoneTasks(): DoneTask[] {
@@ -29,6 +41,16 @@ function loadDoneTasks(): DoneTask[] {
 	}
 }
 
+function loadStats(): Record<string, DayStats> {
+	try {
+		const raw = localStorage.getItem(STATS_KEY);
+		const obj = raw ? (JSON.parse(raw) as Record<string, DayStats>) : {};
+		return obj && typeof obj === 'object' ? obj : {};
+	} catch {
+		return {};
+	}
+}
+
 function persist(items: DoneTask[]) {
 	try {
 		localStorage.setItem(KEY, JSON.stringify(items));
@@ -37,11 +59,25 @@ function persist(items: DoneTask[]) {
 	}
 }
 
-export function addDoneTask(task: MobileTask) {
+function persistStats(stats: Record<string, DayStats>) {
+	try {
+		localStorage.setItem(STATS_KEY, JSON.stringify(stats));
+	} catch {
+		/* quota — игнорируем */
+	}
+}
+
+export function addDoneTask(task: MobileTask, minutes = 0) {
 	if (!task?.task_number) return;
 	const items = loadDoneTasks().filter((e) => e.task_number !== task.task_number);
 	items.push({ task_number: task.task_number, completed_at: new Date().toISOString(), task });
 	persist(items);
+
+	const stats = loadStats();
+	const k = dayKey(new Date());
+	const prev = stats[k] ?? { count: 0, minutes: 0 };
+	stats[k] = { count: prev.count + 1, minutes: Math.round((prev.minutes + (minutes || 0)) * 100) / 100 };
+	persistStats(stats);
 }
 
 export function getDoneTasks(): DoneTask[] {
@@ -52,4 +88,8 @@ export function getDoneTasks(): DoneTask[] {
 	});
 	persist(items);
 	return items.sort((a, b) => new Date(b.completed_at).getTime() - new Date(a.completed_at).getTime());
+}
+
+export function getStats(): Record<string, DayStats> {
+	return loadStats();
 }

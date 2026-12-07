@@ -1,0 +1,181 @@
+<script lang="ts">
+	import { goto } from '$app/navigation';
+	import { getToken } from '$lib/mobile/auth.svelte';
+	import { getDoneTasks, getStats } from '$lib/mobile/doneCache';
+	import { displayWorkType } from '$lib/mobile/worktype';
+	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+
+	const MONTHS = [
+		'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
+		'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'
+	];
+	const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+
+	const now = new Date();
+	let viewYear = $state(now.getFullYear());
+	let viewMonth = $state(now.getMonth());
+	let selectedDay = $state<string | null>(null);
+
+	function dayKey(y: number, m: number, d: number): string {
+		const mm = String(m + 1).padStart(2, '0');
+		const dd = String(d).padStart(2, '0');
+		return `${y}-${mm}-${dd}`;
+	}
+
+	function fmtKey(k: string): string {
+		const [y, m, d] = k.split('-');
+		return `${d}.${m}.${y}`;
+	}
+
+	const stats = $derived(getStats());
+
+	// Дни текущего месяца (включая хвосты соседних месяцев до полной недели).
+	const cells = $derived.by(() => {
+		const first = new Date(viewYear, viewMonth, 1);
+		const monday = first.getDay() === 0 ? 6 : first.getDay() - 1; // 0 = Пн
+		const start = new Date(viewYear, viewMonth, 1 - monday);
+		const arr: { key: string; day: number; inMonth: boolean }[] = [];
+		const d = new Date(start);
+		for (let i = 0; i < 42; i++) {
+			arr.push({
+				key: dayKey(d.getFullYear(), d.getMonth(), d.getDate()),
+				day: d.getDate(),
+				inMonth: d.getMonth() === viewMonth
+			});
+			d.setDate(d.getDate() + 1);
+		}
+		return arr;
+	});
+
+	const monthTotals = $derived.by(() => {
+		let count = 0;
+		let minutes = 0;
+		for (const c of cells) {
+			const s = stats[c.key];
+			if (c.inMonth && s) {
+				count += s.count;
+				minutes += s.minutes;
+			}
+		}
+		return { count, minutes };
+	});
+
+	const weeks = $derived.by(() => {
+		const out: { key: string; minutes: number }[] = [];
+		for (let i = 0; i < cells.length; i += 7) {
+			let minutes = 0;
+			for (let j = i; j < i + 7 && j < cells.length; j++) {
+				minutes += stats[cells[j].key]?.minutes ?? 0;
+			}
+			out.push({ key: cells[i].key, minutes });
+		}
+		return out;
+	});
+
+	const doneTasks = $derived(getDoneTasks());
+	const dayTasks = $derived(
+		selectedDay
+			? doneTasks.filter((d) => d.completed_at.slice(0, 10) === selectedDay)
+			: []
+	);
+
+	function prevMonth() {
+		viewMonth -= 1;
+		if (viewMonth < 0) { viewMonth = 11; viewYear -= 1; }
+		selectedDay = null;
+	}
+
+	function nextMonth() {
+		viewMonth += 1;
+		if (viewMonth > 11) { viewMonth = 0; viewYear += 1; }
+		selectedDay = null;
+	}
+
+	function isToday(k: string): boolean {
+		return k === dayKey(now.getFullYear(), now.getMonth(), now.getDate());
+	}
+</script>
+
+<div class="p-4 pb-24">
+	<div class="mb-4 flex items-center gap-2">
+		<button class="rounded-full border border-slate-300 bg-white/95 p-2" onclick={() => goto('/m/tasks')} aria-label="Назад">
+			<ChevronLeft class="size-5" />
+		</button>
+		<h1 class="text-lg font-semibold">Календарь</h1>
+	</div>
+
+	<div class="mb-3 flex items-center justify-between">
+		<button class="rounded-md border px-2 py-1" onclick={prevMonth} aria-label="Предыдущий месяц">
+			<ChevronLeft class="size-5" />
+		</button>
+		<div class="text-base font-semibold">{MONTHS[viewMonth]} {viewYear}</div>
+		<button class="rounded-md border px-2 py-1" onclick={nextMonth} aria-label="Следующий месяц">
+			<ChevronRight class="size-5" />
+		</button>
+	</div>
+
+	<div class="mb-3 flex items-center justify-between rounded-lg border px-3 py-2 text-sm">
+		<span class="text-muted-foreground">Успешных проверок</span>
+		<span class="font-semibold">{monthTotals.count}</span>
+		<span class="text-muted-foreground">Норматив</span>
+		<span class="font-semibold">{Math.round(monthTotals.minutes)} мин</span>
+	</div>
+
+	<div class="mb-1 grid grid-cols-7 gap-1 text-center text-xs font-semibold text-muted-foreground">
+		{#each WEEKDAYS as w}
+			<span>{w}</span>
+		{/each}
+	</div>
+	<div class="grid grid-cols-7 gap-1">
+		{#each cells as c (c.key)}
+			{@const s = stats[c.key]}
+			<button
+				class="relative flex h-14 flex-col items-center justify-center rounded-md border text-sm {c.inMonth ? 'bg-card' : 'bg-muted/40 text-muted-foreground'} {isToday(c.key) ? 'border-[#85956e]' : ''} {selectedDay === c.key ? 'ring-2 ring-[#85956e]' : ''}"
+				onclick={() => (selectedDay = c.key)}
+			>
+				<span>{c.day}</span>
+				{#if s?.count}
+					<span class="absolute bottom-1 right-1 flex size-4 items-center justify-center rounded-full text-[10px] font-semibold text-white" style="background-color:#ae8d6e">
+						{s.count}
+					</span>
+				{/if}
+			</button>
+		{/each}
+	</div>
+
+	<div class="mt-3 space-y-1">
+		{#each weeks as w, i (w.key)}
+			<div class="flex items-center justify-between rounded-md border px-3 py-1.5 text-xs">
+				<span class="text-muted-foreground">Неделя {i + 1}</span>
+				<span class="font-semibold">{Math.round(w.minutes)} мин</span>
+			</div>
+		{/each}
+	</div>
+
+	{#if selectedDay}
+		<h2 class="mb-2 mt-5 text-sm font-semibold text-muted-foreground">
+			Успешные · {fmtKey(selectedDay)} · {stats[selectedDay]?.count ?? 0}
+		</h2>
+		{#if dayTasks.length === 0}
+			<p class="text-xs text-muted-foreground">На телефоне нет выполненных за этот день (кэш — только сегодня и вчера).</p>
+		{:else}
+			<div class="space-y-2">
+				{#each dayTasks as d (d.task_number)}
+					<button
+						class="w-full cursor-pointer rounded-lg border bg-card p-3 text-left"
+						onclick={() => goto(`/m/report/${encodeURIComponent(d.task_number)}`)}
+					>
+						<div class="flex items-center gap-1.5">
+							<span class="rounded-full bg-muted px-2 py-0.5 text-[12px] text-muted-foreground">{d.task_number}</span>
+							<span class="rounded-full border border-[#85956e] bg-[#85956e] px-2 py-0.5 text-[12px] font-semibold text-white">{d.task.customer || 'РЛЭ'}</span>
+						</div>
+						<div class="mt-1 text-sm font-semibold">{displayWorkType(d.task.work_type)}</div>
+						<div class="text-xs text-muted-foreground">{d.task.subscriber_name || '—'}</div>
+						<div class="text-xs text-muted-foreground">{d.task.address || '—'}</div>
+					</button>
+				{/each}
+			</div>
+		{/if}
+	{/if}
+</div>

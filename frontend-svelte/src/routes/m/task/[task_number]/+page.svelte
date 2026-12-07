@@ -864,7 +864,7 @@
 		};
 		try {
 			await mobileApi('/api/m/1/reports', { method: 'POST', body: JSON.stringify(payload) });
-			if (task) addDoneTask(task);
+			if (task && result === 'успешно') addDoneTask(task, normTotal);
 			clearProgress();
 			await goto('/m/tasks');
 		} catch (err) {
@@ -879,7 +879,7 @@
 			} else {
 				// сетевая ошибка — сохраняем в офлайн-очередь
 				await enqueueReport(payload);
-				if (task) addDoneTask(task);
+				if (task && result === 'успешно') addDoneTask(task, normTotal);
 				submitting = false;
 				await goto('/m/tasks');
 			}
@@ -1803,10 +1803,10 @@
 					</div>
 
 					<div class="flex w-full gap-2">
-						<Button variant="outline" class="h-14 min-w-0 flex-1 whitespace-normal text-center text-sm leading-tight" onclick={() => (commentOpen = true)}>
+						<Button variant="outline" class="h-14 min-w-0 flex-1 whitespace-normal text-center text-sm leading-tight border-blue-300 bg-blue-50 text-blue-900" onclick={() => (commentOpen = true)}>
 							Добавить комментарий
 						</Button>
-						<Button variant="outline" class="h-14 min-w-0 flex-1 whitespace-normal text-center text-sm leading-tight" onclick={() => (additionalWorksOpen = !additionalWorksOpen)}>
+						<Button variant="outline" class="h-14 min-w-0 flex-1 whitespace-normal text-center text-sm leading-tight border-blue-300 bg-blue-50 text-blue-900" onclick={() => (additionalWorksOpen = !additionalWorksOpen)}>
 							Дополнительные работы
 						</Button>
 					</div>
@@ -1889,10 +1889,10 @@
 			</div>
 
 			<div class="flex gap-2">
-				<Button variant="outline" class="h-14 flex-1 whitespace-normal text-center text-sm leading-tight" onclick={() => (commentOpen = true)}>
+				<Button variant="outline" class="h-14 flex-1 whitespace-normal text-center text-sm leading-tight border-blue-300 bg-blue-50 text-blue-900" onclick={() => (commentOpen = true)}>
 					Добавить комментарий
 				</Button>
-				<Button variant="outline" class="h-14 flex-1 whitespace-normal text-center text-sm leading-tight" onclick={() => (additionalWorksOpen = !additionalWorksOpen)}>
+				<Button variant="outline" class="h-14 flex-1 whitespace-normal text-center text-sm leading-tight border-blue-300 bg-blue-50 text-blue-900" onclick={() => (additionalWorksOpen = !additionalWorksOpen)}>
 					Дополнительные работы
 				</Button>
 			</div>

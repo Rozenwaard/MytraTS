@@ -478,6 +478,14 @@
 	{/if}
 
 	<button
+		onclick={() => goto('/m/calendar')}
+		aria-label="Календарь"
+		class="fixed bottom-6 left-5 z-30 flex size-12 items-center justify-center rounded-full text-white shadow-lg"
+		style="background-color:#ae8d6e"
+	>
+		<CalendarDays class="size-6" />
+	</button>
+	<button
 		onclick={() => goto('/m/map')}
 		class="fixed bottom-6 right-5 z-30 flex items-center gap-2 rounded-full bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground shadow-lg"
 	>
