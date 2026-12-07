@@ -16,6 +16,15 @@
 	let viewYear = $state(now.getFullYear());
 	let viewMonth = $state(now.getMonth());
 	let selectedDay = $state<string | null>(null);
+	let showDayList = $state(false);
+
+	function isRecentDay(k: string): boolean {
+		const t = dayKey(now.getFullYear(), now.getMonth(), now.getDate());
+		const y = new Date(now);
+		y.setDate(y.getDate() - 1);
+		const yk = dayKey(y.getFullYear(), y.getMonth(), y.getDate());
+		return k === t || k === yk;
+	}
 
 	function dayKey(y: number, m: number, d: number): string {
 		const mm = String(m + 1).padStart(2, '0');
@@ -61,18 +70,6 @@
 		return { count, minutes };
 	});
 
-	const weeks = $derived.by(() => {
-		const out: { key: string; minutes: number }[] = [];
-		for (let i = 0; i < cells.length; i += 7) {
-			let minutes = 0;
-			for (let j = i; j < i + 7 && j < cells.length; j++) {
-				minutes += stats[cells[j].key]?.minutes ?? 0;
-			}
-			out.push({ key: cells[i].key, minutes });
-		}
-		return out;
-	});
-
 	const doneTasks = $derived(getDoneTasks());
 	const dayTasks = $derived(
 		selectedDay
@@ -84,12 +81,14 @@
 		viewMonth -= 1;
 		if (viewMonth < 0) { viewMonth = 11; viewYear -= 1; }
 		selectedDay = null;
+		showDayList = false;
 	}
 
 	function nextMonth() {
 		viewMonth += 1;
 		if (viewMonth > 11) { viewMonth = 0; viewYear += 1; }
 		selectedDay = null;
+		showDayList = false;
 	}
 
 	function isToday(k: string): boolean {
@@ -132,7 +131,10 @@
 			{@const s = stats[c.key]}
 			<button
 				class="relative flex h-14 flex-col items-center justify-center rounded-md border text-sm {c.inMonth ? 'bg-card' : 'bg-muted/40 text-muted-foreground'} {isToday(c.key) ? 'border-[#85956e]' : ''} {selectedDay === c.key ? 'ring-2 ring-[#85956e]' : ''}"
-				onclick={() => (selectedDay = c.key)}
+				onclick={() => {
+					selectedDay = c.key;
+					showDayList = false;
+				}}
 			>
 				<span>{c.day}</span>
 				{#if s?.count}
@@ -144,38 +146,41 @@
 		{/each}
 	</div>
 
-	<div class="mt-3 space-y-1">
-		{#each weeks as w, i (w.key)}
-			<div class="flex items-center justify-between rounded-md border px-3 py-1.5 text-xs">
-				<span class="text-muted-foreground">Неделя {i + 1}</span>
-				<span class="font-semibold">{Math.round(w.minutes)} мин</span>
-			</div>
-		{/each}
-	</div>
-
 	{#if selectedDay}
-		<h2 class="mb-2 mt-5 text-sm font-semibold text-muted-foreground">
-			Успешные · {fmtKey(selectedDay)} · {stats[selectedDay]?.count ?? 0}
-		</h2>
-		{#if dayTasks.length === 0}
-			<p class="text-xs text-muted-foreground">На телефоне нет выполненных за этот день (кэш — только сегодня и вчера).</p>
-		{:else}
-			<div class="space-y-2">
-				{#each dayTasks as d (d.task_number)}
-					<button
-						class="w-full cursor-pointer rounded-lg border bg-card p-3 text-left"
-						onclick={() => goto(`/m/report/${encodeURIComponent(d.task_number)}`)}
-					>
-						<div class="flex items-center gap-1.5">
-							<span class="rounded-full bg-muted px-2 py-0.5 text-[12px] text-muted-foreground">{d.task_number}</span>
-							<span class="rounded-full border border-[#85956e] bg-[#85956e] px-2 py-0.5 text-[12px] font-semibold text-white">{d.task.customer || 'РЛЭ'}</span>
-						</div>
-						<div class="mt-1 text-sm font-semibold">{displayWorkType(d.task.work_type)}</div>
-						<div class="text-xs text-muted-foreground">{d.task.subscriber_name || '—'}</div>
-						<div class="text-xs text-muted-foreground">{d.task.address || '—'}</div>
-					</button>
-				{/each}
-			</div>
+		{@const s = stats[selectedDay]}
+		<div class="mt-4 flex h-14 items-center justify-between gap-3 rounded-lg border border-blue-300 bg-blue-50 px-3">
+			<span class="text-sm font-semibold">Успешных: {s?.count ?? 0}</span>
+			<span class="text-xs text-muted-foreground">Норматив: {Math.round(s?.minutes ?? 0)} мин</span>
+		</div>
+		{#if isRecentDay(selectedDay)}
+			<button
+				class="mt-2 h-14 w-full rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground"
+				onclick={() => (showDayList = !showDayList)}
+			>
+				Посмотреть отчёт по заданиям
+			</button>
+		{/if}
+		{#if showDayList}
+			{#if dayTasks.length === 0}
+				<p class="mt-2 text-xs text-muted-foreground">Нет выполненных за этот день.</p>
+			{:else}
+				<div class="mt-2 space-y-2">
+					{#each dayTasks as d (d.task_number)}
+						<button
+							class="w-full cursor-pointer rounded-lg border bg-card p-3 text-left"
+							onclick={() => goto(`/m/report/${encodeURIComponent(d.task_number)}`)}
+						>
+							<div class="flex items-center gap-1.5">
+								<span class="rounded-full bg-muted px-2 py-0.5 text-[12px] text-muted-foreground">{d.task_number}</span>
+								<span class="rounded-full border border-[#85956e] bg-[#85956e] px-2 py-0.5 text-[12px] font-semibold text-white">{d.task.customer || 'РЛЭ'}</span>
+							</div>
+							<div class="mt-1 text-sm font-semibold">{displayWorkType(d.task.work_type)}</div>
+							<div class="text-xs text-muted-foreground">{d.task.subscriber_name || '—'}</div>
+							<div class="text-xs text-muted-foreground">{d.task.address || '—'}</div>
+						</button>
+					{/each}
+				</div>
+			{/if}
 		{/if}
 	{/if}
 </div>

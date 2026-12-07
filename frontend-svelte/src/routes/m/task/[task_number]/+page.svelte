@@ -852,7 +852,9 @@
 			...(geo ? { lat: geo.lat, lng: geo.lng, h3_res12: geo.h3_res12, satellites: geo.satellites, is_mock: geo.is_mock } : {}),
 			...(puAdjusted && puLat != null && puLng != null
 				? { pu_lat: puLat, pu_lng: puLng, pu_source: 'report' }
-				: {}),
+				: geo
+					? { pu_lat: geo.lat, pu_lng: geo.lng, pu_source: 'report' }
+					: {}),
 			additional_works: JSON.stringify(report.additional_works),
 			result,
 			acts: report.acts || resolveAct(),
