@@ -39,6 +39,7 @@ export interface MobileTask {
 	meter_model: string | null;
 	tariff_count?: number | null;
 	seal_number?: string | null;
+	seal_place?: string | null;
 	contract_number: string | null;
 	energy_object_code: string | null;
 	fl_yul: string | null;

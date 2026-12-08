@@ -345,7 +345,7 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
             "admin_district": r["settlement"] or r["district"],
             "lat": r["lat"], "lng": r["lng"], "coord_source": r["coord_source"],
             "meter_serial": r["meter_serial"], "meter_model": r["meter_model"],
-            "seal_number": r["seal_number"], "tariff_count": r["tariff_count"],
+            "seal_number": r["seal_number"], "seal_place": r["seal_place"], "tariff_count": r["tariff_count"],
             "contract_number": r["contract_number"], "energy_object_code": r["contract_number"], "fl_yul": r["fl_yul"], "phone": r["phone_mobile"] or r["phone_notify"],
             "last_result": r["last_result"], "nedopusk_count": r["nedopusk_count"],
             "letter_number": r["note"], "note": r["note"],

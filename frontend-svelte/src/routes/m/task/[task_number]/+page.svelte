@@ -1059,26 +1059,18 @@
 	</div>
 {/snippet}
 
-{#snippet meterSummary()}
-	{#if report.meter_serial_number || task?.meter_serial}
-		<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone('neutral')}">
-			<span class="shrink-0 text-sm font-semibold">Номер ПУ</span>
-			<span class="text-right text-xs text-muted-foreground">{report.meter_serial_number || task?.meter_serial || '—'}</span>
-		</div>
-	{/if}
-	{#if report.meter_model || task?.meter_model}
-		<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone('neutral')}">
-			<span class="shrink-0 text-sm font-semibold">Тип ПУ</span>
-			<span class="text-right text-xs text-muted-foreground">{report.meter_model || task?.meter_model || '—'}</span>
-		</div>
-	{/if}
-	{@const klemSeals = sealRows.filter((s) => s.place === 'Клеммная крышка ПУ' && s.number)}
-	{#if klemSeals.length}
-		<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone('neutral')}">
-			<span class="shrink-0 text-sm font-semibold">Номер пломбы</span>
-			<span class="text-right text-xs text-muted-foreground">{klemSeals.map((s) => s.number).join(', ')}</span>
-		</div>
-	{/if}
+{#snippet taskPuMeta()}
+	<div class="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-sm font-medium text-muted-foreground">
+		{#if task?.meter_model}
+			<span>Тип ПУ: {task.meter_model}</span>
+		{/if}
+		{#if task?.meter_serial}
+			<span>№ ПУ: {task.meter_serial}</span>
+		{/if}
+		{#if task?.seal_number && (task.seal_place ?? '').toLowerCase().includes('клеммная крышка')}
+			<span>Пломба: {task.seal_number}</span>
+		{/if}
+	</div>
 {/snippet}
 
 {#snippet instrumentalConclusion()}
@@ -1130,6 +1122,7 @@
 				{#if task.energy_object_code}
 					<div class="mt-1 text-sm font-medium text-muted-foreground">№ ЭО: {task.energy_object_code}</div>
 				{/if}
+				{@render taskPuMeta()}
 				{#if phones.length}
 					<div class="mt-1 flex flex-wrap gap-x-3 gap-y-1">
 						{#each phones as ph}
@@ -1214,6 +1207,7 @@
 				{#if task.energy_object_code}
 					<div class="mt-1 text-sm font-medium text-muted-foreground">№ ЭО: {task.energy_object_code}</div>
 				{/if}
+				{@render taskPuMeta()}
 			</div>
 			<div class="mb-1 grid grid-cols-2 gap-1">
 				<button class="h-14 rounded-lg border px-3 text-sm font-semibold {entryFound ? barTone('success') : barTone('failure')}" onclick={tapFound}>
@@ -1731,9 +1725,14 @@
 								<span class="shrink-0 text-sm font-semibold">Составлен акт</span>
 								<span class="line-clamp-2 text-right text-xs text-muted-foreground">{actLabel(report.acts)}</span>
 							</div>
-							<Button variant="outline" class="w-full" onclick={takeActPhoto}>
-								{actPhotoTaken ? '✓ Фото акта' : 'Добавить фото акта'}
-							</Button>
+							<div class="flex gap-2">
+								<Button variant="outline" class="flex-1" onclick={takeActPhoto}>
+									{actPhotoTaken ? '✓ Фото акта' : 'Добавить фото акта'}
+								</Button>
+								{#if !actPhotoTaken}
+									<Button variant="ghost" class="flex-1" onclick={showReport}>Пропустить</Button>
+								{/if}
+							</div>
 						</div>
 					{/if}
 				{/if}
@@ -1817,7 +1816,6 @@
 							<span class="line-clamp-2 text-right text-xs text-muted-foreground">{actLabel(report.acts)}</span>
 						</button>
 					{/if}
-					{@render meterSummary()}
 					<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
 						<span class="shrink-0 text-sm font-semibold">Выполнена работа</span>
 						<span class="line-clamp-2 text-right text-xs text-muted-foreground">{workDone}</span>
@@ -1898,7 +1896,6 @@
 						<span class="line-clamp-2 text-right text-xs text-muted-foreground">{actLabel(report.acts)}</span>
 					</button>
 				{/if}
-				{@render meterSummary()}
 				<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
 					<span class="shrink-0 text-sm font-semibold">Выполнена работа</span>
 					<span class="line-clamp-2 text-right text-xs text-muted-foreground">{workDone}</span>
