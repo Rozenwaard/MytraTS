@@ -1060,15 +1060,12 @@
 {/snippet}
 
 {#snippet taskPuMeta()}
-	<div class="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-sm font-medium text-muted-foreground">
+	<div class="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-base font-medium text-muted-foreground">
 		{#if task?.meter_model}
 			<span>Тип ПУ: {task.meter_model}</span>
 		{/if}
 		{#if task?.meter_serial}
 			<span>№ ПУ: {task.meter_serial}</span>
-		{/if}
-		{#if task?.seal_number && (task.seal_place ?? '').toLowerCase().includes('клеммная крышка')}
-			<span>Пломба: {task.seal_number}</span>
 		{/if}
 	</div>
 {/snippet}

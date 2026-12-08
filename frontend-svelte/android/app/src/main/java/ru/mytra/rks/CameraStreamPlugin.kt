@@ -191,7 +191,7 @@ class CameraStreamPlugin : Plugin() {
             zoomBar.addView(zPlus, LinearLayout.LayoutParams(dp(56), dp(44)))
             zoomBar.addView(zMinus, LinearLayout.LayoutParams(dp(56), dp(44)))
             val torch = Button(act)
-            torch.text = "💡"
+            torch.text = "⚡̶"
             torch.textSize = 18f
             torch.setOnClickListener { toggleTorch(torch) }
             zoomBar.addView(torch, LinearLayout.LayoutParams(dp(56), dp(44)))
@@ -329,13 +329,13 @@ class CameraStreamPlugin : Plugin() {
         }
         if (!hasFlash) return
         torchOn = !torchOn
-        btn.text = if (torchOn) "🔦" else "💡"
+        btn.text = if (torchOn) "⚡" else "⚡̶"
         btn.setBackgroundColor(if (torchOn) Color.parseColor("#FFFFB300") else Color.TRANSPARENT)
         try {
             cam.cameraControl.enableTorch(torchOn)
         } catch (e: Exception) {
             torchOn = false
-            btn.text = "💡"
+            btn.text = "⚡̶"
             btn.setBackgroundColor(Color.TRANSPARENT)
         }
     }
