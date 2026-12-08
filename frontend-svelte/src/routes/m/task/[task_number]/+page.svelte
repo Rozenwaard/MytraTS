@@ -1118,7 +1118,7 @@
 				<div class="text-sm font-semibold">{task.subscriber_name ?? '—'}</div>
 				<div class="text-xs text-muted-foreground">{task.address ?? '—'}</div>
 				{#if task.energy_object_code}
-					<div class="mt-1 text-sm font-medium text-muted-foreground">№ ЭО: {task.energy_object_code}</div>
+					<div class="mt-1 text-base font-medium text-muted-foreground">№ ЭО: {task.energy_object_code}</div>
 				{/if}
 				{@render taskPuMeta()}
 				{#if phones.length}
@@ -1203,7 +1203,7 @@
 				<div class="text-sm font-semibold">{task.subscriber_name ?? '—'}</div>
 				<div class="text-xs text-muted-foreground">{task.address ?? '—'}</div>
 				{#if task.energy_object_code}
-					<div class="mt-1 text-sm font-medium text-muted-foreground">№ ЭО: {task.energy_object_code}</div>
+					<div class="mt-1 text-base font-medium text-muted-foreground">№ ЭО: {task.energy_object_code}</div>
 				{/if}
 				{@render taskPuMeta()}
 			</div>
@@ -1728,7 +1728,7 @@
 									{actPhotoTaken ? '✓ Фото акта' : 'Добавить фото акта'}
 								</Button>
 								{#if !actPhotoTaken}
-									<Button variant="ghost" class="flex-1" onclick={() => { actPhotoSkipped = true; showReport(); }}>Пропустить</Button>
+									<Button variant="outline" class="flex-1 border-blue-300 bg-blue-50 text-blue-900" onclick={() => { actPhotoSkipped = true; showReport(); }}>Пропустить</Button>
 								{/if}
 							</div>
 						</div>

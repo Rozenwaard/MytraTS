@@ -191,9 +191,9 @@ class CameraStreamPlugin : Plugin() {
             zoomBar.addView(zPlus, LinearLayout.LayoutParams(dp(56), dp(44)))
             zoomBar.addView(zMinus, LinearLayout.LayoutParams(dp(56), dp(44)))
             val torch = Button(act)
-            torch.text = "⚡̶"
-            torch.textSize = 18f
+            torch.text = ""
             torch.setOnClickListener { toggleTorch(torch) }
+            setTorchIcon(torch, false)
             zoomBar.addView(torch, LinearLayout.LayoutParams(dp(56), dp(44)))
             ov.addView(zoomBar, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -320,6 +320,12 @@ class CameraStreamPlugin : Plugin() {
         cam.cameraControl.startFocusAndMetering(action)
     }
 
+    private fun setTorchIcon(btn: Button, on: Boolean) {
+        val id = if (on) R.drawable.ic_zap else R.drawable.ic_zap_off
+        val d = ContextCompat.getDrawable(context, id)
+        btn.setCompoundDrawablesWithIntrinsicBounds(null, d, null, null)
+    }
+
     private fun toggleTorch(btn: Button) {
         val cam = camera ?: return
         val hasFlash = try {
@@ -329,13 +335,13 @@ class CameraStreamPlugin : Plugin() {
         }
         if (!hasFlash) return
         torchOn = !torchOn
-        btn.text = if (torchOn) "⚡" else "⚡̶"
+        setTorchIcon(btn, torchOn)
         btn.setBackgroundColor(if (torchOn) Color.parseColor("#FFFFB300") else Color.TRANSPARENT)
         try {
             cam.cameraControl.enableTorch(torchOn)
         } catch (e: Exception) {
             torchOn = false
-            btn.text = "⚡̶"
+            setTorchIcon(btn, false)
             btn.setBackgroundColor(Color.TRANSPARENT)
         }
     }
