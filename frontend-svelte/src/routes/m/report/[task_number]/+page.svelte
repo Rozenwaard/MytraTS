@@ -26,12 +26,11 @@
 	let photoOffsetY = $state(0);
 	let actPrompt = $state(false);
 	let actUploading = $state(false);
+	let photoSrc = $state<Record<number, string>>({});
 
 	const doneEntry = $derived(getDoneTasks().find((d) => d.task_number === taskNumber));
 
 	const BARS: [string, string][] = [
-		['result', 'Результат'],
-		['status', 'Статус'],
 		['done_day', 'Дата работ'],
 		['object_detected', 'Объект найден'],
 		['object_present', 'Объект в наличии'],
@@ -100,6 +99,29 @@
 		return `${mobileApiUrl(p.url)}?token=${encodeURIComponent(getToken() ?? '')}`;
 	}
 
+	// Прямой <img src="http://..."> в WebView блокируется (mixed content),
+	// поэтому тянем фото через fetch и показываем как blob-URL.
+	async function loadPhotoBlobs() {
+		const next: Record<number, string> = {};
+		for (const p of photos) {
+			try {
+				const res = await fetch(photoUrl(p));
+				if (!res.ok) continue;
+				next[p.id] = URL.createObjectURL(await res.blob());
+			} catch {
+				/* пропускаем битое фото */
+			}
+		}
+		for (const u of Object.values(photoSrc)) {
+			try {
+				URL.revokeObjectURL(u);
+			} catch {
+				/* ignore */
+			}
+		}
+		photoSrc = next;
+	}
+
 	function stepPhoto(delta: number) {
 		if (photoIndex == null || photos.length === 0) return;
 		photoIndex = (photoIndex + delta + photos.length) % photos.length;
@@ -127,6 +149,7 @@
 				try {
 					const ph = await mobileApi<{ photos: Photo[] }>(`/api/m/1/tasks/${encodeURIComponent(taskNumber)}/photos`);
 					photos = ph.photos ?? [];
+					await loadPhotoBlobs();
 				} catch {
 					/* фото не подтянулись — не критично */
 				}
@@ -151,6 +174,7 @@
 			]);
 			report = rep.report;
 			photos = ph.photos ?? [];
+			void loadPhotoBlobs();
 		} catch (err) {
 			error = err instanceof MobileApiError ? err.message : 'Ошибка загрузки отчёта';
 		} finally {
@@ -195,7 +219,7 @@
 			<div class="grid grid-cols-3 gap-2">
 				{#each photos as photo, i (photo.id)}
 					<button class="overflow-hidden rounded-lg border bg-muted/30" onclick={() => (photoIndex = i)}>
-						<img src={photoUrl(photo)} alt={photoLabel(photo.photo_type)} class="h-28 w-full object-cover" loading="lazy" />
+						<img src={photoSrc[photo.id]} alt={photoLabel(photo.photo_type)} class="h-28 w-full object-cover" loading="lazy" />
 					</button>
 				{/each}
 			</div>
@@ -214,7 +238,7 @@
 		</div>
 		<div class="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden px-16 py-2" onwheel={wheelPhoto}>
 			<img
-				src={photoUrl(photos[photoIndex])}
+				src={photoSrc[photos[photoIndex].id]}
 				alt={photoLabel(photos[photoIndex].photo_type)}
 				class="relative z-10 max-h-full max-w-full cursor-zoom-in object-contain transition-transform"
 				style="transform: translateY({photoOffsetY}px) scale({photoZoom})"

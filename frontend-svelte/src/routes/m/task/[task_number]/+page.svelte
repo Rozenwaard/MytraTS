@@ -1061,7 +1061,7 @@
 {/snippet}
 
 {#snippet taskPuMeta()}
-	<div class="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-base font-medium text-muted-foreground">
+	<div class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-base font-medium text-muted-foreground">
 		{#if task?.meter_model}
 			<span>Тип ПУ: {task.meter_model}</span>
 		{/if}
@@ -1115,8 +1115,8 @@
 				{/each}
 			</div>
 			<div class="mb-3">
-				<div class="text-sm font-semibold">{task.subscriber_name ?? '—'}</div>
-				<div class="text-xs text-muted-foreground">{task.address ?? '—'}</div>
+				<div class="text-base font-semibold">{task.subscriber_name ?? '—'}</div>
+				<div class="text-sm text-muted-foreground">{task.address ?? '—'}</div>
 				{#if task.energy_object_code}
 					<div class="mt-1 text-base font-medium text-muted-foreground">№ ЭО: {task.energy_object_code}</div>
 				{/if}
@@ -1200,8 +1200,8 @@
 				{/each}
 			</div>
 			<div class="mb-3">
-				<div class="text-sm font-semibold">{task.subscriber_name ?? '—'}</div>
-				<div class="text-xs text-muted-foreground">{task.address ?? '—'}</div>
+				<div class="text-base font-semibold">{task.subscriber_name ?? '—'}</div>
+				<div class="text-sm text-muted-foreground">{task.address ?? '—'}</div>
 				{#if task.energy_object_code}
 					<div class="mt-1 text-base font-medium text-muted-foreground">№ ЭО: {task.energy_object_code}</div>
 				{/if}
@@ -1536,7 +1536,7 @@
 								? `Самовольная замена · ${report.meter_admission_result || '—'}`
 								: report.meter_branch === 'new_vpu'
 									? 'Установлен новый ВПУ'
-									: 'Соответствует ранее допущенному в эксплуатацию'}
+									: 'Соответствует записи в БД'}
 					</span>
 				</button>
 			{/if}
