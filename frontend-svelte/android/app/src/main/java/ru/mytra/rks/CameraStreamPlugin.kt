@@ -61,6 +61,8 @@ class CameraStreamPlugin : Plugin() {
     private var zoomLabel: TextView? = null
     private var zoomPlus: Button? = null
     private var zoomMinus: Button? = null
+    private var torchButton: Button? = null
+    private var torchOn = false
     private var scaleDetector: ScaleGestureDetector? = null
     private var confirmView: FrameLayout? = null
     private var currentZoom = 1f
@@ -188,12 +190,18 @@ class CameraStreamPlugin : Plugin() {
             zoomBar.addView(zLabel)
             zoomBar.addView(zPlus, LinearLayout.LayoutParams(dp(56), dp(44)))
             zoomBar.addView(zMinus, LinearLayout.LayoutParams(dp(56), dp(44)))
+            val torch = Button(act)
+            torch.text = "💡"
+            torch.textSize = 18f
+            torch.setOnClickListener { toggleTorch(torch) }
+            zoomBar.addView(torch, LinearLayout.LayoutParams(dp(56), dp(44)))
             ov.addView(zoomBar, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = dp(10) })
             zoomLabel = zLabel
             zoomPlus = zPlus
             zoomMinus = zMinus
+            torchButton = torch
 
             scaleDetector = ScaleGestureDetector(act, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
                 override fun onScale(detector: ScaleGestureDetector): Boolean {
@@ -312,6 +320,26 @@ class CameraStreamPlugin : Plugin() {
         cam.cameraControl.startFocusAndMetering(action)
     }
 
+    private fun toggleTorch(btn: Button) {
+        val cam = camera ?: return
+        val hasFlash = try {
+            cam.cameraInfo.hasFlashUnit()
+        } catch (e: Exception) {
+            false
+        }
+        if (!hasFlash) return
+        torchOn = !torchOn
+        btn.text = if (torchOn) "🔦" else "💡"
+        btn.setBackgroundColor(if (torchOn) Color.parseColor("#FFFFB300") else Color.TRANSPARENT)
+        try {
+            cam.cameraControl.enableTorch(torchOn)
+        } catch (e: Exception) {
+            torchOn = false
+            btn.text = "💡"
+            btn.setBackgroundColor(Color.TRANSPARENT)
+        }
+    }
+
     private fun capturePhoto() {
         if (capturing) return
         capturing = true
@@ -373,6 +401,11 @@ class CameraStreamPlugin : Plugin() {
         val act = activity ?: return
         act.runOnUiThread {
             try {
+                if (torchOn) camera?.cameraControl?.enableTorch(false)
+            } catch (_: Exception) {
+            }
+            torchOn = false
+            try {
                 cameraProvider?.unbindAll()
             } catch (_: Exception) {
             }
@@ -383,6 +416,7 @@ class CameraStreamPlugin : Plugin() {
             zoomLabel = null
             zoomPlus = null
             zoomMinus = null
+            torchButton = null
             scaleDetector = null
             confirmView = null
             currentZoom = 1f
