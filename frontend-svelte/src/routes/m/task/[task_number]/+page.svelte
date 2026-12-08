@@ -960,6 +960,20 @@
 		leaveTask();
 	}
 
+	// Автосохранение прогресса при сворачивании приложения / уходе со страницы.
+	$effect(() => {
+		const save = () => saveProgress();
+		const onVis = () => {
+			if (document.visibilityState === 'hidden') saveProgress();
+		};
+		document.addEventListener('visibilitychange', onVis);
+		window.addEventListener('pagehide', save);
+		return () => {
+			document.removeEventListener('visibilitychange', onVis);
+			window.removeEventListener('pagehide', save);
+		};
+	});
+
 	function actLabel(value: string): string {
 		if (!value) return '—';
 		return value.startsWith('Акт') ? value : `Акт ${value}`;
@@ -1040,9 +1054,31 @@
 	<div class="mt-1 flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone('success')}">
 		<span class="shrink-0 text-sm font-semibold">Пломбы</span>
 		<span class="text-right text-xs text-muted-foreground">
-			{sealRows.length} шт. · {sealRows.map((x) => x.number).filter(Boolean).join(', ') || '—'}
+			{sealRows.map((x) => [x.place, x.number].filter(Boolean).join(' ')).filter(Boolean).join(', ') || '—'}
 		</span>
 	</div>
+{/snippet}
+
+{#snippet meterSummary()}
+	{#if report.meter_serial_number || task?.meter_serial}
+		<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone('neutral')}">
+			<span class="shrink-0 text-sm font-semibold">Номер ПУ</span>
+			<span class="text-right text-xs text-muted-foreground">{report.meter_serial_number || task?.meter_serial || '—'}</span>
+		</div>
+	{/if}
+	{#if report.meter_model || task?.meter_model}
+		<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone('neutral')}">
+			<span class="shrink-0 text-sm font-semibold">Тип ПУ</span>
+			<span class="text-right text-xs text-muted-foreground">{report.meter_model || task?.meter_model || '—'}</span>
+		</div>
+	{/if}
+	{@const klemSeals = sealRows.filter((s) => s.place === 'Клеммная крышка ПУ' && s.number)}
+	{#if klemSeals.length}
+		<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone('neutral')}">
+			<span class="shrink-0 text-sm font-semibold">Номер пломбы</span>
+			<span class="text-right text-xs text-muted-foreground">{klemSeals.map((s) => s.number).join(', ')}</span>
+		</div>
+	{/if}
 {/snippet}
 
 {#snippet instrumentalConclusion()}
@@ -1781,6 +1817,7 @@
 							<span class="line-clamp-2 text-right text-xs text-muted-foreground">{actLabel(report.acts)}</span>
 						</button>
 					{/if}
+					{@render meterSummary()}
 					<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
 						<span class="shrink-0 text-sm font-semibold">Выполнена работа</span>
 						<span class="line-clamp-2 text-right text-xs text-muted-foreground">{workDone}</span>
@@ -1861,6 +1898,7 @@
 						<span class="line-clamp-2 text-right text-xs text-muted-foreground">{actLabel(report.acts)}</span>
 					</button>
 				{/if}
+				{@render meterSummary()}
 				<div class="flex h-14 items-center justify-between gap-3 rounded-lg border px-3 {barTone(report.acts === 'недопуска' ? 'failure' : 'success')}">
 					<span class="shrink-0 text-sm font-semibold">Выполнена работа</span>
 					<span class="line-clamp-2 text-right text-xs text-muted-foreground">{workDone}</span>

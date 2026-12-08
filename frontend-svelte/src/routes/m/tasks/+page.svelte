@@ -125,9 +125,38 @@
 		return m ? `${m[3]}.${m[2]}` : value;
 	}
 
+	function parseAddress(addr: string): { street: string; house: number; apt: number } {
+		const s = addr ?? '';
+		let street = '';
+		const mStreet = /ул\.\s*([^,]+?)(?=\s*(?:,|$))/i.exec(s);
+		if (mStreet) street = mStreet[1].trim();
+		// «ул. Лесная д. 17» без запятой после улицы
+		if (!street) {
+			const m2 = /ул\.\s*([^,]+)/i.exec(s);
+			if (m2) street = m2[1].trim();
+		}
+		const mHouse = /(?:дом|д\.)\s*(\d+)/i.exec(s);
+		const house = mHouse ? parseInt(mHouse[1], 10) : 0;
+		const mApt = /кв\.\s*(\d+)/i.exec(s);
+		const apt = mApt ? parseInt(mApt[1], 10) : 0;
+		return { street, house, apt };
+	}
+
+	function cmpAddress(a: MobileTask, b: MobileTask): number {
+		const sa = a.admin_district ?? '';
+		const sb = b.admin_district ?? '';
+		if (sa !== sb) return sa.localeCompare(sb, 'ru');
+		const pa = parseAddress(a.address ?? '');
+		const pb = parseAddress(b.address ?? '');
+		if (pa.street !== pb.street) return pa.street.localeCompare(pb.street, 'ru');
+		if (pa.house !== pb.house) return pa.house - pb.house;
+		if (pa.apt !== pb.apt) return pa.apt - pb.apt;
+		return (a.task_number ?? '').localeCompare(b.task_number ?? '');
+	}
+
 	const filtered = $derived.by(() => {
 		const q = search.trim().toLowerCase();
-		return visibleTasks.filter((t) => {
+		const arr = visibleTasks.filter((t) => {
 			if (workFilter && t.work_type !== workFilter) return false;
 			if (districtFilter && t.admin_district !== districtFilter) return false;
 			if (tagFilter && !(t.tags ?? []).includes(tagFilter)) return false;
@@ -139,6 +168,7 @@
 				.toLowerCase()
 				.includes(q);
 		});
+		return arr.sort(cmpAddress);
 	});
 
 	onMount(() => {
