@@ -23,6 +23,7 @@
 	let error = $state('');
 	let photoIndex = $state<number | null>(null);
 	let photoZoom = $state(1);
+	let photoOffsetX = $state(0);
 	let photoOffsetY = $state(0);
 	let actPrompt = $state(false);
 	let actUploading = $state(false);
@@ -122,16 +123,78 @@
 		photoSrc = next;
 	}
 
-	function stepPhoto(delta: number) {
-		if (photoIndex == null || photos.length === 0) return;
-		photoIndex = (photoIndex + delta + photos.length) % photos.length;
+	function resetView() {
 		photoZoom = 1;
+		photoOffsetX = 0;
 		photoOffsetY = 0;
 	}
 
-	function togglePhotoZoom() {
-		photoZoom = photoZoom > 1 ? 1 : 2;
-		photoOffsetY = 0;
+	function stepPhoto(delta: number) {
+		if (photoIndex == null || photos.length === 0) return;
+		photoIndex = (photoIndex + delta + photos.length) % photos.length;
+		resetView();
+	}
+
+	let gStart: { x: number; y: number; t: number } | null = null;
+	let gPinch: { dist: number; zoom: number } | null = null;
+	let gPan: { x: number; y: number; ox: number; oy: number } | null = null;
+
+	function onPhotoTouchStart(e: TouchEvent) {
+		if ((e.target as HTMLElement).closest('button')) return;
+		if (e.touches.length === 2) {
+			const a = e.touches[0];
+			const b = e.touches[1];
+			gPinch = { dist: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), zoom: photoZoom };
+			gStart = null;
+			gPan = null;
+		} else if (e.touches.length === 1) {
+			const t = e.touches[0];
+			gStart = { x: t.clientX, y: t.clientY, t: Date.now() };
+			gPan = photoZoom > 1 ? { x: t.clientX, y: t.clientY, ox: photoOffsetX, oy: photoOffsetY } : null;
+		}
+	}
+
+	function onPhotoTouchMove(e: TouchEvent) {
+		if ((e.target as HTMLElement).closest('button')) return;
+		if (e.touches.length === 2 && gPinch) {
+			const a = e.touches[0];
+			const b = e.touches[1];
+			const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+			photoZoom = Math.min(5, Math.max(1, gPinch.zoom * (dist / (gPinch.dist || 1))));
+			if (photoZoom <= 1) {
+				photoOffsetX = 0;
+				photoOffsetY = 0;
+			}
+			e.preventDefault();
+		} else if (e.touches.length === 1 && gPan) {
+			photoOffsetX = gPan.ox + (e.touches[0].clientX - gPan.x);
+			photoOffsetY = gPan.oy + (e.touches[0].clientY - gPan.y);
+			e.preventDefault();
+		}
+	}
+
+	function onPhotoTouchEnd(e: TouchEvent) {
+		if (e.touches.length > 0) return;
+		if (gPinch) {
+			gPinch = null;
+			gStart = null;
+			gPan = null;
+			return;
+		}
+		if (gStart) {
+			const t = e.changedTouches[0];
+			const dx = (t?.clientX ?? gStart.x) - gStart.x;
+			const dy = (t?.clientY ?? gStart.y) - gStart.y;
+			const dt = Date.now() - gStart.t;
+			if (photoZoom <= 1 && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+				stepPhoto(dx < 0 ? 1 : -1);
+			} else if (Math.abs(dx) < 12 && Math.abs(dy) < 12 && dt < 300) {
+				if (photoZoom > 1) resetView();
+				else photoZoom = 2;
+			}
+			gStart = null;
+			gPan = null;
+		}
 	}
 
 	function wheelPhoto(e: WheelEvent) {
@@ -228,29 +291,56 @@
 </div>
 
 {#if photoIndex != null && photos[photoIndex]}
-	<button type="button" class="fixed inset-0 z-[60] bg-black/80" aria-label="Закрыть фото" onclick={() => (photoIndex = null)}></button>
-	<div class="fixed inset-0 z-[70] flex flex-col bg-black/95">
-		<div class="relative h-12 shrink-0 text-white">
-			<span class="absolute left-[25vw] top-1/2 -translate-y-1/2 text-base font-semibold">{photoIndex + 1}/{photos.length}</span>
-			<Button variant="secondary" size="icon" class="absolute right-[25vw] top-1/2 -translate-y-1/2" onclick={() => (photoIndex = null)} aria-label="Закрыть">
-				<X class="size-5" />
-			</Button>
+	<div class="fixed inset-0 z-[80] flex flex-col bg-black/95">
+		<div class="relative flex h-14 shrink-0 items-center justify-between px-3 text-white">
+			<span class="text-base font-semibold">{photoIndex + 1}/{photos.length}</span>
+			<button
+				type="button"
+				class="rounded-full bg-white/90 p-2 text-black"
+				onclick={() => (photoIndex = null)}
+				aria-label="Закрыть фото"
+			>
+				<X class="size-6" />
+			</button>
 		</div>
-		<div class="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden px-16 py-2" onwheel={wheelPhoto}>
+		<div
+			class="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden"
+			style="touch-action: none;"
+			ontouchstart={onPhotoTouchStart}
+			ontouchmove={onPhotoTouchMove}
+			ontouchend={onPhotoTouchEnd}
+			onwheel={wheelPhoto}
+		>
 			<img
 				src={photoSrc[photos[photoIndex].id]}
 				alt={photoLabel(photos[photoIndex].photo_type)}
-				class="relative z-10 max-h-full max-w-full cursor-zoom-in object-contain transition-transform"
-				style="transform: translateY({photoOffsetY}px) scale({photoZoom})"
-				onclick={togglePhotoZoom}
+				class="h-full w-full select-none object-contain"
+				style="transform: translate({photoOffsetX}px, {photoOffsetY}px) scale({photoZoom});"
+				draggable="false"
 			/>
 			{#if photos.length > 1}
-				<Button variant="secondary" size="icon" class="absolute left-[25vw] top-1/2 size-12 -translate-y-1/2" onclick={() => stepPhoto(-1)} aria-label="Предыдущее фото">
-					<ChevronLeft class="size-10" />
-				</Button>
-				<Button variant="secondary" size="icon" class="absolute right-[25vw] top-1/2 size-12 -translate-y-1/2" onclick={() => stepPhoto(1)} aria-label="Следующее фото">
-					<ChevronRight class="size-10" />
-				</Button>
+				<button
+					type="button"
+					class="absolute left-2 top-1/2 z-20 -translate-y-1/2 rounded-full bg-black/60 p-2 text-white"
+					onclick={(e) => {
+						e.stopPropagation();
+						stepPhoto(-1);
+					}}
+					aria-label="Предыдущее фото"
+				>
+					<ChevronLeft class="size-8" />
+				</button>
+				<button
+					type="button"
+					class="absolute right-2 top-1/2 z-20 -translate-y-1/2 rounded-full bg-black/60 p-2 text-white"
+					onclick={(e) => {
+						e.stopPropagation();
+						stepPhoto(1);
+					}}
+					aria-label="Следующее фото"
+				>
+					<ChevronRight class="size-8" />
+				</button>
 			{/if}
 		</div>
 	</div>

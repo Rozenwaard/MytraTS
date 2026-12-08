@@ -98,9 +98,6 @@
 
 <div class="p-4 pb-24">
 	<div class="mb-4 flex items-center gap-2">
-		<button class="rounded-full border border-slate-300 bg-white/95 p-2" onclick={() => goto('/m/tasks')} aria-label="Назад">
-			<ChevronLeft class="size-5" />
-		</button>
 		<h1 class="text-lg font-semibold">Календарь</h1>
 	</div>
 
@@ -187,3 +184,10 @@
 		{/if}
 	{/if}
 </div>
+
+<button
+	class="fixed bottom-4 left-4 z-50 inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white/95 px-5 py-3 text-sm font-semibold text-slate-900 shadow-lg"
+	onclick={() => goto('/m/tasks')}
+>
+	<ChevronLeft class="size-4" /> Назад
+</button>
