@@ -164,6 +164,7 @@
 		screen = 'point';
 	}
 	let actPhotoTaken = $state(false);
+	let actPhotoSkipped = $state(false);
 	let actNoticeAcknowledged = $state(false);
 	let photoBusy = false;
 	let started = $state(false);
@@ -866,7 +867,7 @@
 		};
 		try {
 			await mobileApi('/api/m/1/reports', { method: 'POST', body: JSON.stringify(payload) });
-			if (task && result === 'успешно') addDoneTask(task, normTotal);
+			if (task && result === 'успешно') addDoneTask(task, normTotal, actPhotoSkipped);
 			clearProgress();
 			await goto('/m/tasks');
 		} catch (err) {
@@ -881,7 +882,7 @@
 			} else {
 				// сетевая ошибка — сохраняем в офлайн-очередь
 				await enqueueReport(payload);
-				if (task && result === 'успешно') addDoneTask(task, normTotal);
+				if (task && result === 'успешно') addDoneTask(task, normTotal, actPhotoSkipped);
 				submitting = false;
 				await goto('/m/tasks');
 			}
@@ -1727,7 +1728,7 @@
 									{actPhotoTaken ? '✓ Фото акта' : 'Добавить фото акта'}
 								</Button>
 								{#if !actPhotoTaken}
-									<Button variant="ghost" class="flex-1" onclick={showReport}>Пропустить</Button>
+									<Button variant="ghost" class="flex-1" onclick={() => { actPhotoSkipped = true; showReport(); }}>Пропустить</Button>
 								{/if}
 							</div>
 						</div>

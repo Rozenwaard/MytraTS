@@ -173,6 +173,9 @@
 							<div class="flex items-center gap-1.5">
 								<span class="rounded-full bg-muted px-2 py-0.5 text-[12px] text-muted-foreground">{d.task_number}</span>
 								<span class="rounded-full border border-[#85956e] bg-[#85956e] px-2 py-0.5 text-[12px] font-semibold text-white">{d.task.customer || 'РЛЭ'}</span>
+								{#if d.actPhotoMissing}
+									<span class="rounded-full bg-orange-500 px-2 py-0.5 text-[12px] font-bold text-white">А</span>
+								{/if}
 							</div>
 							<div class="mt-1 text-sm font-semibold">{displayWorkType(d.task.work_type)}</div>
 							<div class="text-xs text-muted-foreground">{d.task.subscriber_name || '—'}</div>

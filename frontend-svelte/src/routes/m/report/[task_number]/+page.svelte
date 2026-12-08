@@ -4,6 +4,9 @@
 	import { onMount } from 'svelte';
 	import { getToken } from '$lib/mobile/auth.svelte';
 	import { mobileApi, mobileApiUrl, MobileApiError } from '$lib/mobile/client';
+	import { getDoneTasks, markActPhotoUploaded } from '$lib/mobile/doneCache';
+	import { takePhoto } from '$lib/mobile/photo';
+	import { getPosition } from '$lib/mobile/geo';
 	import { Button } from '$lib/components/ui/button';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
@@ -21,6 +24,10 @@
 	let photoIndex = $state<number | null>(null);
 	let photoZoom = $state(1);
 	let photoOffsetY = $state(0);
+	let actPrompt = $state(false);
+	let actUploading = $state(false);
+
+	const doneEntry = $derived(getDoneTasks().find((d) => d.task_number === taskNumber));
 
 	const BARS: [string, string][] = [
 		['result', 'Результат'],
@@ -110,6 +117,28 @@
 		photoOffsetY = Math.min(800, Math.max(-800, photoOffsetY - e.deltaY));
 	}
 
+	async function uploadActPhoto() {
+		actUploading = true;
+		try {
+			const geo = await getPosition();
+			const p = await takePhoto(crypto.randomUUID(), taskNumber, doneEntry?.task ?? null, geo, 'act');
+			if (p) {
+				markActPhotoUploaded(taskNumber);
+				try {
+					const ph = await mobileApi<{ photos: Photo[] }>(`/api/m/1/tasks/${encodeURIComponent(taskNumber)}/photos`);
+					photos = ph.photos ?? [];
+				} catch {
+					/* фото не подтянулись — не критично */
+				}
+			}
+		} catch (e) {
+			error = e instanceof Error ? e.message : 'Ошибка фото';
+		} finally {
+			actUploading = false;
+			actPrompt = false;
+		}
+	}
+
 	onMount(async () => {
 		if (!getToken()) {
 			goto('/m/login');
@@ -126,6 +155,8 @@
 			error = err instanceof MobileApiError ? err.message : 'Ошибка загрузки отчёта';
 		} finally {
 			loading = false;
+			const entry = getDoneTasks().find((d) => d.task_number === taskNumber);
+			if (entry?.actPhotoMissing) actPrompt = true;
 		}
 	});
 </script>
@@ -197,6 +228,20 @@
 					<ChevronRight class="size-10" />
 				</Button>
 			{/if}
+		</div>
+	</div>
+{/if}
+
+{#if actPrompt}
+	<div class="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-4">
+		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-5 py-4 shadow-2xl" role="dialog" aria-modal="true">
+			<div class="flex items-center justify-between gap-3">
+				<p class="text-lg font-semibold leading-tight">Добавить фото акта?</p>
+				<div class="flex shrink-0 items-center gap-2">
+					<Button variant="outline" size="sm" onclick={() => (actPrompt = false)}>Нет</Button>
+					<Button size="sm" disabled={actUploading} onclick={uploadActPhoto}>{actUploading ? '…' : 'Да'}</Button>
+				</div>
+			</div>
 		</div>
 	</div>
 {/if}

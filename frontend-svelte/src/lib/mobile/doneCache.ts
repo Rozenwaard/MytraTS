@@ -8,6 +8,7 @@ export interface DoneTask {
 	task_number: string;
 	completed_at: string; // ISO
 	task: MobileTask;
+	actPhotoMissing?: boolean;
 }
 
 const KEY = 'rks.cache.done';
@@ -67,10 +68,10 @@ function persistStats(stats: Record<string, DayStats>) {
 	}
 }
 
-export function addDoneTask(task: MobileTask, minutes = 0) {
+export function addDoneTask(task: MobileTask, minutes = 0, actPhotoMissing = false) {
 	if (!task?.task_number) return;
 	const items = loadDoneTasks().filter((e) => e.task_number !== task.task_number);
-	items.push({ task_number: task.task_number, completed_at: new Date().toISOString(), task });
+	items.push({ task_number: task.task_number, completed_at: new Date().toISOString(), task, actPhotoMissing });
 	persist(items);
 
 	const stats = loadStats();
@@ -78,6 +79,13 @@ export function addDoneTask(task: MobileTask, minutes = 0) {
 	const prev = stats[k] ?? { count: 0, minutes: 0 };
 	stats[k] = { count: prev.count + 1, minutes: Math.round((prev.minutes + (minutes || 0)) * 100) / 100 };
 	persistStats(stats);
+}
+
+export function markActPhotoUploaded(taskNumber: string) {
+	const items = loadDoneTasks().map((e) =>
+		e.task_number === taskNumber ? { ...e, actPhotoMissing: false } : e
+	);
+	persist(items);
 }
 
 export function getDoneTasks(): DoneTask[] {
