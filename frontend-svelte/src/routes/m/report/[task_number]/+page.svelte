@@ -9,7 +9,6 @@
 	import { getPosition } from '$lib/mobile/geo';
 	import { Button } from '$lib/components/ui/button';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
-	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import X from '@lucide/svelte/icons/x';
 
 	const taskNumber = $derived(page.params.task_number ?? '');
@@ -292,16 +291,10 @@
 
 {#if photoIndex != null && photos[photoIndex]}
 	<div class="fixed inset-0 z-[80] flex flex-col bg-black/95">
-		<div class="relative flex h-14 shrink-0 items-center justify-between px-3 text-white">
-			<span class="text-base font-semibold">{photoIndex + 1}/{photos.length}</span>
-			<button
-				type="button"
-				class="rounded-full bg-white/90 p-2 text-black"
-				onclick={() => (photoIndex = null)}
-				aria-label="Закрыть фото"
-			>
-				<X class="size-6" />
-			</button>
+		<div class="pointer-events-none absolute inset-x-0 top-3 z-30 flex justify-center">
+			<span class="rounded-full bg-black/60 px-4 py-1.5 text-base font-semibold text-white">
+				{photoIndex + 1}/{photos.length} · {photoLabel(photos[photoIndex].photo_type)}
+			</span>
 		</div>
 		<div
 			class="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden"
@@ -318,31 +311,15 @@
 				style="transform: translate({photoOffsetX}px, {photoOffsetY}px) scale({photoZoom});"
 				draggable="false"
 			/>
-			{#if photos.length > 1}
-				<button
-					type="button"
-					class="absolute left-2 top-1/2 z-20 -translate-y-1/2 rounded-full bg-black/60 p-2 text-white"
-					onclick={(e) => {
-						e.stopPropagation();
-						stepPhoto(-1);
-					}}
-					aria-label="Предыдущее фото"
-				>
-					<ChevronLeft class="size-8" />
-				</button>
-				<button
-					type="button"
-					class="absolute right-2 top-1/2 z-20 -translate-y-1/2 rounded-full bg-black/60 p-2 text-white"
-					onclick={(e) => {
-						e.stopPropagation();
-						stepPhoto(1);
-					}}
-					aria-label="Следующее фото"
-				>
-					<ChevronRight class="size-8" />
-				</button>
-			{/if}
 		</div>
+		<button
+			type="button"
+			class="absolute bottom-6 left-1/2 z-30 -translate-x-1/2 rounded-full bg-white/90 p-3 text-black shadow-lg"
+			onclick={() => (photoIndex = null)}
+			aria-label="Закрыть фото"
+		>
+			<X class="size-7" />
+		</button>
 	</div>
 {/if}
 
