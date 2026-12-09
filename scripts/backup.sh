@@ -13,7 +13,7 @@ set -euo pipefail
 
 DB_DIR="${DB_DIR:-/opt/mytra}"
 BK_DIR="${BK_DIR:-/opt/mytra/backups}"
-DBS=(sand mytra)
+DBS=(sand)
 
 STATE_FILE="$BK_DIR/.last_slot"
 LAST=$(cat "$STATE_FILE" 2>/dev/null || true)
