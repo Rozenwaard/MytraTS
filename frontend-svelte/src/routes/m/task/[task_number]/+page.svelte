@@ -1585,8 +1585,9 @@
 						<Button class="mt-2 w-full" onclick={goAct}>Продолжить</Button>
 					{:else if knownTariffs > 0}
 						<Button class="mt-3 w-full" onclick={() => chooseTariffs(knownTariffs)}>Продолжить</Button>
-					{:else if !isOwn}
-						<div class="mt-3 grid grid-cols-2 gap-2">
+					{:else}
+						<div class="mt-3 text-xs text-muted-foreground">Выберите число тарифов ПУ:</div>
+						<div class="mt-1 grid grid-cols-2 gap-2">
 							{#each [1, 2] as n}
 								<Button variant="outline" class="py-4 text-lg" onclick={() => chooseTariffs(n)}>
 									{n}
