@@ -258,6 +258,26 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
             own_params = {"dept_prefix": dept_prefix}
         await _ensure_own_assignees(sand_session)
 
+        # Временно: работники Всеволожского/Сертоловского в разделе РКС видят всё отделение.
+        rks_worker_depts = ("Всеволожское отделение", "Сертоловское отделение")
+        is_rks_worker_dept = bool(dept) and position in worker_positions and any(
+            dept.startswith(d) for d in rks_worker_depts)
+        if is_rks_worker_dept:
+            dp = dept.split()[0].capitalize() + "%"
+            dept_names = [r["full_name"] for r in (await db_session.execute(text(
+                "SELECT full_name FROM users WHERE dept LIKE :dp"), {"dp": dp})).mappings().all()]
+            if dept_names:
+                in_sql = ", ".join(f":rn{i}" for i in range(len(dept_names)))
+                rks_where = (f"t.task_number IN (SELECT task_number FROM rks_task_assignees "
+                             f"WHERE assignee IN ({in_sql}))")
+                rks_params = {f"rn{i}": n for i, n in enumerate(dept_names)}
+            else:
+                rks_where = "1=0"
+                rks_params = {}
+        else:
+            rks_where = "t.task_number IN (SELECT task_number FROM rks_task_assignees WHERE assignee = :fn)"
+            rks_params = {"fn": full_name}
+
         rows = (await sand_session.execute(text(
             "SELECT t.*, p.meter_serial, p.address, p.meter_model, p.phase, p.admin_district, p.lat, p.lng, p.coord_source, "
             "c.consumer_name, c.contract_number, c.energy_object_code, c.fl_yul, c.phone, "
@@ -268,9 +288,9 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
             "FROM rks_task t "
             "JOIN rks_consumer_point p ON p.id = t.point_id "
             "JOIN rks_consumer c ON c.id = p.consumer_id "
-            "WHERE t.task_number IN (SELECT task_number FROM rks_task_assignees WHERE assignee = :fn) "
+            "WHERE " + rks_where + " "
             "AND t.status IN (:st1, :st2, :st3) ORDER BY t.id"),
-            {"fn": full_name, "st1": STATUS_ASSIGNED, "st2": STATUS_MP, "st3": STATUS_IN_WORK})).mappings().all()
+            {**rks_params, "st1": STATUS_ASSIGNED, "st2": STATUS_MP, "st3": STATUS_IN_WORK})).mappings().all()
 
         assigned_tns = [r["task_number"] for r in rows if r["status"] == STATUS_ASSIGNED]
         if assigned_tns:
