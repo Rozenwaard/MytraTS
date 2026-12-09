@@ -17,30 +17,53 @@ from services.inbound import FULL_DEPT  # noqa: E402
 INBOUND = Path(os.environ.get('INBOUND_DB', ROOT / 'inbound.db'))
 SAND = Path(os.environ.get('SAND_DB', ROOT / 'sand.db'))
 
-# район (нормализованный) -> короткое отделение
+# район (нормализованный) -> короткое отделение — Ленинградская область (17 районов).
 DISTRICT_DEPT = {
-    'гатчинский': 'Гатчина',
-    'ломоносовский': 'Петродворец',
-    'выборгский': 'Выборг',
-    'волховский': 'Новая Ладога',
-    'волосовский': 'Кингисепп',
-    'приозерский': 'Приозерск',
-    'тосненский': 'Тосно',
-    'кировский': 'Тосно',
-    'подпорожский': 'Новая Ладога',
-    'лодейнопольский': 'Новая Ладога',
-    'лужский': 'Луга',
-    'кингисеппский': 'Кингисепп',
-    'сланцевский': 'Кингисепп',
     'всеволожский': 'Всеволожск',
+    'выборгский': 'Выборг',
+    'гатчинский': 'Гатчина',
+    'кингисеппский': 'Кингисепп',
+    'волосовский': 'Кингисепп',
+    'сланцевский': 'Кингисепп',
+    'лужский': 'Луга',
+    'волховский': 'Новая Ладога',
+    'лодейнопольский': 'Новая Ладога',
+    'подпорожский': 'Новая Ладога',
+    'ломоносовский': 'Петродворец',
+    'приозерский': 'Приозерск',
+    'бокситогорский': 'Тихвин',
+    'тихвинский': 'Тихвин',
+    'киришский': 'Тихвин',
+    'кировский': 'Тосно',
+    'тосненский': 'Тосно',
 }
-# уточнение по поселению (внутри района)
+# Санкт-Петербург (районы) -> отделение. «Выборгский» тут Курорт, а не Выборг.
+SPB_DISTRICT_DEPT = {
+    'красногвардейский': 'Всеволожск',
+    'невский': 'Всеволожск',
+    'курортный': 'Курорт',
+    'приморский': 'Курорт',
+    'выборгский': 'Курорт',
+    'кронштадтский': 'Курорт',
+    'петродворцовый': 'Петродворец',
+    'красносельский': 'Петродворец',
+    'московский': 'Пушкин',
+    'пушкинский': 'Пушкин',
+    'колпинский': 'Пушкин',
+}
+# уточнение по поселению (внутри района): Север 1 -> Сертолово, Север 2 -> Всеволожск,
+# анклав Виллозское -> Пушкин.
 SETTLEMENT_DEPT = {
     'виллозское': 'Пушкин',
+    # Север 1 (Сертолово)
     'кузьмоловское': 'Сертолово', 'муринское': 'Сертолово', 'сертоловское': 'Сертолово',
     'токсовское': 'Сертолово', 'агалатовское': 'Сертолово', 'бугровское': 'Сертолово',
     'куйвозовское': 'Сертолово', 'лесколовское': 'Сертолово', 'новодевяткинское': 'Сертолово',
     'юкковское': 'Сертолово',
+    # Север 2 (Всеволожск)
+    'всеволожское': 'Всеволожск', 'дубровское': 'Всеволожск', 'заневское': 'Всеволожск',
+    'морозовское': 'Всеволожск', 'рахьинское': 'Всеволожск', 'свердловское': 'Всеволожск',
+    'колтушское': 'Всеволожск', 'романовское': 'Всеволожск', 'щегловское': 'Всеволожск',
 }
 
 
@@ -62,13 +85,16 @@ def district_from_address(address: str | None) -> str:
     return m.group(1) or m.group(2) or ''
 
 
-def dept_by_district(district: str | None, settlement: str | None) -> str | None:
+def dept_by_district(district: str | None, settlement: str | None, address: str | None = '') -> str | None:
     st = (settlement or '').lower().replace('ё', 'е')
     for key, dept in SETTLEMENT_DEPT.items():
         if key in st:
             return dept
     d = norm_district(district)
-    for key, dept in DISTRICT_DEPT.items():
+    src = f'{district or ""} {address or ""}'.lower().replace('ё', 'е')
+    is_spb = ('санкт-петербург' in src) or ('спб' in src)
+    table = SPB_DISTRICT_DEPT if is_spb else DISTRICT_DEPT
+    for key, dept in table.items():
         if key in d:
             return dept
     return None
@@ -76,14 +102,24 @@ def dept_by_district(district: str | None, settlement: str | None) -> str | None
 
 def create_mapping_table(con: sqlite3.Connection) -> None:
     """Справочник «район → отделение» в inbound (вкладка 2 «Деление потребителей»)."""
+    con.execute('DROP TABLE IF EXISTS district_dept')
     con.execute(
-        'CREATE TABLE IF NOT EXISTS district_dept ('
-        'district TEXT PRIMARY KEY, dept TEXT NOT NULL)')
-    con.execute('DELETE FROM district_dept')
-    for district, dept in DISTRICT_DEPT.items():
+        'CREATE TABLE district_dept ('
+        'region TEXT NOT NULL, district TEXT NOT NULL, dept TEXT NOT NULL, '
+        'PRIMARY KEY (region, district))')
+    for region, table in (('ЛО', DISTRICT_DEPT), ('СПб', SPB_DISTRICT_DEPT)):
+        for district, dept in table.items():
+            con.execute(
+                'INSERT OR REPLACE INTO district_dept (region, district, dept) VALUES (?,?,?)',
+                (region, district.capitalize(), dept))
+    # Уровень поселений (зона Всеволожск/Сертолово + анклав Виллози).
+    con.execute('DROP TABLE IF EXISTS settlement_dept')
+    con.execute(
+        'CREATE TABLE settlement_dept (settlement TEXT PRIMARY KEY, dept TEXT NOT NULL)')
+    for settlement, dept in SETTLEMENT_DEPT.items():
         con.execute(
-            'INSERT OR REPLACE INTO district_dept (district, dept) VALUES (?,?)',
-            (district.capitalize(), dept))
+            'INSERT OR REPLACE INTO settlement_dept (settlement, dept) VALUES (?,?)',
+            (settlement.capitalize(), dept))
     con.commit()
 
 
@@ -103,7 +139,7 @@ def assign(con: sqlite3.Connection, table: str, cells: dict[str, str], dry: bool
             district = district_from_address(r['address'] if 'address' in r.keys() else '')
         settlement = r['settlement'] if 'settlement' in r.keys() else None
         cur = r['department'] if 'department' in r.keys() else None
-        short = dept_by_district(district, settlement)
+        short = dept_by_district(district, settlement, r['address'] if 'address' in r.keys() else '')
         source = 'district'
         if not short:
             lat, lng = r['lat'], r['lng']
