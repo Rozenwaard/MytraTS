@@ -1,8 +1,8 @@
 #!/bin/bash
 # Ночной бэкап: два файла по кругу (A/B).
-# Слот считаем по НЕПРЕРЫВНОМУ номеру дня от эпохи (UTC), а не по дню года:
-# иначе 31.12 (%j=365, нечёт) -> 01.01 (%j=001, нечёт) дали бы два раза B подряд
-# и пропуск A. Номер дня от 1970-01-01 не сбрасывается на границе года.
+# Слот выбираем по состоянию: читаем последний слот и пишем В ДРУГОЙ.
+# Так чередование гарантировано на каждый запуск (и не зависит от календаря:
+# двойной запуск, смена года/месяца и т.п. не ломают пару «последняя/предыдущая»).
 #
 # Cron (UTC):  21 21 * * *   -> 00:21 MSK
 # Если крон не умеет CRON_TZ и сервер в MSK:  21 0 * * *
@@ -15,8 +15,9 @@ DB_DIR="${DB_DIR:-/opt/mytra}"
 BK_DIR="${BK_DIR:-/opt/mytra/backups}"
 DBS=(sand inbound mytra)
 
-EPOCH_DAY=$(( $(date -u +%s) / 86400 ))
-if [ $((EPOCH_DAY % 2)) -eq 0 ]; then SLOT=A; else SLOT=B; fi
+STATE_FILE="$BK_DIR/.last_slot"
+LAST=$(cat "$STATE_FILE" 2>/dev/null || true)
+if [ "$LAST" = "A" ]; then SLOT=B; else SLOT=A; fi
 
 mkdir -p "$BK_DIR"
 TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -28,3 +29,5 @@ for db in "${DBS[@]}"; do
   sqlite3 "$src" ".backup '$dst'"
   echo "$TS $db -> ${db}_${SLOT}.db"
 done
+
+echo "$SLOT" > "$STATE_FILE"
