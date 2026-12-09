@@ -6,8 +6,10 @@
 	import { mobileApi, MobileApiError } from '$lib/mobile/client';
 	import type { MobileTask, SyncResponse } from '$lib/mobile/types';
 	import PointMap from '$lib/components/mobile/point-map.svelte';
+	import PointPicker from '$lib/components/mobile/point-picker.svelte';
 	import { takePhoto, type TakenPhoto } from '$lib/mobile/photo';
-	import { getPosition } from '$lib/mobile/geo';
+	import { CameraStream } from '$lib/mobile/camera';
+	import { getPosition, warmPosition } from '$lib/mobile/geo';
 	import { addDoneTask } from '$lib/mobile/doneCache';
 	import { displayWorkType } from '$lib/mobile/worktype';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
@@ -20,6 +22,8 @@
 	let clientOpId = $state('');
 	let puLat = $state<number | null>(null);
 	let puLng = $state<number | null>(null);
+	let puAdjusted = $state(false);
+	let pickerOpen = $state(false);
 
 	// Основные переключатели этапа (по умолчанию «он»).
 	let addrFound = $state(true);
@@ -83,6 +87,9 @@
 		}
 		loadMobileAuth();
 		clientOpId = crypto.randomUUID();
+		// Лайфхак из рабочей мобилки: греем гео и камеру заранее, иначе первый вызов камеры долгий.
+		warmPosition();
+		void CameraStream.prewarm().catch(() => {});
 		try {
 			const data = await mobileApi<SyncResponse>('/api/m/1/sync');
 			task = data.tasks.find((t) => t.task_number === taskNumber) ?? null;
@@ -191,7 +198,7 @@
 
 			{#if outcome === 'none'}
 				<div class="p-3">
-					<div class="grid grid-cols-2 gap-2">
+					<div class="space-y-2">
 						<!-- зелёные (основные) -->
 						<div class="space-y-1">
 							<button class="flex h-14 w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {addrFound ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50'}" onclick={() => setAddr(!addrFound)} aria-pressed={addrFound}>
@@ -255,8 +262,8 @@
 				</div>
 			{:else if outcome === 'ready'}
 				<div class="p-3">
-					<div class="flex h-14 items-center justify-between gap-3 rounded-lg border border-green-300 bg-green-50 px-3">
-						<span class="shrink-0 text-base font-semibold">Объект готов к проверке</span>
+					<div class="flex h-14 items-center justify-center gap-3 rounded-lg border border-green-300 bg-green-50 px-3">
+						<span class="text-sm font-semibold">Объект готов к проведению проверки</span>
 					</div>
 				</div>
 			{:else}
@@ -273,9 +280,17 @@
 		{#if outcome === 'impossible'}
 			<div class="mt-3 rounded-xl border bg-card p-3">
 				<div class="relative z-0 rounded-lg border p-3">
-					<div class="mb-1 text-sm font-semibold">Место ПУ</div>
+					<div class="mb-1 flex items-center justify-between">
+						<span class="text-sm font-semibold">Место ПУ</span>
+						{#if puLat != null && puLng != null}
+							<button class="text-sm text-primary" onclick={() => (pickerOpen = true)}>Уточнить</button>
+						{/if}
+					</div>
 					{#if puLat != null && puLng != null}
-						<PointMap lat={puLat} lng={puLng} color="#22c55e" />
+						<PointMap lat={puLat} lng={puLng} color={puAdjusted ? '#FEA201' : '#22c55e'} />
+						{#if puAdjusted}
+							<div class="mt-1 text-xs text-amber-700">Точка уточнена</div>
+						{/if}
 					{:else}
 						<div class="text-xs text-muted-foreground">Нет координат</div>
 					{/if}
@@ -333,6 +348,20 @@
 			</div>
 		</div>
 	</div>
+{/if}
+
+{#if pickerOpen && puLat != null && puLng != null}
+	<PointPicker
+		lat={puLat}
+		lng={puLng}
+		onSave={(a, b) => {
+			puLat = a;
+			puLng = b;
+			puAdjusted = true;
+			pickerOpen = false;
+		}}
+		onClose={() => (pickerOpen = false)}
+	/>
 {/if}
 
 <button
