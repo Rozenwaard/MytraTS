@@ -162,7 +162,7 @@
 			if (tagFilter && !(t.tags ?? []).includes(tagFilter)) return false;
 			if (noNedopusk && (t.nedopusk_count ?? 0) > 0) return false;
 			if (!q) return true;
-			return [t.address, t.task_number, t.energy_object_code]
+			return [t.address, t.task_number, t.energy_object_code, t.meter_serial]
 				.filter(Boolean)
 				.join(' ')
 				.toLowerCase()
@@ -239,7 +239,7 @@
 		<div class="flex gap-2">
 			<input
 				class="min-w-0 flex-1 rounded-md border bg-background p-2 text-sm"
-				placeholder="Адрес, № задания, № ЭО"
+				placeholder="Адрес, № задания, № ЭО, № ПУ"
 				bind:value={search}
 			/>
 			<button
