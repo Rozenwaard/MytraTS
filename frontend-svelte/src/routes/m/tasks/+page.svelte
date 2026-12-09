@@ -19,6 +19,9 @@
 	let doneTasks = $state<DoneTask[]>([]);
 	let loading = $state(true);
 	let error = $state('');
+
+	// Прототип новой карточки (только если сборка с VITE_NEW_TASK_CARD=1).
+	const newTaskCard = import.meta.env.VITE_NEW_TASK_CARD === '1';
 	let refreshing = $state(false);
 	let search = $state('');
 	let workFilter = $state('');
@@ -306,11 +309,11 @@
 			{#each filtered as t (t.task_number)}
 				{@const phones = validPhones(t.phone)}
 				<div
-					onclick={() => goto(`/m/task/${encodeURIComponent(t.task_number)}`)}
+					onclick={() => goto(`${newTaskCard ? '/m/task-new' : '/m/task'}/${encodeURIComponent(t.task_number)}`)}
 					onkeydown={(e) => {
 						if (e.key === 'Enter' || e.key === ' ') {
 							e.preventDefault();
-							goto(`/m/task/${encodeURIComponent(t.task_number)}`);
+							goto(`${newTaskCard ? '/m/task-new' : '/m/task'}/${encodeURIComponent(t.task_number)}`);
 						}
 					}}
 					role="button"
