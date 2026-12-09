@@ -258,14 +258,19 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
             own_params = {"dept_prefix": dept_prefix}
         await _ensure_own_assignees(sand_session)
 
-        # Временно: работники Всеволожского/Сертоловского в разделе РКС видят всё отделение.
+        # РКС: Всеволожское+Сертоловское — одно отделение. Начальники/операторы видят
+        # весь объём (обоих отделений), работники — только назначенное им (как везде).
         rks_worker_depts = ("Всеволожское отделение", "Сертоловское отделение")
-        is_rks_worker_dept = bool(dept) and position in worker_positions and any(
-            dept.startswith(d) for d in rks_worker_depts)
-        if is_rks_worker_dept:
-            dp = dept.split()[0].capitalize() + "%"
-            dept_names = [r["full_name"] for r in (await db_session.execute(text(
-                "SELECT full_name FROM users WHERE dept LIKE :dp"), {"dp": dp})).mappings().all()]
+        is_rks_manager = position not in worker_positions
+        if is_rks_manager and dept:
+            if any(dept.startswith(d) for d in rks_worker_depts):
+                dept_likes = ("Всеволожское%", "Сертоловское%")
+            else:
+                dept_likes = (dept.split()[0].capitalize() + "%",)
+            dept_names: list[str] = []
+            for like in dept_likes:
+                dept_names += [r["full_name"] for r in (await db_session.execute(text(
+                    "SELECT full_name FROM users WHERE dept LIKE :dp"), {"dp": like})).mappings().all()]
             if dept_names:
                 in_sql = ", ".join(f":rn{i}" for i in range(len(dept_names)))
                 rks_where = (f"t.task_number IN (SELECT task_number FROM rks_task_assignees "
