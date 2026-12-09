@@ -4,6 +4,7 @@ Primary: district -> department. Fallback: geometry (zone_h3 by coords).
 Run: python scripts/assign_departments_by_district.py  [--dry]
 """
 import os
+import re
 import sqlite3
 import sys
 from collections import Counter
@@ -50,6 +51,17 @@ def norm_district(d: str | None) -> str:
     return ' '.join(s.split())
 
 
+DISTRICT_RE = re.compile(r'([А-ЯЁ][а-яё-]+)\s*р-н|р-н\.?\s*([А-ЯЁ][а-яё-]+)')
+
+
+def district_from_address(address: str | None) -> str:
+    """Достаёт район из адреса: «Приозерский р-н» / «р-н. Гатчинский»."""
+    m = DISTRICT_RE.search(address or '')
+    if not m:
+        return ''
+    return m.group(1) or m.group(2) or ''
+
+
 def dept_by_district(district: str | None, settlement: str | None) -> str | None:
     st = (settlement or '').lower().replace('ё', 'е')
     for key, dept in SETTLEMENT_DEPT.items():
@@ -60,6 +72,19 @@ def dept_by_district(district: str | None, settlement: str | None) -> str | None
         if key in d:
             return dept
     return None
+
+
+def create_mapping_table(con: sqlite3.Connection) -> None:
+    """Справочник «район → отделение» в inbound (вкладка 2 «Деление потребителей»)."""
+    con.execute(
+        'CREATE TABLE IF NOT EXISTS district_dept ('
+        'district TEXT PRIMARY KEY, dept TEXT NOT NULL)')
+    con.execute('DELETE FROM district_dept')
+    for district, dept in DISTRICT_DEPT.items():
+        con.execute(
+            'INSERT OR REPLACE INTO district_dept (district, dept) VALUES (?,?)',
+            (district.capitalize(), dept))
+    con.commit()
 
 
 def cell_departments(con: sqlite3.Connection) -> dict[str, str]:
@@ -74,6 +99,8 @@ def assign(con: sqlite3.Connection, table: str, cells: dict[str, str], dry: bool
     rows = con.execute(f'SELECT * FROM {table}').fetchall()
     for r in rows:
         district = r['district'] if 'district' in r.keys() else None
+        if not (district or '').strip():
+            district = district_from_address(r['address'] if 'address' in r.keys() else '')
         settlement = r['settlement'] if 'settlement' in r.keys() else None
         cur = r['department'] if 'department' in r.keys() else None
         short = dept_by_district(district, settlement)
@@ -126,6 +153,8 @@ def main() -> None:
             continue
         con = sqlite3.connect(db, timeout=30)
         con.row_factory = sqlite3.Row
+        if db == INBOUND:
+            create_mapping_table(con)
         print(db.name, 'cells:', len(cells))
         if db == INBOUND:
             print(' ', assign(con, 'incoming_tasks', cells, dry))
