@@ -167,7 +167,9 @@ class CameraStreamPlugin : Plugin() {
             btnBar.addView(cancel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             btnBar.addView(capture, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             ov.addView(btnBar, FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
+                bottomMargin = navBarBottomMargin(act)
+            })
 
             val zoomBar = LinearLayout(act)
             zoomBar.orientation = LinearLayout.VERTICAL
@@ -301,7 +303,9 @@ class CameraStreamPlugin : Plugin() {
             bar.addView(retake, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             bar.addView(use, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             confirm.addView(bar, FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
+                bottomMargin = navBarBottomMargin(act)
+            })
             ov.addView(confirm, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             confirmView = confirm
@@ -500,4 +504,16 @@ class CameraStreamPlugin : Plugin() {
     }
 
     private fun dp(value: Int): Int = Math.round(value * context.resources.displayMetrics.density)
+
+    // Высота системной навигационной панели + запас, чтобы нижние кнопки камеры
+    // не пересекались с системными кнопками (на части моделей экран идёт edge-to-edge).
+    private fun navBarBottomMargin(act: android.app.Activity): Int {
+        val id = act.resources.getIdentifier("navigation_bar_height", "dimen", "android")
+        val navH = try {
+            if (id > 0) act.resources.getDimensionPixelSize(id) else 0
+        } catch (e: Exception) {
+            0
+        }
+        return (if (navH > 0) navH else dp(24)) + dp(10)
+    }
 }
