@@ -25,7 +25,7 @@ export async function takePhoto(
 	photoType = 'general',
 	caption = ''
 ): Promise<TakenPhoto | null> {
-	const topText = buildTopText(geo);
+	const topText = buildTopText(geo, caption);
 	const bottomText = buildBottomText(taskNumber, ctx, photoType, caption);
 	let blob: Blob | null;
 	if (Capacitor.isNativePlatform()) {
@@ -50,8 +50,8 @@ export async function takePhoto(
 	}
 }
 
-// Верхняя плашка: ФИО · дата/время МСК · координаты.
-export function buildTopText(geo: GeoResult | null): string {
+// Верхняя плашка: тег фото · ФИО · дата/время МСК · координаты.
+export function buildTopText(geo: GeoResult | null, tag = ''): string {
 	const now = new Date();
 	const ts = new Intl.DateTimeFormat('ru-RU', {
 		timeZone: 'Europe/Moscow',
@@ -59,7 +59,8 @@ export function buildTopText(geo: GeoResult | null): string {
 		hour: '2-digit', minute: '2-digit', hour12: false
 	}).format(now).replace(',', '');
 	const coord = geo ? `${geo.lat.toFixed(6)}, ${geo.lng.toFixed(6)}` : '—';
-	return `${mobileAuth.fullName ?? '—'} · ${ts} · ${coord}`;
+	const head = tag ? `${tag} · ` : '';
+	return `${head}${mobileAuth.fullName ?? '—'} · ${ts} · ${coord}`;
 }
 
 const PHOTO_SITUATION: Record<string, string> = {

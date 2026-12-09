@@ -6,7 +6,6 @@
 	import { mobileApi, MobileApiError } from '$lib/mobile/client';
 	import type { MobileTask, SyncResponse } from '$lib/mobile/types';
 	import PointMap from '$lib/components/mobile/point-map.svelte';
-	import { Button } from '$lib/components/ui/button';
 	import { takePhoto, type TakenPhoto } from '$lib/mobile/photo';
 	import { getPosition } from '$lib/mobile/geo';
 	import { addDoneTask } from '$lib/mobile/doneCache';
@@ -19,7 +18,6 @@
 	let task = $state<MobileTask | null>(null);
 	let error = $state('');
 	let clientOpId = $state('');
-	let photos = $state<TakenPhoto[]>([]);
 	let puLat = $state<number | null>(null);
 	let puLng = $state<number | null>(null);
 
@@ -30,46 +28,53 @@
 	let inspection = $state(true);
 
 	// Доп. опции (не влияют на ход проверки).
-	let mkd = $state(false); // Сети МКД — по умолчанию офф
-	let inOperation = $state(true); // Эксплуатируется
-	let domestic = $state(true); // Бытовое назначение (ФЛ — он, ЮЛ — офф)
+	let mkd = $state(false);
+	let inOperation = $state(true);
+	let domestic = $state(true);
 
-	// Диалог для И4 «Объект отключен».
+	// Диалог для «Осмотр ПУ возможен» офф.
 	let offDialog = $state(false);
-	let noAccess = $state(false); // И5
-	let highPu = $state(false); // И6
+	let noAccess = $state(false);
+	let highPu = $state(false);
 
 	let outcome = $state<'none' | 'ready' | 'impossible'>('none');
 	let acting = $state(false);
+	let photosByTag = $state<Record<string, TakenPhoto>>({});
 
 	const isFl = $derived(!(task?.fl_yul ?? '').includes('ЮЛ'));
-	const anyOff = $derived(!addrFound || !present || !connected || !inspection);
 
-	const offReasons = $derived.by(() => {
+	// Причины (для БД — все; для резюме — первая).
+	const reasons = $derived.by(() => {
 		const r: string[] = [];
-		if (!addrFound) r.push('Адрес не найден (И2)');
-		if (!present) r.push('Объект отсутствует (И3)');
-		if (!connected) {
-			let s = 'Объект отключен (И4)';
-			if (noAccess) s += ' · Нет доступа (И5)';
-			if (highPu) s += ' · ПУ на высоте (И6)';
-			r.push(s);
+		if (!addrFound) r.push('Адрес не найден');
+		if (!present) r.push('Объект отсутствует');
+		if (!connected) r.push('Объект отключен');
+		if (!inspection) {
+			if (noAccess) r.push('Нет доступа');
+			if (highPu) r.push('ПУ на высоте');
+			if (!noAccess && !highPu) r.push('Осмотр ПУ невозможен');
 		}
-		if (!inspection) r.push('Осмотр ПУ невозможен');
 		return r;
 	});
+	const anyOff = $derived(reasons.length > 0);
+	const primaryReason = $derived(reasons[0] ?? '');
 
-	// Требуется фото: И2–И6, «Эксплуатируется»-офф, «Бытовое»-офф для ФЛ.
-	const needPhoto = $derived(
-		!addrFound ||
-			!present ||
-			!connected ||
-			!inspection ||
-			!inOperation ||
-			(!domestic && isFl)
-	);
-
-	const photoDone = $derived(photos.length > 0);
+	// Фото нужны: И2–И6, «Эксплуатируется»-офф, «Бытовое»-офф для ФЛ.
+	const requiredTags = $derived.by(() => {
+		const t: string[] = [];
+		if (!addrFound) t.push('Адрес не найден');
+		if (!present) t.push('Объект отсутствует');
+		if (!connected) t.push('Объект отключен');
+		if (!inspection) {
+			if (noAccess) t.push('Нет доступа');
+			if (highPu) t.push('ПУ на высоте');
+			if (!noAccess && !highPu) t.push('Осмотр ПУ невозможен');
+		}
+		if (!inOperation) t.push('Не эксплуатируется');
+		if (!domestic && isFl) t.push('Небытовое назначение');
+		return t;
+	});
+	const missingTags = $derived(requiredTags.filter((t) => !photosByTag[t]));
 
 	onMount(async () => {
 		if (!getToken()) {
@@ -90,38 +95,61 @@
 		}
 	});
 
-	function toggleConnected() {
-		connected = !connected;
-		if (!connected) {
+	async function takeTagPhoto(tag: string) {
+		if (!task || acting) return;
+		acting = true;
+		try {
+			const geo = await getPosition();
+			const p = await takePhoto(clientOpId, taskNumber, task, geo, 'object', tag);
+			if (p) photosByTag = { ...photosByTag, [tag]: p };
+		} finally {
+			acting = false;
+		}
+	}
+
+	function setAddr(v: boolean) {
+		addrFound = v;
+		if (!v) void takeTagPhoto('Адрес не найден');
+	}
+	function setPresent(v: boolean) {
+		present = v;
+		if (!v) void takeTagPhoto('Объект отсутствует');
+	}
+	function setConnected(v: boolean) {
+		connected = v;
+		if (!v) void takeTagPhoto('Объект отключен');
+	}
+	function setInspection(v: boolean) {
+		inspection = v;
+		if (!v) {
 			offDialog = true;
 		} else {
 			noAccess = false;
 			highPu = false;
 		}
 	}
+	function setInOperation(v: boolean) {
+		inOperation = v;
+		if (!v) void takeTagPhoto('Не эксплуатируется');
+	}
+	function setDomestic(v: boolean) {
+		domestic = v;
+		if (!v && isFl) void takeTagPhoto('Небытовое назначение');
+	}
+	function closeDialog() {
+		offDialog = false;
+		if (!inspection) {
+			if (noAccess && !photosByTag['Нет доступа']) void takeTagPhoto('Нет доступа');
+			if (highPu && !photosByTag['ПУ на высоте']) void takeTagPhoto('ПУ на высоте');
+		}
+	}
 
 	function startCheck() {
+		if (missingTags.length > 0) return;
 		outcome = 'ready';
 	}
-
-	async function makeImpossible() {
-		if (connected && !inspection) {
-			// И-ветка «Осмотр ПУ невозможен» — по ТЗ не определена, показываем диалог причин.
-			offDialog = true;
-		}
+	function makeImpossible() {
 		outcome = 'impossible';
-	}
-
-	async function addPhoto() {
-		if (!task || acting) return;
-		acting = true;
-		try {
-			const geo = await getPosition();
-			const p = await takePhoto(clientOpId, taskNumber, task, geo, 'object');
-			if (p) photos = [...photos, p];
-		} finally {
-			acting = false;
-		}
 	}
 
 	function submitReport() {
@@ -162,80 +190,84 @@
 			<div class="border-b px-4 py-3 text-base font-semibold">Состояние объекта</div>
 
 			{#if outcome === 'none'}
-				<div class="space-y-1 p-3">
-					<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {addrFound ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50'}" onclick={() => (addrFound = !addrFound)} aria-pressed={addrFound}>
-						<span>Адрес найден <span class="ml-1 rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">XS</span></span>
-						<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {addrFound ? 'bg-[#85956e]' : 'bg-slate-300'}">
-							<span class="inline-block size-4 rounded-full bg-white shadow {addrFound ? 'translate-x-4' : 'translate-x-0.5'}"></span>
-						</span>
-					</button>
-					<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {present ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50'}" onclick={() => (present = !present)} aria-pressed={present}>
-						<span>Объект в наличии <span class="ml-1 rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">S</span></span>
-						<span class="relative inline-flex h-6 w-10 shrink-0 items-center rounded-full {present ? 'bg-[#85956e]' : 'bg-slate-300'}">
-							<span class="inline-block size-5 rounded-full bg-white shadow {present ? 'translate-x-4' : 'translate-x-0.5'}"></span>
-						</span>
-					</button>
-					<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {connected ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50'}" onclick={toggleConnected} aria-pressed={connected}>
-						<span>Объект подключен <span class="ml-1 rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">M</span></span>
-						<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full {connected ? 'bg-[#85956e]' : 'bg-slate-300'}">
-							<span class="inline-block size-6 rounded-full bg-white shadow {connected ? 'translate-x-5' : 'translate-x-0.5'}"></span>
-						</span>
-					</button>
-					<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {inspection ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50'}" onclick={() => (inspection = !inspection)} aria-pressed={inspection}>
-						<span>Осмотр ПУ возможен <span class="ml-1 rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">L</span></span>
-						<span class="relative inline-flex h-8 w-14 shrink-0 items-center rounded-full {inspection ? 'bg-[#85956e]' : 'bg-slate-300'}">
-							<span class="inline-block size-7 rounded-full bg-white shadow {inspection ? 'translate-x-6' : 'translate-x-0.5'}"></span>
-						</span>
-					</button>
+				<div class="p-3">
+					<div class="grid grid-cols-2 gap-2">
+						<!-- зелёные (основные) -->
+						<div class="space-y-1">
+							<button class="flex h-14 w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {addrFound ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50'}" onclick={() => setAddr(!addrFound)} aria-pressed={addrFound}>
+								<span>Адрес найден</span>
+								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {addrFound ? 'bg-[#85956e]' : 'bg-slate-300'}">
+									<span class="inline-block size-4 rounded-full bg-white shadow {addrFound ? 'translate-x-4' : 'translate-x-0.5'}"></span>
+								</span>
+							</button>
+							<button class="flex h-14 w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {present ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50'}" onclick={() => setPresent(!present)} aria-pressed={present}>
+								<span>Объект в наличии</span>
+								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {present ? 'bg-[#85956e]' : 'bg-slate-300'}">
+									<span class="inline-block size-4 rounded-full bg-white shadow {present ? 'translate-x-4' : 'translate-x-0.5'}"></span>
+								</span>
+							</button>
+							<button class="flex h-14 w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {connected ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50'}" onclick={() => setConnected(!connected)} aria-pressed={connected}>
+								<span>Объект подключен</span>
+								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {connected ? 'bg-[#85956e]' : 'bg-slate-300'}">
+									<span class="inline-block size-4 rounded-full bg-white shadow {connected ? 'translate-x-4' : 'translate-x-0.5'}"></span>
+								</span>
+							</button>
+							<button class="flex h-14 w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {inspection ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50'}" onclick={() => setInspection(!inspection)} aria-pressed={inspection}>
+								<span>Осмотр ПУ возможен</span>
+								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {inspection ? 'bg-[#85956e]' : 'bg-slate-300'}">
+									<span class="inline-block size-4 rounded-full bg-white shadow {inspection ? 'translate-x-4' : 'translate-x-0.5'}"></span>
+								</span>
+							</button>
+						</div>
+
+						<!-- синие (доп.) -->
+						<div class="space-y-1 rounded-lg border-2 border-blue-300 bg-blue-50 p-1.5">
+							<button class="flex h-14 w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight" onclick={() => (mkd = !mkd)} aria-pressed={mkd}>
+								<span>Сети МКД</span>
+								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {mkd ? 'bg-[#85956e]' : 'bg-slate-300'}">
+									<span class="inline-block size-4 rounded-full bg-white shadow {mkd ? 'translate-x-4' : 'translate-x-0.5'}"></span>
+								</span>
+							</button>
+							<button class="flex h-14 w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight" onclick={() => setInOperation(!inOperation)} aria-pressed={inOperation}>
+								<span>Эксплуатируется</span>
+								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {inOperation ? 'bg-[#85956e]' : 'bg-slate-300'}">
+									<span class="inline-block size-4 rounded-full bg-white shadow {inOperation ? 'translate-x-4' : 'translate-x-0.5'}"></span>
+								</span>
+							</button>
+							<button class="flex h-14 w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight" onclick={() => setDomestic(!domestic)} aria-pressed={domestic}>
+								<span>Бытовое назначение</span>
+								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {domestic ? 'bg-[#85956e]' : 'bg-slate-300'}">
+									<span class="inline-block size-4 rounded-full bg-white shadow {domestic ? 'translate-x-4' : 'translate-x-0.5'}"></span>
+								</span>
+							</button>
+						</div>
+					</div>
+
+					{#if missingTags.length > 0}
+						<div class="mt-2 text-xs text-amber-700">Нужно фото: {missingTags.join(', ')}</div>
+					{/if}
 
 					{#if anyOff}
-						<Button variant="destructive" class="mt-3 w-full" onclick={makeImpossible}>Невозможно провести проверку</Button>
+						<button class="mt-3 flex h-14 w-full items-center justify-center rounded-lg border border-red-700 bg-red-600 px-3 text-base font-semibold text-white" onclick={makeImpossible}>Невозможно провести проверку</button>
 					{:else}
-						<Button class="mt-3 w-full" onclick={startCheck}>Начать проверку</Button>
+						<button class="mt-3 flex h-14 w-full items-center justify-center rounded-lg border border-green-700 bg-green-600 px-3 text-base font-semibold text-white disabled:opacity-50" disabled={missingTags.length > 0} onclick={startCheck}>Начать проверку</button>
 					{/if}
 				</div>
 			{:else if outcome === 'ready'}
 				<div class="p-3">
 					<div class="flex h-14 items-center justify-between gap-3 rounded-lg border border-green-300 bg-green-50 px-3">
-						<span class="shrink-0 text-sm font-semibold">И1 · Объект готов к проверке</span>
+						<span class="shrink-0 text-base font-semibold">Объект готов к проверке</span>
 					</div>
 				</div>
 			{:else}
 				<div class="p-3">
 					<div class="flex h-14 items-center justify-between gap-3 rounded-lg border border-red-300 bg-red-50 px-3">
-						<span class="shrink-0 text-sm font-semibold">Проверка невозможна</span>
-						<span class="line-clamp-2 text-right text-xs text-muted-foreground">{offReasons.join('; ')}</span>
+						<span class="shrink-0 text-base font-semibold">Проверка невозможна</span>
+						<span class="line-clamp-2 text-right text-sm text-muted-foreground">{primaryReason}</span>
 					</div>
 				</div>
 			{/if}
 		</section>
-
-		<!-- Доп. опции (визуально отделены) -->
-		{#if outcome !== 'impossible'}
-			<section class="mt-3 rounded-xl border-2 border-blue-300 bg-blue-50 p-3">
-				<div class="mb-2 text-sm font-semibold text-blue-900">Дополнительно (в отчёт, без влияния на ход проверки)</div>
-				<div class="space-y-1">
-					<button class="flex w-full items-center justify-between gap-3 rounded-lg border border-blue-200 bg-white px-3 py-3 text-left text-sm" onclick={() => (mkd = !mkd)} aria-pressed={mkd}>
-						<span>Сети МКД</span>
-						<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full {mkd ? 'bg-[#85956e]' : 'bg-slate-300'}">
-							<span class="inline-block size-6 rounded-full bg-white shadow {mkd ? 'translate-x-5' : 'translate-x-0.5'}"></span>
-						</span>
-					</button>
-					<button class="flex w-full items-center justify-between gap-3 rounded-lg border border-blue-200 bg-white px-3 py-3 text-left text-sm" onclick={() => (inOperation = !inOperation)} aria-pressed={inOperation}>
-						<span>Эксплуатируется</span>
-						<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full {inOperation ? 'bg-[#85956e]' : 'bg-slate-300'}">
-							<span class="inline-block size-6 rounded-full bg-white shadow {inOperation ? 'translate-x-5' : 'translate-x-0.5'}"></span>
-						</span>
-					</button>
-					<button class="flex w-full items-center justify-between gap-3 rounded-lg border border-blue-200 bg-white px-3 py-3 text-left text-sm" onclick={() => (domestic = !domestic)} aria-pressed={domestic}>
-						<span>Бытовое назначение <span class="text-xs text-muted-foreground">({isFl ? 'ФЛ' : 'ЮЛ'})</span></span>
-						<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full {domestic ? 'bg-[#85956e]' : 'bg-slate-300'}">
-							<span class="inline-block size-6 rounded-full bg-white shadow {domestic ? 'translate-x-5' : 'translate-x-0.5'}"></span>
-						</span>
-					</button>
-				</div>
-			</section>
-		{/if}
 
 		<!-- Хвост отчёта (только при «невозможно») -->
 		{#if outcome === 'impossible'}
@@ -249,21 +281,21 @@
 					{/if}
 				</div>
 
-				{#if needPhoto}
+				{#if missingTags.length > 0}
 					<div class="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3">
 						<div class="text-sm font-semibold">Требуется фото</div>
-						<div class="mt-1 text-xs text-muted-foreground">
-							Фото обязательно для И2–И6, «Эксплуатируется»-офф и «Бытовое»-офф (ФЛ).
-						</div>
-						<div class="mt-2 flex items-center gap-2">
-							<Button variant="outline" class="flex-1" disabled={acting} onclick={addPhoto}>
-								{photos.length > 0 ? '✓ Фото добавлено' : 'Добавить фото'}
-							</Button>
+						<div class="mt-2 space-y-1">
+							{#each missingTags as tag}
+								<button class="flex w-full items-center justify-between rounded-lg border border-amber-200 bg-white px-3 py-2 text-left text-sm" disabled={acting} onclick={() => takeTagPhoto(tag)}>
+									<span>{tag}</span>
+									<span class="text-xs text-primary">Добавить</span>
+								</button>
+							{/each}
 						</div>
 					</div>
 				{/if}
 
-				<Button class="mt-3 w-full" disabled={needPhoto && !photoDone} onclick={submitReport}>Утвердить отчёт</Button>
+				<button class="mt-3 flex h-14 w-full items-center justify-center rounded-lg border border-green-700 bg-green-600 px-3 text-base font-semibold text-white disabled:opacity-50" disabled={missingTags.length > 0} onclick={submitReport}>Утвердить отчёт</button>
 			</div>
 		{/if}
 
@@ -277,27 +309,27 @@
 	{/if}
 </div>
 
-<!-- Диалог И4 -->
+<!-- Диалог причин, если «Осмотр ПУ возможен» выключен -->
 {#if offDialog}
 	<div class="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-4">
 		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
-			<p class="text-lg font-semibold leading-tight">Объект отключен — уточните причину</p>
+			<p class="text-lg font-semibold leading-tight">Осмотр ПУ невозможен — уточните причину</p>
 			<div class="mt-3 space-y-1">
 				<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {noAccess ? 'border-red-300 bg-red-50' : ''}" onclick={() => (noAccess = !noAccess)} aria-pressed={noAccess}>
-					<span>Нет доступа (И5)</span>
-					<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full {noAccess ? 'bg-[#85956e]' : 'bg-slate-300'}">
-						<span class="inline-block size-6 rounded-full bg-white shadow {noAccess ? 'translate-x-5' : 'translate-x-0.5'}"></span>
+					<span>Нет доступа</span>
+					<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {noAccess ? 'bg-[#85956e]' : 'bg-slate-300'}">
+						<span class="inline-block size-4 rounded-full bg-white shadow {noAccess ? 'translate-x-4' : 'translate-x-0.5'}"></span>
 					</span>
 				</button>
 				<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {highPu ? 'border-red-300 bg-red-50' : ''}" onclick={() => (highPu = !highPu)} aria-pressed={highPu}>
-					<span>ПУ на высоте (И6)</span>
-					<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full {highPu ? 'bg-[#85956e]' : 'bg-slate-300'}">
-						<span class="inline-block size-6 rounded-full bg-white shadow {highPu ? 'translate-x-5' : 'translate-x-0.5'}"></span>
+					<span>ПУ на высоте</span>
+					<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {highPu ? 'bg-[#85956e]' : 'bg-slate-300'}">
+						<span class="inline-block size-4 rounded-full bg-white shadow {highPu ? 'translate-x-4' : 'translate-x-0.5'}"></span>
 					</span>
 				</button>
 			</div>
 			<div class="mt-3 flex justify-end gap-2">
-				<Button variant="outline" size="sm" onclick={() => (offDialog = false)}>Готово</Button>
+				<button class="rounded-lg border px-4 py-2 text-sm font-semibold" onclick={closeDialog}>Готово</button>
 			</div>
 		</div>
 	</div>
