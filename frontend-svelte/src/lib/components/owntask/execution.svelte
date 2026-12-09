@@ -386,7 +386,9 @@
 	const paginatedRows = $derived(rows);
 
 	$effect(() => {
-		if (page > totalPages) page = totalPages;
+		// Клэмпим страницу только когда данные уже пришли: иначе на время
+		// загрузки total=0 → totalPages=1 → страница сбрасывается на первую.
+		if (result.current.data && page > totalPages) page = totalPages;
 	});
 
 	$effect(() => {

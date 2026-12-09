@@ -129,8 +129,9 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
             params["dept_prefix"] = f"{_dept_key(user.dept).capitalize()}%"
     if search:
         where.append(
-            "LOWER(COALESCE(note,'') || ' ' || COALESCE(consumer_name,'') || ' ' || "
-            "COALESCE(address,'') || ' ' || COALESCE(contract_number,'')) LIKE :search"
+            "ulower(COALESCE(note,'') || ' ' || COALESCE(consumer_name,'') || ' ' || "
+            "COALESCE(address,'') || ' ' || COALESCE(task_number,'') || ' ' || "
+            "COALESCE(contract_number,'') || ' ' || COALESCE(meter_serial,'')) LIKE :search"
         )
         params["search"] = f"%{search}%"
     if work_type:

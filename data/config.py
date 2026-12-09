@@ -47,6 +47,9 @@ def _sqlite_pragmas(dbapi_connection, _record):
     cursor.execute("PRAGMA busy_timeout=30000")
     cursor.close()
     dbapi_connection.create_function("REGEXP", 2, regexp)
+    # Unicode-aware lower (SQLite LOWER/LIKE не понимают кириллицу).
+    dbapi_connection.create_function(
+        "ulower", 1, lambda s: s.lower() if isinstance(s, str) else s)
 
 
 for _engine in (engine, story_engine, tickets_engine, sand_engine):
