@@ -164,27 +164,27 @@
 			{#if outcome === 'none'}
 				<div class="space-y-1 p-3">
 					<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {addrFound ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50'}" onclick={() => (addrFound = !addrFound)} aria-pressed={addrFound}>
-						<span>Адрес найден</span>
-						<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full {addrFound ? 'bg-[#85956e]' : 'bg-slate-300'}">
-							<span class="inline-block size-6 rounded-full bg-white shadow {addrFound ? 'translate-x-5' : 'translate-x-0.5'}"></span>
+						<span>Адрес найден <span class="ml-1 rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">XS</span></span>
+						<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {addrFound ? 'bg-[#85956e]' : 'bg-slate-300'}">
+							<span class="inline-block size-4 rounded-full bg-white shadow {addrFound ? 'translate-x-4' : 'translate-x-0.5'}"></span>
 						</span>
 					</button>
 					<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {present ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50'}" onclick={() => (present = !present)} aria-pressed={present}>
-						<span>Объект в наличии</span>
-						<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full {present ? 'bg-[#85956e]' : 'bg-slate-300'}">
-							<span class="inline-block size-6 rounded-full bg-white shadow {present ? 'translate-x-5' : 'translate-x-0.5'}"></span>
+						<span>Объект в наличии <span class="ml-1 rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">S</span></span>
+						<span class="relative inline-flex h-6 w-10 shrink-0 items-center rounded-full {present ? 'bg-[#85956e]' : 'bg-slate-300'}">
+							<span class="inline-block size-5 rounded-full bg-white shadow {present ? 'translate-x-4' : 'translate-x-0.5'}"></span>
 						</span>
 					</button>
 					<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {connected ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50'}" onclick={toggleConnected} aria-pressed={connected}>
-						<span>Объект подключен</span>
+						<span>Объект подключен <span class="ml-1 rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">M</span></span>
 						<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full {connected ? 'bg-[#85956e]' : 'bg-slate-300'}">
 							<span class="inline-block size-6 rounded-full bg-white shadow {connected ? 'translate-x-5' : 'translate-x-0.5'}"></span>
 						</span>
 					</button>
 					<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {inspection ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50'}" onclick={() => (inspection = !inspection)} aria-pressed={inspection}>
-						<span>Осмотр ПУ возможен</span>
-						<span class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full {inspection ? 'bg-[#85956e]' : 'bg-slate-300'}">
-							<span class="inline-block size-6 rounded-full bg-white shadow {inspection ? 'translate-x-5' : 'translate-x-0.5'}"></span>
+						<span>Осмотр ПУ возможен <span class="ml-1 rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">L</span></span>
+						<span class="relative inline-flex h-8 w-14 shrink-0 items-center rounded-full {inspection ? 'bg-[#85956e]' : 'bg-slate-300'}">
+							<span class="inline-block size-7 rounded-full bg-white shadow {inspection ? 'translate-x-6' : 'translate-x-0.5'}"></span>
 						</span>
 					</button>
 
