@@ -392,7 +392,7 @@ Cron (UTC):
 ```
 Если крон не умеет `CRON_TZ`, а сервер в MSK (UTC+3): `21 0 * * *` (00:21 MSK = 21:21 UTC).
 
-Бэкапит `sand.db`, `inbound.db`, `mytra.db` через `sqlite3 .backup` (WAL-безопасно, не `cp`).
+Бэкапит `sand.db` и `mytra.db` через `sqlite3 .backup` (WAL-безопасно, не `cp`).
 Храни бэкапы **на другом диске**.
 
 Восстановление:
