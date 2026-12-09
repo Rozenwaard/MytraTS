@@ -245,12 +245,9 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
         full_name = auth["user"]["full_name"]
         position = (auth["user"].get("position") or "").strip()
         dept = (auth["user"].get("dept") or "").strip()
-        # Работники видят только свои задания; оператор/начальник и «рабочие» отделения
-        # (Всеволожское/Сертоловское) — всё отделение (как в web).
+        # Исполнители видят ТОЛЬКО свои задания; оператор/начальник/специалист — всё отделение.
         worker_positions = ("Инженер 1 категории", "Инженер 2 категории", "Контролёр")
-        worker_depts = ("Всеволожское отделение", "Сертоловское отделение")
-        in_worker_dept = any(dept.startswith(d) for d in worker_depts) if dept else False
-        is_own_only = position in worker_positions and not in_worker_dept
+        is_own_only = position in worker_positions
         if is_own_only or not dept:
             own_where = ("EXISTS (SELECT 1 FROM owntask_assignees a "
                          "WHERE a.task_number = o.task_number AND a.assignee = :fn)")
