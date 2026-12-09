@@ -243,6 +243,22 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
             return Response(content=json.dumps({"error": "Не авторизовано"}, ensure_ascii=False),
                             media_type="application/json", status_code=401)
         full_name = auth["user"]["full_name"]
+        position = (auth["user"].get("position") or "").strip()
+        dept = (auth["user"].get("dept") or "").strip()
+        # Работники видят только свои задания; оператор/начальник и «рабочие» отделения
+        # (Всеволожское/Сертоловское) — всё отделение (как в web).
+        worker_positions = ("Инженер 1 категории", "Инженер 2 категории", "Контролёр")
+        worker_depts = ("Всеволожское отделение", "Сертоловское отделение")
+        in_worker_dept = any(dept.startswith(d) for d in worker_depts) if dept else False
+        is_own_only = position in worker_positions and not in_worker_dept
+        if is_own_only or not dept:
+            own_where = ("EXISTS (SELECT 1 FROM owntask_assignees a "
+                         "WHERE a.task_number = o.task_number AND a.assignee = :fn)")
+            own_params = {"fn": full_name}
+        else:
+            dept_prefix = dept.split()[0].capitalize() + "%"
+            own_where = "o.department LIKE :dept_prefix"
+            own_params = {"dept_prefix": dept_prefix}
         await _ensure_own_assignees(sand_session)
 
         rows = (await sand_session.execute(text(
@@ -273,10 +289,9 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
             " ORDER BY r.submitted_at DESC LIMIT 1) AS last_result, "
             "(SELECT COUNT(*) FROM rks_mobile_reports r WHERE r.task_number = o.task_number "
             " AND r.result = 'недопуск') AS nedopusk_count "
-            "FROM owntask o WHERE EXISTS ("
-            "SELECT 1 FROM owntask_assignees a WHERE a.task_number = o.task_number AND a.assignee = :fn) "
+            "FROM owntask o WHERE " + own_where + " "
             "AND o.status IN ('Назначено', 'В работе') "
-            "ORDER BY o.id"), {"fn": full_name})).mappings().all()
+            "ORDER BY o.id"), own_params)).mappings().all()
 
         await sand_session.execute(text(
             "UPDATE rks_devices SET last_seen_at = :ts WHERE id = :id"),
