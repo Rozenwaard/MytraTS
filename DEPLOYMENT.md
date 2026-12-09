@@ -373,3 +373,31 @@ Cron (root), 23:59 серверного времени:
   Node или старый bun. Проверь `node -v` (нужно ≥20.19) и обнови `bun` (§1). Не «лечи»
   даунгрейдом до Tailwind v3 — проект заточен под v4, после v3 стили не генерируются и
   страница рендерится без CSS.
+
+## Бэкап баз (sand / inbound / mytra)
+
+Ночной бэкап в **два файла по кругу** (`A`/`B`): чётный день года (UTC) — `_A`, нечётный — `_B`.
+Цель — не глубина истории, а страховка: если свежий бэкап побился или зафиксировал плохое
+состояние, остаётся копия с прошлой ночи.
+
+```bash
+# скрипт лежит в scripts/backup.sh
+DB_DIR=/opt/mytra BK_DIR=/opt/mytra/backups /opt/mytra/scripts/backup.sh
+```
+
+Cron (UTC):
+```text
+21 21 * * * /opt/mytra/scripts/backup.sh >> /opt/mytra/backup.log 2>&1
+```
+Если крон не умеет `CRON_TZ`, а сервер в MSK (UTC+3): `21 0 * * *` (00:21 MSK = 21:21 UTC).
+
+Бэкапит `sand.db`, `inbound.db`, `mytra.db` через `sqlite3 .backup` (WAL-безопасно, не `cp`).
+Храни бэкапы **на другом диске**.
+
+Восстановление:
+```bash
+systemctl stop mytra            # или pkill -f 'uvicorn app:app'
+cp /opt/mytra/backups/sand_A.db /opt/mytra/sand.db
+rm -f /opt/mytra/sand.db-wal /opt/mytra/sand.db-shm   # иначе старый WAL «докатит» поверх
+systemctl start mytra
+```
