@@ -7,6 +7,7 @@ import json
 
 from dotenv import load_dotenv
 from litestar import Litestar
+from litestar.config.compression import CompressionConfig
 from litestar.config.cors import CORSConfig
 from litestar.exceptions import NotFoundException
 from litestar.middleware.session.client_side import CookieBackendConfig
@@ -75,6 +76,7 @@ app = Litestar(
     plugins=[sqlalchemy_plugin],
     middleware=[session_config.middleware],
     cors_config=cors_config,
+    compression_config=CompressionConfig(backend="gzip"),
     exception_handlers={NotFoundException: lambda r, e: Response(content=json.dumps({"error": "Not found"}), media_type="application/json", status_code=404)},
     request_max_body_size=120 * 1024 * 1024,
 )
