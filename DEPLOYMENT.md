@@ -374,7 +374,7 @@ Cron (root), 23:59 серверного времени:
   даунгрейдом до Tailwind v3 — проект заточен под v4, после v3 стили не генерируются и
   страница рендерится без CSS.
 
-## Бэкап баз (sand / inbound / mytra)
+## Бэкап sand.db (A/B по ночам)
 
 Ночной бэкап в **два файла по кругу** (`A`/`B`): слот берётся из файла состояния
 `.last_slot` — пишем в **противоположный** последнему. Так чередование гарантировано
@@ -395,10 +395,23 @@ Cron (UTC):
 Бэкапит только `sand.db` через `sqlite3 .backup` (WAL-безопасно, не `cp`).
 У `mytra.db` свой бэкап. Храни бэкапы **на другом диске**.
 
-Восстановление:
+Восстановление (под рукой):
 ```bash
+# 1) какой слот свежее
+sudo ls -l /opt/mytra/backups/sand_A.db /opt/mytra/backups/sand_B.db
+
+# 2) остановить сервис
 systemctl stop mytra            # или pkill -f 'uvicorn app:app'
-cp /opt/mytra/backups/sand_A.db /opt/mytra/sand.db
-rm -f /opt/mytra/sand.db-wal /opt/mytra/sand.db-shm   # иначе старый WAL «докатит» поверх
+
+# 3) заменить базу свежим слотом (A или B — по mtime)
+sudo cp /opt/mytra/backups/sand_B.db /opt/mytra/sand.db
+
+# 4) убрать старый WAL/SHM, иначе он «докатит» поверх восстановленной базы
+sudo rm -f /opt/mytra/sand.db-wal /opt/mytra/sand.db-shm
+
+# 5) проверить целостность и запустить
+sudo sqlite3 /opt/mytra/sand.db 'PRAGMA integrity_check;'
 systemctl start mytra
 ```
+Права: файл `sand.db` должен принадлежать пользователю сервиса (`mytra`), иначе
+`sudo chown mytra:mytra /opt/mytra/sand.db`.
