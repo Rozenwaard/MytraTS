@@ -1212,7 +1212,9 @@
 								<img src={photo.url} alt={photoLabel(photo.photo_type)} class="h-40 w-full object-cover transition group-hover:scale-[1.02]" loading="lazy" />
 								<div class="flex items-center justify-between gap-2 px-2 py-1.5 text-xs">
 									<span class="truncate">{photoLabel(photo.photo_type)}</span>
-									<span class="text-muted-foreground">{photo.width ?? '?'}×{photo.height ?? '?'}</span>
+									{#if photo.width && photo.height}
+										<span class="text-muted-foreground">{photo.width}×{photo.height}</span>
+									{/if}
 								</div>
 							</button>
 						{/each}
