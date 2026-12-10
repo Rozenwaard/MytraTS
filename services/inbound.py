@@ -251,7 +251,7 @@ def sync_fields() -> dict:
     _ensure_schema(sand)
     rows = inbound.execute("""
         SELECT task_uid, lat, lng, h3_res12, coord_source, work_type, task_type, priority,
-               address, district, settlement,
+               address, district, settlement, region,
                department_our, zone_dept, zone_source
         FROM incoming_tasks WHERE selected=1 AND imported_at IS NOT NULL
     """).fetchall()
@@ -282,9 +282,9 @@ def sync_fields() -> dict:
             params += [r['lat'], r['lng'], r['h3_res12'], r['coord_source']]
             updated_geo += 1
         if fields:
-            sets += ['work_type=?', 'task_type=?', 'priority=?', 'address=?', 'district=?', 'settlement=?']
+            sets += ['work_type=?', 'task_type=?', 'priority=?', 'address=?', 'district=?', 'settlement=?', 'region=?']
             params += [r['work_type'], r['task_type'], r['priority'],
-                       r['address'], r['district'], r['settlement']]
+                       r['address'], r['district'], r['settlement'], r['region']]
             updated_fields += 1
         if department:
             sets += ['department=?', 'zone_dept=?', 'zone_source=?']
