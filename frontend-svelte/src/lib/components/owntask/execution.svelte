@@ -786,13 +786,6 @@
 <div class="flex h-full flex-col p-4">
 	<div class="mb-3 flex flex-col gap-2">
 		<div class="order-last flex flex-wrap items-center gap-2">
-			<div class="relative w-[300px]">
-				<Search class="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-				<Input bind:value={searchQuery} placeholder="Основание, Потребитель, Адрес, №ЭО" class="bg-background pl-8" />
-			</div>
-			<Button variant="outline" size="sm" disabled={!searchQuery && !workTypeFilter && !statusFilter && !executorFilter && !departmentFilter && !districtFilter && !tagFilter && selected.size === 0} onclick={resetFilters}>
-				Сбросить
-			</Button>
 			<select bind:value={workTypeFilter} class="h-8 rounded-md border border-input bg-background px-2 text-sm">
 				<option value="">Все поручения</option>
 				{#each workTypeOptions as w}
@@ -833,7 +826,15 @@
 				{/each}
 			</select>
 		</div>
-		<div class="order-first flex flex-wrap items-center justify-end gap-2">
+		<div class="order-first flex flex-wrap items-center gap-2">
+			<div class="relative w-[300px]">
+				<Search class="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+				<Input bind:value={searchQuery} placeholder="Основание, Потребитель, Адрес, №ЭО" class="bg-background pl-8" />
+			</div>
+			<Button variant="outline" size="sm" disabled={!searchQuery && !workTypeFilter && !statusFilter && !executorFilter && !departmentFilter && !districtFilter && !tagFilter && selected.size === 0} onclick={resetFilters}>
+				Сбросить
+			</Button>
+			<div class="ml-auto flex flex-wrap items-center gap-2">
 			<Button variant="outline" size="sm" disabled={selected.size === 0} onclick={openNearby}>
 				Задания рядом
 			</Button>
@@ -855,6 +856,7 @@
 			<Button variant="outline" size="sm" disabled={selected.size === 0} onclick={() => { reassignDept = ''; reassignOpen = true; }}>
 				Принадлежность
 			</Button>
+			</div>
 		</div>
 	</div>
 	{#if nearbyOpen}
