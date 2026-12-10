@@ -667,7 +667,7 @@
 	}
 
 	async function takeReadingPhoto() {
-		const p = await addPhoto('readings', `показания · тариф ${readingIdx}`);
+		const p = await addPhoto('readings', `Тариф ${readingIdx}`);
 		if (p) readingPhotoTaken = true;
 	}
 
@@ -688,7 +688,7 @@
 			stageError = 'Введите показание';
 			return;
 		}
-		const p = await addPhoto('readings', `показания · тариф ${readingIdx}`);
+		const p = await addPhoto('readings', `Тариф ${readingIdx}`);
 		if (!p) {
 			stageError = 'Сделайте фото показаний';
 			return;
