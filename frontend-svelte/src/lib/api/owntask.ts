@@ -146,6 +146,20 @@ export async function recallOwnTasks(taskNumbers: string[]): Promise<{ success: 
 	return res.json();
 }
 
+export async function reassignOwnTasks(taskNumbers: string[], department: string): Promise<{ success: boolean; updated: number }> {
+	const res = await fetch('/api/owntask/execution/department', {
+		method: 'POST',
+		credentials: 'include',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ task_numbers: taskNumbers, department })
+	});
+	if (!res.ok) {
+		const body = (await res.json().catch(() => ({}))) as { error?: string };
+		throw new Error(body.error ?? 'Ошибка перепривязки');
+	}
+	return res.json();
+}
+
 export type InboundStatus = {
 	available: boolean;
 	selected?: number;

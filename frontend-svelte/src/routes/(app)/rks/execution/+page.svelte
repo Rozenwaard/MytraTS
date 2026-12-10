@@ -39,14 +39,15 @@
 	};
 
 	const COLUMNS: { key: keyof RksTask; header: string; width: string }[] = [
-		{ key: 'customer', header: 'Заказчик', width: 'w-16' },
-		{ key: 'work_type_in_task', header: 'Поручение', width: 'w-48' },
-		{ key: 'due_date', header: 'Завершить', width: 'w-24' },
-		{ key: 'subscriber_name', header: 'Потребитель', width: 'w-56' },
-		{ key: 'address', header: 'Адрес', width: 'w-80' },
-		{ key: 'status', header: 'Статус задания', width: 'w-28' },
-		{ key: 'reestr_number', header: 'Реестр', width: 'w-10' },
-		{ key: 'norm', header: 'Норматив', width: 'w-12' }
+		{ key: 'customer', header: 'Заказчик', width: 'w-14' },
+		{ key: 'work_type_in_task', header: 'Поручение', width: 'w-32' },
+		{ key: 'due_date', header: 'Завершить', width: 'w-20' },
+		{ key: 'personal_account', header: 'Номер ТУ', width: 'w-24' },
+		{ key: 'subscriber_name', header: 'Потребитель', width: 'w-40' },
+		{ key: 'address', header: 'Адрес', width: 'w-60' },
+		{ key: 'status', header: 'Статус задания', width: 'w-24' },
+		{ key: 'reestr_number', header: 'Реестр', width: 'w-8' },
+		{ key: 'norm', header: 'Норматив', width: 'w-10' }
 	];
 
 	type FieldDef = {

@@ -2,7 +2,7 @@
 	import { createQuery } from '@tanstack/svelte-query';
 	import { toStore, fromStore } from 'svelte/store';
 	import { queryClient } from '$lib/query';
-	import { fetchOwnExecution as fetchRksExecution, updateOwnExecution as updateRksExecution, bulkAssignOwn as bulkAssign, createOwnReestr as createRksReestr, resetOwnReestr as resetRksReestr, changeOwnTaskReport as changeRksTaskReport, fetchOwnOptions as fetchRksOptions, fetchOwnObjectPoints as fetchObjectPoints, addOwnPoint as addPoint, removeOwnControl as removeControl, fetchOwnTaskReport as fetchRksTaskReport, fetchOwnTaskPhotos as fetchRksTaskPhotos, fetchOwnTags, addOwnTag, tagOwnTasks, recallOwnTasks, type OwnTask as RksTask, type OwnOptions as RksOptions, type OwnObjectPoint as ObjectPoint, type OwnTaskReport as RksTaskReport, type OwnTaskPhoto as RksTaskPhoto } from '$lib/api/owntask';
+	import { fetchOwnExecution as fetchRksExecution, updateOwnExecution as updateRksExecution, bulkAssignOwn as bulkAssign, createOwnReestr as createRksReestr, resetOwnReestr as resetRksReestr, changeOwnTaskReport as changeRksTaskReport, fetchOwnOptions as fetchRksOptions, fetchOwnObjectPoints as fetchObjectPoints, addOwnPoint as addPoint, removeOwnControl as removeControl, fetchOwnTaskReport as fetchRksTaskReport, fetchOwnTaskPhotos as fetchRksTaskPhotos, fetchOwnTags, addOwnTag, tagOwnTasks, recallOwnTasks, reassignOwnTasks, type OwnTask as RksTask, type OwnOptions as RksOptions, type OwnObjectPoint as ObjectPoint, type OwnTaskReport as RksTaskReport, type OwnTaskPhoto as RksTaskPhoto } from '$lib/api/owntask';
 	import { assignmentLabel } from '$lib/api/rks';
 	import {
 		Table,
@@ -195,6 +195,9 @@
 	let tagBusy = $state(false);
 	let tagLoading = $state(false);
 	let recallBusy = $state(false);
+	let reassignOpen = $state(false);
+	let reassignDept = $state('');
+	let reassignBusy = $state(false);
 
 	function resetFilters() {
 		searchQuery = '';
@@ -376,6 +379,23 @@
 			toast(e instanceof Error ? e.message : 'Ошибка отзыва');
 		} finally {
 			recallBusy = false;
+		}
+	}
+
+	async function submitReassign() {
+		if (selected.size === 0 || !reassignDept) return;
+		reassignBusy = true;
+		try {
+			const res = await reassignOwnTasks([...selected], reassignDept);
+			toast(`Перепривязано: ${res.updated} → ${reassignDept}`);
+			selected = new Set();
+			reassignOpen = false;
+			reassignDept = '';
+			await queryClient.invalidateQueries({ queryKey: ['owntask-execution'] });
+		} catch (e) {
+			toast(e instanceof Error ? e.message : 'Ошибка перепривязки');
+		} finally {
+			reassignBusy = false;
 		}
 	}
 
@@ -832,6 +852,9 @@
 			>
 				{recallBusy ? 'Отзыв…' : 'Отозвать'}
 			</Button>
+			<Button variant="outline" size="sm" disabled={selected.size === 0} onclick={() => { reassignDept = ''; reassignOpen = true; }}>
+				Принадлежность
+			</Button>
 		</div>
 	</div>
 	{#if nearbyOpen}
@@ -919,6 +942,27 @@
 					<Button variant="outline" size="sm" onclick={() => (tagOpen = false)}>Отмена</Button>
 					<Button size="sm" disabled={tagBusy || tagLoading || (!tagValue && !tagNew.trim())} onclick={submitTag}>
 						{tagBusy ? 'Подписываем…' : 'Подписать'}
+					</Button>
+				</div>
+			</div>
+		</div>
+	{/if}
+
+	{#if reassignOpen}
+		<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+			<div class="w-full max-w-sm rounded-lg border bg-card p-4 shadow-lg">
+				<div class="mb-3 text-sm font-semibold">Принадлежность ({selected.size})</div>
+				<div class="mb-2 text-xs text-muted-foreground">Кому передать выбранные задания:</div>
+				<select class="h-9 w-full rounded-md border border-input bg-transparent px-2 text-sm" bind:value={reassignDept}>
+					<option value="">— выберите отделение —</option>
+					{#each departmentOptions.filter((d) => d !== auth.user?.dept) as d}
+						<option value={d}>{d}</option>
+					{/each}
+				</select>
+				<div class="mt-3 flex justify-end gap-2">
+					<Button variant="outline" size="sm" onclick={() => (reassignOpen = false)}>Отмена</Button>
+					<Button size="sm" disabled={!reassignDept || reassignBusy} onclick={submitReassign}>
+						{reassignBusy ? 'Перепривязка…' : 'Перепривязать'}
 					</Button>
 				</div>
 			</div>

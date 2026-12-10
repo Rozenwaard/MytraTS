@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from data.config import sand_session_factory
 from deps import get_current_user, require_auth
-from services.inbound import status as inbound_status, import_new as inbound_import, sync_fields as inbound_sync
+from services.inbound import FULL_DEPT, status as inbound_status, import_new as inbound_import, sync_fields as inbound_sync
 
 ADMIN_ROLES = ("администратор", "специалист")
 WORKER_DEPTS = ("Всеволожское отделение", "Сертоловское отделение")
@@ -502,6 +502,37 @@ async def api_own_recall(request: Request, db_session: AsyncSession,
             f"WHERE task_number IN ({names})"), params)
         await sand_session.execute(text(
             f"DELETE FROM owntask_assignees WHERE task_number IN ({names})"), params)
+        await sand_session.commit()
+    return Response(content=json.dumps({"success": True, "updated": result.rowcount}, ensure_ascii=False),
+                    media_type="application/json")
+
+
+@post("/owntask/execution/department", guards=[require_auth])
+async def api_own_reassign(request: Request, db_session: AsyncSession,
+                           data: dict = Body(media_type=RequestEncodingType.JSON)) -> Response:
+    """Перепривязка принадлежности выбранных заданий к другому отделению."""
+    user = await _require_admin(request, db_session)
+    task_numbers = [str(t).strip() for t in data.get("task_numbers", []) if t]
+    department = (data.get("department") or "").strip()
+    if not task_numbers or not department:
+        return Response(content=json.dumps({"error": "task_numbers и department обязательны"}, ensure_ascii=False),
+                        media_type="application/json", status_code=400)
+    reverse = {v: k for k, v in FULL_DEPT.items()}
+    short = reverse.get(department)
+    if not short:
+        return Response(content=json.dumps({"error": "Неизвестное отделение"}, ensure_ascii=False),
+                        media_type="application/json", status_code=400)
+    async with sand_session_factory() as sand_session:
+        allowed = await _visible_numbers(sand_session, user, task_numbers)
+        if len(allowed) != len(task_numbers):
+            raise NotAuthorizedException()
+        names = ", ".join(f":t{i}" for i in range(len(allowed)))
+        params = {f"t{i}": tn for i, tn in enumerate(allowed)}
+        params["dept"] = department
+        params["short"] = short
+        result = await sand_session.execute(text(
+            f"UPDATE owntask SET department = :dept, zone_dept = :short, zone_source = 'manual', "
+            f"updated_at = datetime('now') WHERE task_number IN ({names})"), params)
         await sand_session.commit()
     return Response(content=json.dumps({"success": True, "updated": result.rowcount}, ensure_ascii=False),
                     media_type="application/json")
