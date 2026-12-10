@@ -563,13 +563,13 @@ async def api_own_reestr(request: Request, db_session: AsyncSession,
         names = ", ".join(f":t{i}" for i in range(len(allowed)))
         params = {f"t{i}": tn for i, tn in enumerate(allowed)}
         rows = (await sand_session.execute(text(
-            f"SELECT task_number, department, work_type, assignee, reestr_number, status FROM owntask "
+            f"SELECT task_number, department, work_type, grid, assignee, reestr_number, status FROM owntask "
             f"WHERE task_number IN ({names})"), params)).mappings().all()
         eligible = [r for r in rows if r["status"] == 'Выполнено' and not r["reestr_number"]]
         skipped = len(rows) - len(eligible)
         groups: dict = {}
         for r in eligible:
-            key = (r["department"] or "", r["work_type"] or "")
+            key = (r["department"] or "", r["work_type"] or "", r["grid"] or "")
             groups.setdefault(key, []).append(r)
         existing = (await sand_session.execute(text(
             "SELECT reestr_number FROM owntask WHERE reestr_number LIKE :p"),
@@ -577,7 +577,7 @@ async def api_own_reestr(request: Request, db_session: AsyncSession,
         max_seq = max((int(n[0].split("-")[0]) for n in existing
                        if n[0] and "-" in n[0] and n[0].split("-")[0].isdigit()), default=0)
         reestrs = []
-        for (dept, work_type), group in groups.items():
+        for (dept, work_type, grid), group in groups.items():
             tns = [r["task_number"] for r in group]
             max_seq += 1
             rn = f"{max_seq}-{year_suffix}"
@@ -587,7 +587,7 @@ async def api_own_reestr(request: Request, db_session: AsyncSession,
                 f"UPDATE owntask SET reestr_number = :rn, reestr_date = :rd "
                 f"WHERE task_number IN ({tn_names})"),
                 {"rn": rn, "rd": reestr_date, **tn_params})
-            reestrs.append({"name": f"{dept or '-'} / {work_type or 'Без категории'}",
+            reestrs.append({"name": f"{dept or '-'} / {grid or '-'} / {work_type or 'Без категории'}",
                             "reestr_number": rn, "count": len(tns)})
         await sand_session.commit()
     return Response(content=json.dumps(
