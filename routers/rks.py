@@ -208,7 +208,6 @@ async def api_rks_execution(request: Request, db_session: AsyncSession) -> Respo
 @get("/rks/tasks/{task_number:str}/report", guards=[require_auth])
 async def api_rks_task_report_get(request: Request, task_number: str,
                                   db_session: AsyncSession) -> Response:
-    await _require_admin(request, db_session)
     async with sand_session_factory() as sand_session:
         row = (await sand_session.execute(text(
             "SELECT * FROM rks_mobile_reports WHERE task_number = :tn "
@@ -226,7 +225,6 @@ async def api_rks_task_report_get(request: Request, task_number: str,
 @get("/rks/tasks/{task_number:str}/photos", guards=[require_auth])
 async def api_rks_task_photos(request: Request, task_number: str,
                               db_session: AsyncSession) -> Response:
-    await _require_admin(request, db_session)
     async with sand_session_factory() as sand_session:
         rows = (await sand_session.execute(text(
             "SELECT id, photo_type, width, height, created_at, sha256 "
@@ -245,7 +243,6 @@ async def api_rks_task_photos(request: Request, task_number: str,
 @get("/rks/photos/{photo_id:int}", guards=[require_auth])
 async def api_rks_photo(request: Request, photo_id: int,
                         db_session: AsyncSession) -> Response:
-    await _require_admin(request, db_session)
     async with sand_session_factory() as sand_session:
         row = (await sand_session.execute(text(
             "SELECT path FROM rks_mobile_photos WHERE id = :id"), {"id": photo_id})).mappings().first()
