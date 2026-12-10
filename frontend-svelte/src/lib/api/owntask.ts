@@ -234,8 +234,18 @@ export async function removeOwnControl(taskNumber: string): Promise<{ success: b
 	return res.json();
 }
 
-export async function createOwnReestr(_taskNumbers: string[]): Promise<{ success: boolean; reestrs: string[]; skipped: number }> {
-	throw new Error('Реестр для owntask пока не поддерживается');
+export async function createOwnReestr(taskNumbers: string[]): Promise<{ success: boolean; reestrs: { name: string; reestr_number: string; count: number }[]; skipped: number }> {
+	const res = await fetch('/api/owntask/execution/reestr', {
+		method: 'POST',
+		credentials: 'include',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ task_numbers: taskNumbers })
+	});
+	if (!res.ok) {
+		const body = (await res.json().catch(() => ({}))) as { error?: string };
+		throw new Error(body.error ?? 'Ошибка создания реестра');
+	}
+	return res.json();
 }
 
 export async function resetOwnReestr(_taskNumbers: string[]): Promise<{ success: boolean; cleared: number }> {

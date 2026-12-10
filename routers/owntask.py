@@ -1,5 +1,6 @@
 """Вкладка «Задания» для owntask (РЛЭ/НлЭС)."""
 import json
+from datetime import datetime
 
 from litestar import Router
 from litestar.connection import Request
@@ -536,6 +537,62 @@ async def api_own_reassign(request: Request, db_session: AsyncSession,
         await sand_session.commit()
     return Response(content=json.dumps({"success": True, "updated": result.rowcount}, ensure_ascii=False),
                     media_type="application/json")
+
+
+@post("/owntask/execution/reestr", guards=[require_auth])
+async def api_own_reestr(request: Request, db_session: AsyncSession,
+                         data: dict = Body(media_type=RequestEncodingType.JSON)) -> Response:
+    """Реестр по выбранным заданиям в статусе «Выполнено» (как «Реестры — Обзор»)."""
+    user = await _require_admin(request, db_session)
+    task_numbers = [str(t).strip() for t in data.get("task_numbers", []) if t]
+    if not task_numbers:
+        return Response(content=json.dumps({"error": "Не выбраны строки"}, ensure_ascii=False),
+                        media_type="application/json", status_code=400)
+    year_suffix = datetime.now().strftime("%y")
+    reestr_date = datetime.now().strftime("%Y-%m-%d")
+    async with sand_session_factory() as sand_session:
+        cols = {r[1] for r in (await sand_session.execute(text(
+            "PRAGMA table_info('owntask')"))).all()}
+        if 'reestr_number' not in cols:
+            await sand_session.execute(text("ALTER TABLE owntask ADD COLUMN reestr_number TEXT"))
+        if 'reestr_date' not in cols:
+            await sand_session.execute(text("ALTER TABLE owntask ADD COLUMN reestr_date TEXT"))
+        allowed = await _visible_numbers(sand_session, user, task_numbers)
+        if len(allowed) != len(task_numbers):
+            raise NotAuthorizedException()
+        names = ", ".join(f":t{i}" for i in range(len(allowed)))
+        params = {f"t{i}": tn for i, tn in enumerate(allowed)}
+        rows = (await sand_session.execute(text(
+            f"SELECT task_number, department, work_type, assignee, reestr_number, status FROM owntask "
+            f"WHERE task_number IN ({names})"), params)).mappings().all()
+        eligible = [r for r in rows if r["status"] == 'Выполнено' and not r["reestr_number"]]
+        skipped = len(rows) - len(eligible)
+        groups: dict = {}
+        for r in eligible:
+            key = (r["department"] or "", r["work_type"] or "")
+            groups.setdefault(key, []).append(r)
+        existing = (await sand_session.execute(text(
+            "SELECT reestr_number FROM owntask WHERE reestr_number LIKE :p"),
+            {"p": f"%-{year_suffix}"})).all()
+        max_seq = max((int(n[0].split("-")[0]) for n in existing
+                       if n[0] and "-" in n[0] and n[0].split("-")[0].isdigit()), default=0)
+        reestrs = []
+        for (dept, work_type), group in groups.items():
+            tns = [r["task_number"] for r in group]
+            max_seq += 1
+            rn = f"{max_seq}-{year_suffix}"
+            tn_names = ", ".join(f":rn{i}" for i in range(len(tns)))
+            tn_params = {f"rn{i}": tn for i, tn in enumerate(tns)}
+            await sand_session.execute(text(
+                f"UPDATE owntask SET reestr_number = :rn, reestr_date = :rd "
+                f"WHERE task_number IN ({tn_names})"),
+                {"rn": rn, "rd": reestr_date, **tn_params})
+            reestrs.append({"name": f"{dept or '-'} / {work_type or 'Без категории'}",
+                            "reestr_number": rn, "count": len(tns)})
+        await sand_session.commit()
+    return Response(content=json.dumps(
+        {"success": True, "reestrs": reestrs, "skipped": skipped, "reestr_date": reestr_date},
+        ensure_ascii=False), media_type="application/json")
 
 
 @get("/owntask/inbound/status", guards=[require_auth])

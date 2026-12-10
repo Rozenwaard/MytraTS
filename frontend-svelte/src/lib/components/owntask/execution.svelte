@@ -382,6 +382,19 @@
 		}
 	}
 
+	async function createReestr() {
+		if (selected.size === 0) return;
+		try {
+			const res = await createRksReestr([...selected]);
+			const total = res.reestrs.reduce((s, r) => s + r.count, 0);
+			toast(`В реестр: ${total}${res.skipped ? `, пропущено ${res.skipped}` : ''}`);
+			selected = new Set();
+			await queryClient.invalidateQueries({ queryKey: ['owntask-execution'] });
+		} catch (e) {
+			toast(e instanceof Error ? e.message : 'Ошибка реестра');
+		}
+	}
+
 	async function submitReassign() {
 		if (selected.size === 0 || !reassignDept) return;
 		reassignBusy = true;
@@ -855,6 +868,10 @@
 			</Button>
 			<Button variant="outline" size="sm" disabled={selected.size === 0} onclick={() => { reassignDept = ''; reassignOpen = true; }}>
 				Принадлежность
+			</Button>
+			<Button variant="default" size="sm" disabled={selected.size === 0} onclick={createReestr}>
+				<ListChecks class="size-4" />
+				В реестр
 			</Button>
 			</div>
 		</div>

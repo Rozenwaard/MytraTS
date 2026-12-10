@@ -46,7 +46,7 @@ def _ensure_schema(con: sqlite3.Connection, inbound: bool = False) -> None:
                 con.execute(f'ALTER TABLE incoming_tasks ADD COLUMN {col} TEXT')
         return
     cols = {r[1] for r in con.execute('PRAGMA table_info(owntask)')}
-    for col in ('task_uid', 'source', 'basis', 'zone_dept', 'zone_source', 'imported_at', 'meter_high'):
+    for col in ('task_uid', 'source', 'basis', 'zone_dept', 'zone_source', 'imported_at', 'meter_high', 'reestr_number', 'reestr_date'):
         if col not in cols:
             con.execute(f'ALTER TABLE owntask ADD COLUMN {col} TEXT')
     con.execute('CREATE UNIQUE INDEX IF NOT EXISTS ux_owntask_task_uid ON owntask(task_uid)')
