@@ -42,13 +42,13 @@
 	};
 
 	const COLUMNS: { key: keyof RksTask; header: string; width: string }[] = [
-		{ key: 'customer', header: 'Заказчик', width: 'w-[54px]' },
-		{ key: 'work_type_in_task', header: 'Поручение', width: 'w-[126px]' },
-		{ key: 'due_date', header: 'Завершить', width: 'w-[78px]' },
-		{ key: 'personal_account', header: 'Номер ТУ', width: 'w-[94px]' },
+		{ key: 'customer', header: 'Заказчик', width: 'w-[52px]' },
+		{ key: 'work_type_in_task', header: 'Поручение', width: 'w-[124px]' },
+		{ key: 'due_date', header: 'Завершить', width: 'w-[76px]' },
+		{ key: 'personal_account', header: 'Номер ТУ', width: 'w-[92px]' },
 		{ key: 'subscriber_name', header: 'Потребитель', width: 'w-40' },
-		{ key: 'address', header: 'Адрес', width: 'w-[250px]' },
-		{ key: 'status', header: 'Статус задания', width: 'w-[94px]' },
+		{ key: 'address', header: 'Адрес', width: 'w-[260px]' },
+		{ key: 'status', header: 'Статус задания', width: 'w-[92px]' },
 		{ key: 'reestr_number', header: 'Реестр', width: 'w-8' },
 		{ key: 'norm', header: 'Норматив', width: 'w-10' }
 	];
