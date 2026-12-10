@@ -226,13 +226,18 @@ async def api_rks_task_report_get(request: Request, task_number: str,
 async def api_rks_task_photos(request: Request, task_number: str,
                               db_session: AsyncSession) -> Response:
     async with sand_session_factory() as sand_session:
+        cols = {r[1] for r in (await sand_session.execute(text(
+            "PRAGMA table_info('rks_mobile_photos')"))).all()}
+        if 'caption' not in cols:
+            await sand_session.execute(text("ALTER TABLE rks_mobile_photos ADD COLUMN caption TEXT"))
+            await sand_session.commit()
         rows = (await sand_session.execute(text(
-            "SELECT id, photo_type, width, height, created_at, sha256 "
+            "SELECT id, photo_type, caption, width, height, created_at, sha256 "
             "FROM rks_mobile_photos WHERE task_number = :tn ORDER BY id"), {"tn": task_number})).mappings().all()
     photos = []
     for r in rows:
         photos.append({
-            "id": r["id"], "photo_type": r["photo_type"], "width": r["width"],
+            "id": r["id"], "photo_type": r["photo_type"], "caption": r["caption"], "width": r["width"],
             "height": r["height"], "created_at": r["created_at"],
             "url": f"/api/rks/photos/{r['id']}",
         })

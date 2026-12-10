@@ -14,7 +14,7 @@
 	const taskNumber = $derived(page.params.task_number ?? '');
 
 	type Report = Record<string, unknown>;
-	type Photo = { id: number; photo_type: string; width?: number; height?: number; url: string };
+	type Photo = { id: number; photo_type: string; caption?: string | null; width?: number; height?: number; url: string };
 
 	let report = $state<Report | null>(null);
 	let photos = $state<Photo[]>([]);
@@ -281,7 +281,7 @@
 			<div class="grid grid-cols-3 gap-2">
 				{#each photos as photo, i (photo.id)}
 					<button class="overflow-hidden rounded-lg border bg-muted/30" onclick={() => (photoIndex = i)}>
-						<img src={photoSrc[photo.id]} alt={photoLabel(photo.photo_type)} class="h-28 w-full object-cover" loading="lazy" />
+						<img src={photoSrc[photo.id]} alt={photo.caption || photoLabel(photo.photo_type)} class="h-28 w-full object-cover" loading="lazy" />
 					</button>
 				{/each}
 			</div>
@@ -293,7 +293,7 @@
 	<div class="fixed inset-0 z-[80] flex flex-col bg-black/95">
 		<div class="pointer-events-none absolute inset-x-0 top-3 z-30 flex justify-center">
 			<span class="rounded-full bg-black/60 px-4 py-1.5 text-base font-semibold text-white">
-				{photoIndex + 1}/{photos.length} · {photoLabel(photos[photoIndex].photo_type)}
+				{photoIndex + 1}/{photos.length} · {photos[photoIndex].caption || photoLabel(photos[photoIndex].photo_type)}
 			</span>
 		</div>
 		<div
@@ -306,7 +306,7 @@
 		>
 			<img
 				src={photoSrc[photos[photoIndex].id]}
-				alt={photoLabel(photos[photoIndex].photo_type)}
+				alt={photos[photoIndex].caption || photoLabel(photos[photoIndex].photo_type)}
 				class="h-full w-full select-none object-contain"
 				style="transform: translate({photoOffsetX}px, {photoOffsetY}px) scale({photoZoom});"
 				draggable="false"

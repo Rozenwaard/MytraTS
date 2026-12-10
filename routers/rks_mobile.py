@@ -75,6 +75,15 @@ def _now() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
+async def _ensure_photo_caption(sand_session) -> None:
+    """Добавляет колонку caption в rks_mobile_photos (подпись фото: «Тариф 1» и т.п.)."""
+    cols = {r[1] for r in (await sand_session.execute(
+        text("PRAGMA table_info('rks_mobile_photos')"))).all()}
+    if 'caption' not in cols:
+        await sand_session.execute(text("ALTER TABLE rks_mobile_photos ADD COLUMN caption TEXT"))
+        await sand_session.commit()
+
+
 @post("/rks/enroll-code", guards=[require_auth])
 async def api_rks_enroll_code(request: Request, db_session: AsyncSession,
                               data: dict = Body(media_type=RequestEncodingType.JSON)) -> Response:
@@ -510,6 +519,7 @@ async def api_m_photos(request: Request, db_session: AsyncSession) -> Response:
     client_op_id = (str(form.get("client_op_id") or "")).strip()
     task_number = (str(form.get("task_number") or "")).strip()
     photo_type = (str(form.get("photo_type") or "")).strip() or "general"
+    caption = (str(form.get("caption") or "")).strip()
     file = form.get("file")
     if not client_op_id or file is None:
         return Response(content=json.dumps({"error": "client_op_id и file обязательны"}, ensure_ascii=False),
@@ -534,11 +544,12 @@ async def api_m_photos(request: Request, db_session: AsyncSession) -> Response:
         with open(os.path.join(abs_dir, filename), "wb") as f:
             f.write(content)
 
+        await _ensure_photo_caption(sand_session)
         await sand_session.execute(text(
-            "INSERT INTO rks_mobile_photos (report_id, task_number, photo_type, path, sha256, created_at) "
-            "VALUES (:report_id, :task_number, :photo_type, :path, :sha256, :created_at)"),
+            "INSERT INTO rks_mobile_photos (report_id, task_number, photo_type, caption, path, sha256, created_at) "
+            "VALUES (:report_id, :task_number, :photo_type, :caption, :path, :sha256, :created_at)"),
             {"report_id": client_op_id, "task_number": task_number, "photo_type": photo_type,
-             "path": path, "sha256": sha, "created_at": _now()})
+             "caption": caption or None, "path": path, "sha256": sha, "created_at": _now()})
         await sand_session.commit()
 
     return Response(content=json.dumps({"success": True, "sha256": sha}, ensure_ascii=False),
@@ -708,11 +719,12 @@ async def api_m_task_photos(request: Request, task_number: str, db_session: Asyn
         if auth is None:
             return Response(content=json.dumps({"error": "Не авторизовано"}, ensure_ascii=False),
                             media_type="application/json", status_code=401)
+        await _ensure_photo_caption(sand_session)
         rows = (await sand_session.execute(text(
-            "SELECT id, photo_type, width, height, created_at, sha256 "
+            "SELECT id, photo_type, caption, width, height, created_at, sha256 "
             "FROM rks_mobile_photos WHERE task_number = :tn ORDER BY id"), {"tn": task_number})).mappings().all()
     photos = [{
-        "id": r["id"], "photo_type": r["photo_type"], "width": r["width"],
+        "id": r["id"], "photo_type": r["photo_type"], "caption": r["caption"], "width": r["width"],
         "height": r["height"], "created_at": r["created_at"],
         "url": f"/api/m/1/photos/{r['id']}",
     } for r in rows]

@@ -125,6 +125,7 @@ export type RksTaskReport = Record<string, string | number | null>;
 export type RksTaskPhoto = {
 	id: number;
 	photo_type: string | null;
+	caption?: string | null;
 	width: number | null;
 	height: number | null;
 	created_at: string | null;

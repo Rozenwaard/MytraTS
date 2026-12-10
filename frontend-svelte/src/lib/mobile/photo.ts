@@ -42,7 +42,7 @@ export async function takePhoto(
 
 	const url = URL.createObjectURL(blob);
 	try {
-		const { sha256 } = await uploadPhoto(clientOpId, taskNumber, blob, photoType);
+		const { sha256 } = await uploadPhoto(clientOpId, taskNumber, blob, photoType, caption);
 		return { sha256, url };
 	} catch {
 		await enqueuePhoto({ client_op_id: clientOpId, task_number: taskNumber, blob, photo_type: photoType });
@@ -129,11 +129,12 @@ function compressToWebp(blob: Blob, maxW = 1600, maxH = 1200, quality = 0.75): P
 	});
 }
 
-async function uploadPhoto(clientOpId: string, taskNumber: string, blob: Blob, photoType: string): Promise<{ sha256: string }> {
+async function uploadPhoto(clientOpId: string, taskNumber: string, blob: Blob, photoType: string, caption = ''): Promise<{ sha256: string }> {
 	const form = new FormData();
 	form.append('client_op_id', clientOpId);
 	form.append('task_number', taskNumber);
 	form.append('photo_type', photoType);
+	if (caption) form.append('caption', caption);
 	const ext = blob.type === 'image/webp' ? 'webp' : 'jpg';
 	form.append('file', blob, `photo.${ext}`);
 	const token = getToken();
