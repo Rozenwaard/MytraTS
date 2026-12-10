@@ -31,6 +31,8 @@
 	import FileText from '@lucide/svelte/icons/file-text';
 	import Images from '@lucide/svelte/icons/images';
 	import X from '@lucide/svelte/icons/x';
+	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+	import RotateCw from '@lucide/svelte/icons/rotate-cw';
 	import type { Component } from 'svelte';
 	import { gridDisk, latLngToCell } from 'h3-js';
 
@@ -40,13 +42,13 @@
 	};
 
 	const COLUMNS: { key: keyof RksTask; header: string; width: string }[] = [
-		{ key: 'customer', header: 'Заказчик', width: 'w-14' },
-		{ key: 'work_type_in_task', header: 'Поручение', width: 'w-32' },
-		{ key: 'due_date', header: 'Завершить', width: 'w-20' },
-		{ key: 'personal_account', header: 'Номер ТУ', width: 'w-24' },
+		{ key: 'customer', header: 'Заказчик', width: 'w-[54px]' },
+		{ key: 'work_type_in_task', header: 'Поручение', width: 'w-[126px]' },
+		{ key: 'due_date', header: 'Завершить', width: 'w-[78px]' },
+		{ key: 'personal_account', header: 'Номер ТУ', width: 'w-[94px]' },
 		{ key: 'subscriber_name', header: 'Потребитель', width: 'w-40' },
-		{ key: 'address', header: 'Адрес', width: 'w-60' },
-		{ key: 'status', header: 'Статус задания', width: 'w-24' },
+		{ key: 'address', header: 'Адрес', width: 'w-[250px]' },
+		{ key: 'status', header: 'Статус задания', width: 'w-[94px]' },
 		{ key: 'reestr_number', header: 'Реестр', width: 'w-8' },
 		{ key: 'norm', header: 'Норматив', width: 'w-10' }
 	];
@@ -487,6 +489,7 @@
 	let photoIndex = $state<number | null>(null);
 	let photoZoom = $state(1);
 	let photoOffsetY = $state(0);
+	let photoRotate = $state(0);
 
 	const PHOTO_LABELS: Record<string, string> = {
 		general: 'Фото',
@@ -511,6 +514,7 @@
 		photoIndex = (photoIndex + delta + photos.length) % photos.length;
 		photoZoom = 1;
 		photoOffsetY = 0;
+		photoRotate = 0;
 	}
 
 	function togglePhotoZoom() {
@@ -1272,7 +1276,7 @@
 				{:else}
 					<div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
 						{#each photos as photo, i (photo.id)}
-							<button type="button" class="group overflow-hidden rounded-lg border bg-muted/30 text-left" onclick={() => (photoIndex = i)}>
+							<button type="button" class="group overflow-hidden rounded-lg border bg-muted/30 text-left" onclick={() => { photoRotate = 0; photoZoom = 1; photoOffsetY = 0; photoIndex = i; }}>
 								<img src={photo.url} alt={photo.caption || photoLabel(photo.photo_type)} class="h-40 w-full object-cover transition group-hover:scale-[1.02]" loading="lazy" />
 								<div class="flex items-center justify-between gap-2 px-2 py-1.5 text-xs">
 									<span class="truncate">{photo.caption || photoLabel(photo.photo_type)}</span>
@@ -1294,16 +1298,24 @@
 	<div class="fixed inset-0 z-[70] flex flex-col bg-black/95">
 		<div class="relative h-12 shrink-0 text-white">
 			<span class="absolute left-[25vw] top-1/2 -translate-y-1/2 text-base font-semibold">{photoIndex + 1}/{photos.length}</span>
-			<Button variant="secondary" size="icon" class="absolute right-[25vw] top-1/2 -translate-y-1/2" onclick={() => (photoIndex = null)} aria-label="Закрыть">
-				<X class="size-5" />
-			</Button>
+			<div class="absolute right-[25vw] top-1/2 flex -translate-y-1/2 items-center gap-2">
+				<Button variant="secondary" size="icon" onclick={() => (photoRotate = (photoRotate + 270) % 360)} aria-label="Повернуть влево">
+					<RotateCcw class="size-5" />
+				</Button>
+				<Button variant="secondary" size="icon" onclick={() => (photoRotate = (photoRotate + 90) % 360)} aria-label="Повернуть вправо">
+					<RotateCw class="size-5" />
+				</Button>
+				<Button variant="secondary" size="icon" onclick={() => (photoIndex = null)} aria-label="Закрыть">
+					<X class="size-5" />
+				</Button>
+			</div>
 		</div>
 		<div class="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden px-16 py-2" onwheel={wheelPhoto}>
 			<img
 				src={photos[photoIndex].url}
 				alt={photos[photoIndex].caption || photoLabel(photos[photoIndex].photo_type)}
 				class="relative z-10 max-h-full max-w-full cursor-zoom-in object-contain transition-transform"
-				style="transform: translateY({photoOffsetY}px) scale({photoZoom})"
+				style="transform: translateY({photoOffsetY}px) scale({photoZoom}) rotate({photoRotate}deg)"
 				onclick={togglePhotoZoom}
 			/>
 			{#if photos.length > 1}
