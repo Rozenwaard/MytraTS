@@ -682,17 +682,12 @@
 	}
 
 	async function saveReading() {
-		if (photoBusy) return;
 		const value = readingVal.trim();
 		if (!value) {
 			stageError = 'Введите показание';
 			return;
 		}
-		const p = await addPhoto('readings', `Тариф ${readingIdx}`);
-		if (!p) {
-			stageError = 'Сделайте фото показаний';
-			return;
-		}
+		// Фото не блокирует ввод показания: его можно сделать отдельной кнопкой.
 		report[`t${readingIdx}`] = value;
 		stageError = '';
 		if (readingIdx < (report.tariff_count || 1)) {
@@ -912,7 +907,6 @@
 	}
 
 	let progressLoaded = false;
-	let progressDialog = $state(false);
 
 	function progressKey(): string {
 		return `mytra.progress.${taskNumber}`;
@@ -964,17 +958,10 @@
 
 	function goBack() {
 		if (report.final_meter_status) {
-			progressDialog = true;
-			return;
+			saveProgress();
+		} else {
+			clearProgress();
 		}
-		clearProgress();
-		leaveTask();
-	}
-
-	function finishProgress(save: boolean) {
-		progressDialog = false;
-		if (save) saveProgress();
-		else clearProgress();
 		leaveTask();
 	}
 
@@ -2023,16 +2010,6 @@
 				<Button variant="outline" class="flex-1" onclick={() => (readingDialogOpen = false)}>Отмена</Button>
 				<Button class="flex-1" onclick={submitReadingDialog}>Далее</Button>
 			</div>
-		</div>
-	</div>
-{/if}
-
-{#if progressDialog}
-	<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onclick={() => finishProgress(false)}>
-		<div class="flex w-full max-w-[420px] items-center gap-3 rounded-2xl border bg-background px-4 py-3 shadow-2xl" onclick={(e) => e.stopPropagation()}>
-			<p class="min-w-0 flex-1 text-base font-semibold">Сохранить прогресс?</p>
-			<Button variant="outline" class="shrink-0" onclick={() => finishProgress(false)}>Нет</Button>
-			<Button class="shrink-0" onclick={() => finishProgress(true)}>Да</Button>
 		</div>
 	</div>
 {/if}
