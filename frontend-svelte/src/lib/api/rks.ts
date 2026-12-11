@@ -220,6 +220,41 @@ export async function resetRksReestr(taskNumbers: string[]): Promise<{ success: 
 	return res.json();
 }
 
+export async function tagRksTasks(taskNumbers: string[], tag: string): Promise<{ success: boolean; updated: number }> {
+	const res = await fetch('/api/rks/tag', {
+		method: 'POST',
+		credentials: 'include',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ task_numbers: taskNumbers, tag })
+	});
+	if (!res.ok) {
+		const body = (await res.json().catch(() => ({}))) as { error?: string };
+		throw new Error(body.error ?? 'Ошибка подписи');
+	}
+	return res.json();
+}
+
+export async function recallRksTasks(taskNumbers: string[]): Promise<{ success: boolean; updated: number }> {
+	const res = await fetch('/api/rks/recall', {
+		method: 'POST',
+		credentials: 'include',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ task_numbers: taskNumbers })
+	});
+	if (!res.ok) {
+		const body = (await res.json().catch(() => ({}))) as { error?: string };
+		throw new Error(body.error ?? 'Ошибка отзыва');
+	}
+	return res.json();
+}
+
+export async function fetchRksTags(): Promise<string[]> {
+	const res = await fetch('/api/owntask/tags', { credentials: 'include' });
+	if (!res.ok) return [];
+	const body = (await res.json().catch(() => ({}))) as { tags?: string[] };
+	return body.tags ?? [];
+}
+
 export async function changeRksTaskReport(taskNumber: string, taskReport: string): Promise<{ success: boolean }> {
 	const res = await fetch('/api/rks/task-report', {
 		method: 'PATCH',

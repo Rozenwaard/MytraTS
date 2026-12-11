@@ -2,7 +2,7 @@
 	import { createQuery } from '@tanstack/svelte-query';
 	import { toStore, fromStore } from 'svelte/store';
 	import { queryClient } from '$lib/query';
-	import { fetchRksExecution, updateRksExecution, bulkAssign, createRksReestr, resetRksReestr, changeRksTaskReport, fetchRksOptions, fetchObjectPoints, addPoint, removeControl, assignmentLabel, fetchRksTaskReport, fetchRksTaskPhotos, type RksTask, type RksOptions, type ObjectPoint, type RksTaskReport, type RksTaskPhoto } from '$lib/api/rks';
+	import { fetchRksExecution, updateRksExecution, bulkAssign, createRksReestr, resetRksReestr, tagRksTasks, recallRksTasks, fetchRksTags, changeRksTaskReport, fetchRksOptions, fetchObjectPoints, addPoint, removeControl, assignmentLabel, fetchRksTaskReport, fetchRksTaskPhotos, type RksTask, type RksOptions, type ObjectPoint, type RksTaskReport, type RksTaskPhoto } from '$lib/api/rks';
 	import {
 		Table,
 		TableBody,
@@ -148,6 +148,13 @@
 	let assignOpen = $state(false);
 	let assignExecutors = $state<string[]>([]);
 	let assignBusy = $state(false);
+	let tagOpen = $state(false);
+	let tagValue = $state('');
+	let tagNew = $state('');
+	let tagOptions = $state<string[]>([]);
+	let tagBusy = $state(false);
+	let tagLoading = $state(false);
+	let recallBusy = $state(false);
 
 	function resetFilters() {
 		searchQuery = '';
@@ -564,6 +571,54 @@
 		}
 	}
 
+	async function openTagModal() {
+		if (selected.size === 0) return;
+		tagOpen = true;
+		tagValue = '';
+		tagNew = '';
+		tagLoading = true;
+		try {
+			tagOptions = await fetchRksTags();
+		} catch {
+			tagOptions = [];
+		} finally {
+			tagLoading = false;
+		}
+	}
+
+	async function submitTag() {
+		const tag = (tagValue || tagNew.trim()).trim();
+		if (!tag || selected.size === 0) return;
+		tagBusy = true;
+		try {
+			const res = await tagRksTasks([...selected], tag);
+			toast(`Подписано: ${res.updated}`);
+			selected = new Set();
+			tagOpen = false;
+			await queryClient.invalidateQueries({ queryKey: ['rks-execution'] });
+		} catch (e) {
+			toast(e instanceof Error ? e.message : 'Ошибка подписи');
+		} finally {
+			tagBusy = false;
+		}
+	}
+
+	async function recallSelected() {
+		if (selected.size === 0) return;
+		if (!confirm(`Отозвать выбранные задания (${selected.size}) с мобилки?`)) return;
+		recallBusy = true;
+		try {
+			const res = await recallRksTasks([...selected]);
+			toast(`Отозвано: ${res.updated}`);
+			selected = new Set();
+			await queryClient.invalidateQueries({ queryKey: ['rks-execution'] });
+		} catch (e) {
+			toast(e instanceof Error ? e.message : 'Ошибка отзыва');
+		} finally {
+			recallBusy = false;
+		}
+	}
+
 	let reportChoice = $state<Record<string, string>>({});
 	const isAdmin = $derived(auth.user?.role === 'администратор');
 
@@ -709,6 +764,18 @@
 				<ListChecks class="size-4" />
 				В реестр
 			</Button>
+			<Button variant="outline" size="sm" disabled={selected.size === 0} onclick={openTagModal}>
+				Подписать
+			</Button>
+			<Button
+				variant="outline"
+				size="sm"
+				class="text-destructive"
+				disabled={selected.size === 0 || recallBusy}
+				onclick={recallSelected}
+			>
+				{recallBusy ? 'Отзыв…' : 'Отозвать'}
+			</Button>
 			</div>
 		</div>
 	</div>
@@ -757,6 +824,37 @@
 					<Button variant="outline" size="sm" onclick={() => (assignOpen = false)}>Отмена</Button>
 					<Button size="sm" disabled={assignExecutors.length === 0 || assignBusy} onclick={submitAssign}>
 						{assignBusy ? 'Назначение…' : 'Назначить'}
+					</Button>
+				</div>
+			</div>
+		</div>
+	{/if}
+
+	{#if tagOpen}
+		<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+			<div class="w-full max-w-sm rounded-lg border bg-card p-4 shadow-lg">
+				<div class="mb-3 text-sm font-semibold">Подписать тегом ({selected.size})</div>
+				{#if tagLoading}
+					<p class="text-sm text-muted-foreground">Загрузка тегов…</p>
+				{:else}
+					<div class="mb-3 max-h-52 space-y-1 overflow-auto">
+						{#each tagOptions as t (t)}
+							<label class="flex items-center gap-2 py-1 text-sm">
+								<input type="radio" class="size-4 cursor-pointer accent-primary" bind:group={tagValue} value={t} />
+								<span>{t}</span>
+							</label>
+						{/each}
+						{#if tagOptions.length === 0}
+							<p class="text-sm text-muted-foreground">В справочнике пока нет тегов.</p>
+						{/if}
+					</div>
+					<Input bind:value={tagNew} maxlength={7} placeholder="Новый тег, до 7 символов" />
+					<p class="mt-1 text-xs text-muted-foreground">Новый тег добавится в справочник вашего подразделения.</p>
+				{/if}
+				<div class="mt-3 flex justify-end gap-2">
+					<Button variant="outline" size="sm" onclick={() => (tagOpen = false)}>Отмена</Button>
+					<Button size="sm" disabled={tagBusy || tagLoading || (!tagValue && !tagNew.trim())} onclick={submitTag}>
+						{tagBusy ? 'Подписываем…' : 'Подписать'}
 					</Button>
 				</div>
 			</div>

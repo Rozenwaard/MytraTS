@@ -575,11 +575,86 @@ async def api_rks_bulk_assign(
                     media_type="application/json")
 
 
+@post("/rks/tag", guards=[require_auth])
+async def api_rks_tag(request: Request, db_session: AsyncSession,
+                      data: dict = Body(media_type=RequestEncodingType.JSON)) -> Response:
+    await _require_admin(request, db_session)
+    tag = (data.get("tag") or "").strip()
+    task_numbers = [str(t).strip() for t in data.get("task_numbers", []) if t]
+    if not tag or len(tag) > 7:
+        return Response(content=json.dumps({"error": "Тег должен быть от 1 до 7 символов"}, ensure_ascii=False),
+                        media_type="application/json", status_code=400)
+    if not task_numbers:
+        return Response(content=json.dumps({"error": "Не выбраны задания"}, ensure_ascii=False),
+                        media_type="application/json", status_code=400)
+    async with sand_session_factory() as sand_session:
+        cols = {r[1] for r in (await sand_session.execute(text(
+            "PRAGMA table_info('rks_task')"))).all()}
+        if 'tag' not in cols:
+            await sand_session.execute(text("ALTER TABLE rks_task ADD COLUMN tag TEXT"))
+        names = ", ".join(f":t{i}" for i in range(len(task_numbers)))
+        params = {f"t{i}": tn for i, tn in enumerate(task_numbers)}
+        rows = (await sand_session.execute(text(
+            f"SELECT id, tag FROM rks_task WHERE task_number IN ({names})"), params)).all()
+        updated = 0
+        for row_id, raw in rows:
+            try:
+                tags = json.loads(raw) if raw else []
+                if not isinstance(tags, list):
+                    tags = [str(tags)]
+            except Exception:
+                tags = [x.strip() for x in str(raw or "").split(",") if x.strip()]
+            tags = [str(t).strip() for t in tags if str(t).strip()]
+            if tag not in tags:
+                tags.append(tag)
+            await sand_session.execute(text(
+                "UPDATE rks_task SET tag = :tag WHERE id = :id"),
+                {"tag": json.dumps(tags, ensure_ascii=False), "id": row_id})
+            updated += 1
+        await sand_session.commit()
+    return Response(content=json.dumps({"success": True, "updated": updated}, ensure_ascii=False),
+                    media_type="application/json")
+
+
+@post("/rks/recall", guards=[require_auth])
+async def api_rks_recall(request: Request, db_session: AsyncSession,
+                         data: dict = Body(media_type=RequestEncodingType.JSON)) -> Response:
+    await _require_admin(request, db_session)
+    task_numbers = [str(t).strip() for t in data.get("task_numbers", []) if t]
+    if not task_numbers:
+        return Response(content=json.dumps({"error": "Не выбраны задания"}, ensure_ascii=False),
+                        media_type="application/json", status_code=400)
+    async with sand_session_factory() as sand_session:
+        names = ", ".join(f":t{i}" for i in range(len(task_numbers)))
+        params = {f"t{i}": tn for i, tn in enumerate(task_numbers)}
+        status_rows = (await sand_session.execute(text(
+            f"SELECT task_number, status FROM rks_task WHERE task_number IN ({names})"), params)).mappings().all()
+        status_by_number = {r["task_number"]: (r["status"] or "") for r in status_rows}
+        reported = {r[0] for r in (await sand_session.execute(text(
+            f"SELECT task_number FROM rks_mobile_reports WHERE task_number IN ({names})"), params)).all()}
+        allowed_statuses = ("Создано", "Назначено", "Доставлено на МП", "В работе")
+        blocked = [tn for tn in task_numbers
+                   if tn in reported or status_by_number.get(tn) not in allowed_statuses]
+        if blocked:
+            return Response(content=json.dumps({
+                "error": "Нельзя отозвать: задание выполнено или по нему есть отчёт",
+                "blocked": blocked,
+            }, ensure_ascii=False), media_type="application/json", status_code=409)
+        result = await sand_session.execute(text(
+            f"UPDATE rks_task SET assignee = NULL, status = :created WHERE task_number IN ({names})"),
+            {"created": STATUS_CREATED, **params})
+        await sand_session.execute(text(
+            f"DELETE FROM rks_task_assignees WHERE task_number IN ({names})"), params)
+        await sand_session.commit()
+    return Response(content=json.dumps({"success": True, "updated": result.rowcount}, ensure_ascii=False),
+                    media_type="application/json")
+
+
 rks_router = Router("/api", route_handlers=[
     api_rks_upload, api_rks_summary, api_rks_consumers, api_rks_tasks,
     api_rks_execution, api_rks_update_execution, api_rks_bulk_assign, api_rks_options,
     api_rks_reestr, api_rks_reestr_reset, api_rks_task_report, api_rks_task_report_get,
     api_rks_task_photos, api_rks_photo,
     api_rks_change_due_date, api_rks_object_points, api_rks_add_point,
-    api_rks_remove_control,
+    api_rks_remove_control, api_rks_tag, api_rks_recall,
 ])
