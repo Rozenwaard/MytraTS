@@ -68,6 +68,23 @@
 		if (silent && document.visibilityState !== 'visible') return;
 		if (showSpinner) loading = true;
 		if (!silent) error = '';
+		if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+			const cached = localStorage.getItem('rks.cache.sync');
+			if (cached) {
+				try {
+					tasks = (JSON.parse(cached) as SyncResponse).tasks;
+					doneTasks = getDoneTasks();
+					if (!silent) error = 'Нет сети — показаны кэшированные задания';
+				} catch {
+					/* битый кэш */
+				}
+			} else if (!silent) {
+				error = 'Нет сети';
+			}
+			loading = false;
+			refreshing = false;
+			return;
+		}
 		try {
 			const data = await mobileApi<SyncResponse>('/api/m/1/sync');
 			tasks = data.tasks;
@@ -179,7 +196,18 @@
 			goto('/m/login');
 			return;
 		}
-		load();
+		// Сначала — кэш (мгновенный офлайн-старт), сеть — в фоне.
+		const cached = localStorage.getItem('rks.cache.sync');
+		if (cached) {
+			try {
+				tasks = (JSON.parse(cached) as SyncResponse).tasks;
+				doneTasks = getDoneTasks();
+				loading = false;
+			} catch {
+				/* битый кэш */
+			}
+		}
+		load(cached ? false : true);
 		void flushQueue().then(() => load(false));
 
 		const onVisibility = () => {

@@ -738,12 +738,20 @@
 		}
 		loadMobileAuth();
 		clientOpId = crypto.randomUUID();
+		// Сначала — кэш (мгновенный офлайн-старт), сеть — в фоне.
+		const cached = localStorage.getItem('rks.cache.sync');
+		if (cached) {
+			try {
+				applySync(JSON.parse(cached) as SyncResponse);
+			} catch {
+				/* битый кэш */
+			}
+		}
+		if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 		try {
 			applySync(await mobileApi<SyncResponse>('/api/m/1/sync'));
 		} catch {
-			const cached = localStorage.getItem('rks.cache.sync');
-			if (cached) applySync(JSON.parse(cached) as SyncResponse);
-			else error = 'Ошибка загрузки задания';
+			if (!cached) error = 'Ошибка загрузки задания';
 		}
 	});
 
