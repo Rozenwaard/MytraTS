@@ -542,10 +542,10 @@
 				<p class="px-4 text-sm text-white/70">Фото пока нет.</p>
 			{:else}
 				<div class="flex-1 overflow-y-auto px-4 pb-24">
-					<div class="grid grid-cols-2 gap-3">
+					<div class="grid grid-cols-2 gap-4">
 						{#each galleryTags as tag, i (tag)}
 							<button class="rounded-lg bg-white/10 p-1" onclick={() => (galleryIdx = i)}>
-								<div class="aspect-square overflow-hidden rounded bg-black/40">
+								<div class="aspect-[3/4] overflow-hidden rounded bg-black/40">
 									<img src={photosByTag[tag].url} alt={tag} class="size-full object-contain" />
 								</div>
 								<div class="mt-1 truncate text-center text-xs text-white">{tag}</div>
@@ -559,7 +559,7 @@
 			<div class="relative flex flex-1 items-center justify-center overflow-hidden"
 				ontouchstart={(e) => (galleryTouchX = e.touches[0].clientX)}
 				ontouchend={(e) => { const dx = e.changedTouches[0].clientX - galleryTouchX; if (dx > 40) galleryStep(-1); else if (dx < -40) galleryStep(1); }}>
-				<img src={photosByTag[galleryTags[galleryIdx]].url} alt={galleryTags[galleryIdx]} class="max-h-full max-w-full object-contain" />
+				<img src={photosByTag[galleryTags[galleryIdx]].url} alt={galleryTags[galleryIdx]} class="h-full w-full object-contain" />
 			</div>
 			<div class="flex items-center justify-center gap-3 px-4 pb-8 pt-2">
 				<button class="w-32 rounded-lg bg-white/20 px-3 py-2 text-sm text-white" onclick={() => (galleryIdx = null)}>Назад</button>
