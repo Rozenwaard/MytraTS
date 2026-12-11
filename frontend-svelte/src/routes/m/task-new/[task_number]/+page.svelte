@@ -46,6 +46,10 @@
 	let outcome = $state<'none' | 'ready' | 'impossible'>('none');
 	let acting = $state(false);
 	let photosByTag = $state<Record<string, TakenPhoto>>({});
+	let galleryOpen = $state(false);
+	function openGallery() {
+		galleryOpen = true;
+	}
 
 	// Этап «Состояние учёта».
 	let meterMatches = $state(true);
@@ -348,7 +352,7 @@
 			<div class="flex h-14 items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3">
 				<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (outcome = 'none')}><NotebookPen class="size-5" /></button>
 				<span class="flex-1 whitespace-nowrap text-center text-[16px] font-semibold">Объект готов к проведению проверки</span>
-				<button class="rounded p-1 text-muted-foreground" aria-label="Фото"><BookImage class="size-4" /></button>
+				<button class="rounded p-1 text-muted-foreground" aria-label="Фото" onclick={openGallery}><BookImage class="size-4" /></button>
 			</div>
 		{:else}
 			<div class="flex min-h-14 items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3 py-1.5">
@@ -357,7 +361,7 @@
 					<span class="whitespace-nowrap text-center text-[16px] font-semibold">Невозможно провести проверку</span>
 					<span class="truncate text-center text-xs text-muted-foreground">{primaryReason}</span>
 				</div>
-				<button class="rounded p-1 text-muted-foreground" aria-label="Фото"><BookImage class="size-4" /></button>
+				<button class="rounded p-1 text-muted-foreground" aria-label="Фото" onclick={openGallery}><BookImage class="size-4" /></button>
 			</div>
 		{/if}
 
@@ -436,13 +440,13 @@
 				<div class="mt-3 flex h-14 items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3">
 					<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (accountOutcome = 'none')}><NotebookPen class="size-5" /></button>
 					<span class="flex-1 whitespace-nowrap text-center text-[16px] font-semibold">Подтверждено наличие учёта</span>
-					<button class="rounded p-1 text-muted-foreground" aria-label="Фото"><BookImage class="size-4" /></button>
+					<button class="rounded p-1 text-muted-foreground" aria-label="Фото" onclick={openGallery}><BookImage class="size-4" /></button>
 				</div>
 			{:else}
 				<div class="mt-3 flex h-14 items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3">
 					<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (accountOutcome = 'none')}><NotebookPen class="size-5" /></button>
 					<span class="flex-1 whitespace-nowrap text-center text-[16px] font-semibold">Выявлено нарушение учёта</span>
-					<button class="rounded p-1 text-muted-foreground" aria-label="Фото"><BookImage class="size-4" /></button>
+					<button class="rounded p-1 text-muted-foreground" aria-label="Фото" onclick={openGallery}><BookImage class="size-4" /></button>
 				</div>
 			{/if}
 		{/if}
@@ -514,6 +518,27 @@
 			</div>
 			<button class="mt-3 w-full rounded-lg border px-3 py-2 text-sm" onclick={() => { sealDialog = false; sealsOk = true; }}>Отмена</button>
 		</div>
+	</div>
+{/if}
+
+{#if galleryOpen}
+	<div class="fixed inset-0 z-[95] flex flex-col bg-black/90 p-4">
+		<div class="mb-2 flex items-center justify-between text-white">
+			<span class="text-base font-semibold">Фото этапа</span>
+			<button class="rounded p-1" aria-label="Закрыть" onclick={() => (galleryOpen = false)}>✕</button>
+		</div>
+		{#if Object.keys(photosByTag).length === 0}
+			<p class="text-sm text-white/70">Фото пока нет.</p>
+		{:else}
+			<div class="grid flex-1 grid-cols-2 gap-2 overflow-y-auto">
+				{#each Object.entries(photosByTag) as [tag, ph] (tag)}
+					<div class="rounded-lg bg-white/10 p-1">
+						<img src={ph.url} alt={tag} class="h-40 w-full rounded object-cover" />
+						<div class="mt-1 text-center text-xs text-white">{tag}</div>
+					</div>
+				{/each}
+			</div>
+		{/if}
 	</div>
 {/if}
 
