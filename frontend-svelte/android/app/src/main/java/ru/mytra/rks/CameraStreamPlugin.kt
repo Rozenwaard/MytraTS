@@ -483,12 +483,11 @@ class CameraStreamPlugin : Plugin() {
     }
 
     private fun encodeImage(bitmap: Bitmap): String {
-        // AVIF — Android 11+ (API 30), иначе WebP (lossy).
-        val avif = android.os.Build.VERSION.SDK_INT >= 30
-        val format = if (avif) Bitmap.CompressFormat.AVIF else Bitmap.CompressFormat.WEBP
-        val quality = if (avif) 55 else 80
-        val mime = if (avif) "image/avif" else "image/webp"
-        val ext = if (avif) ".avif" else ".webp"
+        // AVIF в публичном Android API нет — WebP lossy (q80). AVIF — когда добавим libavif.
+        val format = Bitmap.CompressFormat.WEBP
+        val quality = 80
+        val mime = "image/webp"
+        val ext = ".webp"
         val bos = ByteArrayOutputStream()
         bitmap.compress(format, quality, bos)
         val bytes = bos.toByteArray()
