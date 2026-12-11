@@ -13,6 +13,8 @@
 	import { addDoneTask } from '$lib/mobile/doneCache';
 	import { displayWorkType } from '$lib/mobile/worktype';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+	import BookImage from '@lucide/svelte/icons/book-image';
+	import NotebookPen from '@lucide/svelte/icons/notebook-pen';
 
 	// Прототип новой карточки «Проверка»: этап «Состояние объекта».
 	const taskNumber = $derived(page.params.task_number ?? '');
@@ -97,27 +99,14 @@
 	const METER_OFF_OPTIONS = ['ПУ отсутствует', 'Установлен новый ПУ', 'Некорректная привязка'];
 	// Справочник нарушений из main_afl (meter_malfunction + unauthorized_interference).
 	const DAMAGE_OPTIONS = [
-		'Не работает эл.счетное устройство',
-		'Не работает счетный механизм',
-		'Расчетный счетчик отсутствует',
-		'Не работает импульсный индикатор при включенной нагрузке',
-		'Счетчик сгорел',
-		'Выгорела клемма /клеммы',
-		'Крышка клемной коробки отсутствует',
-		'Крышка клеммной коробки повреждена',
-		'Повреждение смотрового стекла',
-		'Следы воздействия на ПУ (царапины, вмятины)',
-		'Самоход по ГОСТу 31819.11-2012 п.8.3.1',
-		'ПУ отклонён от вертикали',
-		'Мех. повреждение кожуха корпуса ПУ',
-		'Диск не вращается при вкл.нагрузке',
-		'Скрутки на вводе',
-		'Сам. замена',
-		'Расчетный счетчик предъявлен снятым',
-		'Ток дан напрямую',
-		'Пломба ЭСО отсутствует/повреждена/свободно перемещается',
-		'Пломба ГОС отсутствует/повреждена/свободно перемещается',
-		'Отсутствует/нарушена припломбировка'
+		'Нарушена целостность корпуса',
+		'Отсутствует клеммная крышка',
+		'Нарушена пломба госповерки',
+		'Нарушена пломба ЭСО',
+		'Не работает табло',
+		'Не работает импульсный индикатор',
+		'Счётчик сгорел',
+		'Нет связи с ВПУ'
 	];
 	const SEAL_OPTIONS = ['Нарушена пломба госповерки', 'Нарушена пломба ЭСО'];
 
@@ -207,7 +196,6 @@
 	}
 
 	function startCheck() {
-		if (missingTags.length > 0) return;
 		outcome = 'ready';
 	}
 	function makeImpossible() {
@@ -298,9 +286,7 @@
 		<!-- Этап: Состояние объекта -->
 		{#if outcome === 'none'}
 			<section class="rounded-xl border bg-card">
-				<div class="border-b px-4 py-3 text-base font-semibold">
-					{anyOff ? 'Невозможно провести проверку' : 'Объект готов к проведению проверки'}
-				</div>
+				<div class="border-b px-4 py-3 text-center text-base font-semibold">Статус объекта</div>
 				<div class="p-3">
 					<div class="space-y-2">
 						<!-- зелёные (основные) -->
@@ -361,20 +347,24 @@
 					{#if anyOff}
 						<button class="mt-3 flex h-14 w-full items-center justify-center rounded-lg border border-red-700 bg-red-600 px-3 text-base font-semibold text-white" onclick={makeImpossible}>Невозможно провести проверку</button>
 					{:else}
-						<button class="mt-3 flex h-14 w-full items-center justify-center rounded-lg border border-green-700 bg-green-600 px-3 text-base font-semibold text-white disabled:opacity-50" disabled={missingTags.length > 0} onclick={startCheck}>Продолжить</button>
+						<button class="mt-3 flex h-14 w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-base font-semibold text-foreground disabled:opacity-50" disabled={missingTags.length > 0} onclick={startCheck}>Продолжить</button>
 					{/if}
 				</div>
 			</section>
 		{:else if outcome === 'ready'}
 			<div class="flex h-14 items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3">
-				<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (outcome = 'none')}>✎</button>
-				<span class="flex-1 text-center text-[15px] font-semibold">Объект готов к проведению проверки</span>
-				<button class="rounded p-1 text-muted-foreground" aria-label="Фото">📷</button>
+				<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (outcome = 'none')}><NotebookPen class="size-5" /></button>
+				<span class="flex-1 text-center text-[16px] font-semibold">Статус объекта</span>
+				<button class="rounded p-1 text-muted-foreground" aria-label="Фото"><BookImage class="size-5" /></button>
 			</div>
 		{:else}
-			<div class="flex h-14 items-center justify-between gap-3 rounded-lg border border-red-300 bg-red-50 px-3">
-				<span class="shrink-0 text-[17px] font-semibold">Проверка невозможна</span>
-				<span class="line-clamp-2 text-right text-sm text-muted-foreground">{primaryReason}</span>
+			<div class="flex min-h-14 items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3 py-1.5">
+				<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (outcome = 'none')}><NotebookPen class="size-5" /></button>
+				<div class="flex min-w-0 flex-1 flex-col">
+					<span class="text-center text-[18px] font-semibold">Проверка невозможна</span>
+					<span class="truncate text-center text-xs text-muted-foreground">{primaryReason}</span>
+				</div>
+				<button class="rounded p-1 text-muted-foreground" aria-label="Фото"><BookImage class="size-5" /></button>
 			</div>
 		{/if}
 
@@ -412,7 +402,7 @@
 					</div>
 				{/if}
 
-				<button class="mt-3 flex h-14 w-full items-center justify-center rounded-lg border border-green-700 bg-green-600 px-3 text-base font-semibold text-white disabled:opacity-50" disabled={missingTags.length > 0} onclick={submitReport}>Утвердить отчёт</button>
+				<button class="mt-3 flex h-14 w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-base font-semibold text-foreground disabled:opacity-50" disabled={missingTags.length > 0} onclick={submitReport}>Утвердить отчёт</button>
 			</div>
 		{/if}
 
@@ -421,7 +411,7 @@
 			{#if accountOutcome === 'none'}
 				<section class="mt-3 rounded-xl border bg-card">
 					<div class="border-b px-4 py-3 text-base font-semibold">
-						{accountViolation ? 'Выявлено нарушение учёта' : 'Наличие учёта подтверждено'}
+						Статус учёта
 					</div>
 					<div class="p-3">
 						<div class="space-y-1">
@@ -451,20 +441,20 @@
 						{#if accountReasons.length > 0}
 							<div class="mt-2 text-xs text-amber-700">Нарушения: {accountReasons.join(', ')}</div>
 						{/if}
-						<button class="mt-3 flex h-14 w-full items-center justify-center rounded-lg border border-green-700 bg-green-600 px-3 text-base font-semibold text-white" onclick={accountContinue}>Продолжить</button>
+						<button class="mt-3 flex h-14 w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-base font-semibold text-foreground" onclick={accountContinue}>Продолжить</button>
 					</div>
 				</section>
 			{:else if accountOutcome === 'confirmed'}
 				<div class="mt-3 flex h-14 items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3">
-					<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (accountOutcome = 'none')}>✎</button>
-					<span class="flex-1 text-center text-[15px] font-semibold">Наличие учёта подтверждено</span>
-					<button class="rounded p-1 text-muted-foreground" aria-label="Фото">📷</button>
+					<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (accountOutcome = 'none')}><NotebookPen class="size-5" /></button>
+					<span class="flex-1 text-center text-[16px] font-semibold">Наличие учёта подтверждено</span>
+					<button class="rounded p-1 text-muted-foreground" aria-label="Фото"><BookImage class="size-5" /></button>
 				</div>
 			{:else}
 				<div class="mt-3 flex h-14 items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3">
-					<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (accountOutcome = 'none')}>✎</button>
-					<span class="flex-1 truncate text-center text-[15px] font-semibold">Выявлено нарушение учёта</span>
-					<button class="rounded p-1 text-muted-foreground" aria-label="Фото">📷</button>
+					<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (accountOutcome = 'none')}><NotebookPen class="size-5" /></button>
+					<span class="flex-1 truncate text-center text-[16px] font-semibold">Выявлено нарушение учёта</span>
+					<button class="rounded p-1 text-muted-foreground" aria-label="Фото"><BookImage class="size-5" /></button>
 				</div>
 			{/if}
 		{/if}
