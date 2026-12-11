@@ -483,17 +483,28 @@ class CameraStreamPlugin : Plugin() {
     }
 
     private fun encodeImage(bitmap: Bitmap): String {
-        // AVIF в публичном Android API нет; WebP lossy (q80). AVIF — со сторонней lib.
-        val mime = "image/webp"
-        val ext = ".webp"
-        val bos = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.WEBP, 80, bos)
-        val data = bos.toByteArray()
+        // AVIF (avif-coder 1.8.0, JitPack); фолбэк WebP.
+        var mime = "image/avif"
+        var ext = ".avif"
+        var data: ByteArray? = null
+        try {
+            data = com.radzivon.bartoshyk.avif.coder.HeifCoder().encodeAvif(bitmap)
+        } catch (_: Throwable) {
+            data = null
+        }
+        if (data == null) {
+            mime = "image/webp"
+            ext = ".webp"
+            val bos = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.WEBP, 80, bos)
+            data = bos.toByteArray()
+        }
+        val bytes = data!!
 
         if (lat != 0.0 || lng != 0.0) {
             try {
                 val tmp = File.createTempFile("mytra", ext, context.cacheDir)
-                tmp.writeBytes(data)
+                tmp.writeBytes(bytes)
                 val exif = ExifInterface(tmp.absolutePath)
                 exif.setLatLong(lat, lng)
                 exif.saveAttributes()
@@ -503,7 +514,7 @@ class CameraStreamPlugin : Plugin() {
             } catch (_: Exception) {
             }
         }
-        return "data:$mime;base64," + Base64.encodeToString(data, Base64.NO_WRAP)
+        return "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
     }
 
     private fun dp(value: Int): Int = Math.round(value * context.resources.displayMetrics.density)
