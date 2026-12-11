@@ -363,9 +363,9 @@ class CameraStreamPlugin : Plugin() {
                 try {
                     val bmp = BitmapFactory.decodeFile(file.absolutePath)
                         ?: throw IllegalStateException("Не удалось декодировать снимок")
-                    val resized = resizeTo1600(bmp)
+                    val resized = resizeTo2560(bmp)
                     val withBars = addBars(resized)
-                    val dataUrl = encodeJpeg(withBars)
+                    val dataUrl = encodeImage(withBars)
                     resized.recycle()
                     withBars.recycle()
 
@@ -436,10 +436,10 @@ class CameraStreamPlugin : Plugin() {
         }
     }
 
-    private fun resizeTo1600(src: Bitmap): Bitmap {
+    private fun resizeTo2560(src: Bitmap): Bitmap {
         val longSide = maxOf(src.width, src.height)
-        if (longSide <= 1600) return src
-        val scale = 1600f / longSide
+        if (longSide <= 2560) return src
+        val scale = 2560f / longSide
         val nw = Math.round(src.width * scale)
         val nh = Math.round(src.height * scale)
         val resized = Bitmap.createScaledBitmap(src, nw, nh, true)
@@ -482,25 +482,31 @@ class CameraStreamPlugin : Plugin() {
         canvas.drawText(text, x, baseline, paint)
     }
 
-    private fun encodeJpeg(bitmap: Bitmap): String {
+    private fun encodeImage(bitmap: Bitmap): String {
+        // AVIF — Android 11+ (API 30), иначе WebP (lossy).
+        val avif = android.os.Build.VERSION.SDK_INT >= 30
+        val format = if (avif) Bitmap.CompressFormat.AVIF else Bitmap.CompressFormat.WEBP
+        val quality = if (avif) 55 else 80
+        val mime = if (avif) "image/avif" else "image/webp"
+        val ext = if (avif) ".avif" else ".webp"
         val bos = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.JPEG, 86, bos)
+        bitmap.compress(format, quality, bos)
         val bytes = bos.toByteArray()
 
         if (lat != 0.0 || lng != 0.0) {
             try {
-                val tmp = File.createTempFile("mytra", ".jpg", context.cacheDir)
+                val tmp = File.createTempFile("mytra", ext, context.cacheDir)
                 tmp.writeBytes(bytes)
                 val exif = ExifInterface(tmp.absolutePath)
                 exif.setLatLong(lat, lng)
                 exif.saveAttributes()
                 val finalBytes = tmp.readBytes()
                 tmp.delete()
-                return "data:image/jpeg;base64," + Base64.encodeToString(finalBytes, Base64.NO_WRAP)
+                return "data:$mime;base64," + Base64.encodeToString(finalBytes, Base64.NO_WRAP)
             } catch (_: Exception) {
             }
         }
-        return "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+        return "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
     }
 
     private fun dp(value: Int): Int = Math.round(value * context.resources.displayMetrics.density)
