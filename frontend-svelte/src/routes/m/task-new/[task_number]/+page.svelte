@@ -193,10 +193,9 @@
 		</div>
 
 		<!-- Этап: Состояние объекта -->
-		<section class="rounded-xl border bg-card">
-			<div class="border-b px-4 py-3 text-base font-semibold">Состояние объекта</div>
-
-			{#if outcome === 'none'}
+		{#if outcome === 'none'}
+			<section class="rounded-xl border bg-card">
+				<div class="border-b px-4 py-3 text-base font-semibold">Состояние объекта</div>
 				<div class="p-3">
 					<div class="space-y-2">
 						<!-- зелёные (основные) -->
@@ -260,21 +259,17 @@
 						<button class="mt-3 flex h-14 w-full items-center justify-center rounded-lg border border-green-700 bg-green-600 px-3 text-base font-semibold text-white disabled:opacity-50" disabled={missingTags.length > 0} onclick={startCheck}>Начать проверку</button>
 					{/if}
 				</div>
-			{:else if outcome === 'ready'}
-				<div class="p-3">
-					<div class="flex h-14 items-center justify-center gap-3 rounded-lg border border-green-300 bg-green-50 px-3">
-						<span class="text-sm font-semibold">Объект готов к проведению проверки</span>
-					</div>
-				</div>
-			{:else}
-				<div class="p-3">
-					<div class="flex h-14 items-center justify-between gap-3 rounded-lg border border-red-300 bg-red-50 px-3">
-						<span class="shrink-0 text-base font-semibold">Проверка невозможна</span>
-						<span class="line-clamp-2 text-right text-sm text-muted-foreground">{primaryReason}</span>
-					</div>
-				</div>
-			{/if}
-		</section>
+			</section>
+		{:else if outcome === 'ready'}
+			<div class="flex h-14 items-center justify-center gap-3 rounded-lg border border-green-300 bg-green-50 px-3">
+				<span class="text-sm font-semibold">Объект готов к проведению проверки</span>
+			</div>
+		{:else}
+			<div class="flex h-14 items-center justify-between gap-3 rounded-lg border border-red-300 bg-red-50 px-3">
+				<span class="shrink-0 text-base font-semibold">Проверка невозможна</span>
+				<span class="line-clamp-2 text-right text-sm text-muted-foreground">{primaryReason}</span>
+			</div>
+		{/if}
 
 		<!-- Хвост отчёта (только при «невозможно») -->
 		{#if outcome === 'impossible'}
