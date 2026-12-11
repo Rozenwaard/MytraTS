@@ -95,7 +95,30 @@
 	const missingTags = $derived(requiredTags.filter((t) => !photosByTag[t]));
 
 	const METER_OFF_OPTIONS = ['ПУ отсутствует', 'Установлен новый ПУ', 'Некорректная привязка'];
-	const DAMAGE_OPTIONS = ['Неисправность ПУ', 'Повреждение корпуса ПУ', 'Повреждение дисплея ПУ'];
+	// Справочник нарушений из main_afl (meter_malfunction + unauthorized_interference).
+	const DAMAGE_OPTIONS = [
+		'Не работает эл.счетное устройство',
+		'Не работает счетный механизм',
+		'Расчетный счетчик отсутствует',
+		'Не работает импульсный индикатор при включенной нагрузке',
+		'Счетчик сгорел',
+		'Выгорела клемма /клеммы',
+		'Крышка клемной коробки отсутствует',
+		'Крышка клеммной коробки повреждена',
+		'Повреждение смотрового стекла',
+		'Следы воздействия на ПУ (царапины, вмятины)',
+		'Самоход по ГОСТу 31819.11-2012 п.8.3.1',
+		'ПУ отклонён от вертикали',
+		'Мех. повреждение кожуха корпуса ПУ',
+		'Диск не вращается при вкл.нагрузке',
+		'Скрутки на вводе',
+		'Сам. замена',
+		'Расчетный счетчик предъявлен снятым',
+		'Ток дан напрямую',
+		'Пломба ЭСО отсутствует/повреждена/свободно перемещается',
+		'Пломба ГОС отсутствует/повреждена/свободно перемещается',
+		'Отсутствует/нарушена припломбировка'
+	];
 	const SEAL_OPTIONS = ['Нарушена пломба госповерки', 'Нарушена пломба ЭСО'];
 
 	const accountReasons = $derived.by(() => {
@@ -338,13 +361,15 @@
 					{#if anyOff}
 						<button class="mt-3 flex h-14 w-full items-center justify-center rounded-lg border border-red-700 bg-red-600 px-3 text-base font-semibold text-white" onclick={makeImpossible}>Невозможно провести проверку</button>
 					{:else}
-						<button class="mt-3 flex h-14 w-full items-center justify-center rounded-lg border border-green-700 bg-green-600 px-3 text-base font-semibold text-white disabled:opacity-50" disabled={missingTags.length > 0} onclick={startCheck}>Начать проверку</button>
+						<button class="mt-3 flex h-14 w-full items-center justify-center rounded-lg border border-green-700 bg-green-600 px-3 text-base font-semibold text-white disabled:opacity-50" disabled={missingTags.length > 0} onclick={startCheck}>Продолжить</button>
 					{/if}
 				</div>
 			</section>
 		{:else if outcome === 'ready'}
-			<div class="flex h-14 items-center justify-center gap-3 rounded-lg border border-green-300 bg-green-50 px-3">
-				<span class="text-[15px] font-semibold">Объект готов к проведению проверки</span>
+			<div class="flex h-14 items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3">
+				<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (outcome = 'none')}>✎</button>
+				<span class="flex-1 text-center text-[15px] font-semibold">Объект готов к проведению проверки</span>
+				<button class="rounded p-1 text-muted-foreground" aria-label="Фото">📷</button>
 			</div>
 		{:else}
 			<div class="flex h-14 items-center justify-between gap-3 rounded-lg border border-red-300 bg-red-50 px-3">
