@@ -483,19 +483,17 @@ class CameraStreamPlugin : Plugin() {
     }
 
     private fun encodeImage(bitmap: Bitmap): String {
-        // AVIF в публичном Android API нет — WebP lossy (q80). AVIF — когда добавим libavif.
-        val format = Bitmap.CompressFormat.WEBP
-        val quality = 80
+        // AVIF в публичном Android API нет; WebP lossy (q80). AVIF — со сторонней lib.
         val mime = "image/webp"
         val ext = ".webp"
         val bos = ByteArrayOutputStream()
-        bitmap.compress(format, quality, bos)
-        val bytes = bos.toByteArray()
+        bitmap.compress(Bitmap.CompressFormat.WEBP, 80, bos)
+        val data = bos.toByteArray()
 
         if (lat != 0.0 || lng != 0.0) {
             try {
                 val tmp = File.createTempFile("mytra", ext, context.cacheDir)
-                tmp.writeBytes(bytes)
+                tmp.writeBytes(data)
                 val exif = ExifInterface(tmp.absolutePath)
                 exif.setLatLong(lat, lng)
                 exif.saveAttributes()
@@ -505,7 +503,7 @@ class CameraStreamPlugin : Plugin() {
             } catch (_: Exception) {
             }
         }
-        return "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+        return "data:$mime;base64," + Base64.encodeToString(data, Base64.NO_WRAP)
     }
 
     private fun dp(value: Int): Int = Math.round(value * context.resources.displayMetrics.density)
