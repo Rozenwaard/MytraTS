@@ -45,6 +45,20 @@
 	let acting = $state(false);
 	let photosByTag = $state<Record<string, TakenPhoto>>({});
 
+	// Этап «Состояние учёта».
+	let meterMatches = $state(true);
+	let bypass = $state(false);
+	let noDamage = $state(true);
+	let sealsOk = $state(true);
+	let freeAccess = $state(true);
+	let meterOffDialog = $state(false);
+	let meterOffReason = $state('');
+	let damageDialog = $state(false);
+	let damageReasons = $state<string[]>([]);
+	let sealDialog = $state(false);
+	let sealReason = $state('');
+	let accountOutcome = $state<'none' | 'confirmed' | 'violation'>('none');
+
 	const isFl = $derived(!(task?.fl_yul ?? '').includes('ЮЛ'));
 
 	// Причины (для БД — все; для резюме — первая).
@@ -79,6 +93,24 @@
 		return t;
 	});
 	const missingTags = $derived(requiredTags.filter((t) => !photosByTag[t]));
+
+	const METER_OFF_OPTIONS = ['ПУ отсутствует', 'Установлен новый ПУ', 'Некорректная привязка'];
+	const DAMAGE_OPTIONS = ['Неисправность ПУ', 'Повреждение корпуса ПУ', 'Повреждение дисплея ПУ'];
+	const SEAL_OPTIONS = ['Нарушена пломба госповерки', 'Нарушена пломба ЭСО'];
+
+	const accountReasons = $derived.by(() => {
+		const r: string[] = [];
+		if (!meterMatches && meterOffReason) r.push(meterOffReason);
+		if (bypass) r.push('Несанкционированное присоединение');
+		if (!noDamage) r.push(...damageReasons);
+		if (!sealsOk && sealReason) r.push(sealReason);
+		return r;
+	});
+	const accountViolation = $derived(accountReasons.length > 0);
+	const accountConfirmedPhoto = $derived(Boolean(photosByTag['Наличие учёта подтверждено']));
+	const accountPhotos = $derived(
+		['Наличие учёта подтверждено', ...accountReasons].filter((t) => photosByTag[t])
+	);
 
 	onMount(async () => {
 		if (!getToken()) {
@@ -157,6 +189,54 @@
 	}
 	function makeImpossible() {
 		outcome = 'impossible';
+	}
+
+	// --- Этап «Состояние учёта» ---
+	function setMeterMatches(v: boolean) {
+		meterMatches = v;
+		if (!v) meterOffDialog = true;
+		else meterOffReason = '';
+	}
+	function setBypass(v: boolean) {
+		bypass = v;
+		if (v && !photosByTag['Несанкционированное присоединение']) {
+			void takeTagPhoto('Несанкционированное присоединение');
+		}
+	}
+	function setNoDamage(v: boolean) {
+		noDamage = v;
+		if (!v) damageDialog = true;
+		else damageReasons = [];
+	}
+	function setSealsOk(v: boolean) {
+		sealsOk = v;
+		if (!v) sealDialog = true;
+		else sealReason = '';
+	}
+	function chooseMeterReason(r: string) {
+		meterOffReason = r;
+		meterOffDialog = false;
+		if (!photosByTag[r]) void takeTagPhoto(r);
+	}
+	function toggleDamageReason(r: string) {
+		damageReasons = damageReasons.includes(r)
+			? damageReasons.filter((x) => x !== r)
+			: [...damageReasons, r];
+		if (!photosByTag[r]) void takeTagPhoto(r);
+	}
+	function chooseSealReason(r: string) {
+		sealReason = r;
+		sealDialog = false;
+		if (!photosByTag[r]) void takeTagPhoto(r);
+	}
+	async function accountContinue() {
+		if (accountViolation) {
+			accountOutcome = 'violation';
+			return;
+		}
+		if (!accountConfirmedPhoto) await takeTagPhoto('Наличие учёта подтверждено');
+		if (!photosByTag['Наличие учёта подтверждено']) return; // камеру отменили — блокируем
+		accountOutcome = 'confirmed';
 	}
 
 	function submitReport() {
@@ -311,12 +391,57 @@
 			</div>
 		{/if}
 
-		<!-- Следующий этап (заглушка) -->
+		<!-- Этап: Состояние учёта -->
 		{#if outcome === 'ready'}
-			<section class="mt-3 rounded-xl border bg-card">
-				<div class="border-b px-4 py-3 text-base font-semibold">Состояние учёта</div>
-				<div class="p-3 text-sm text-muted-foreground">Следующий этап — в разработке (пока прототип первого этапа).</div>
-			</section>
+			{#if accountOutcome === 'none'}
+				<section class="mt-3 rounded-xl border bg-card">
+					<div class="border-b px-4 py-3 text-base font-semibold">
+						{accountViolation ? 'Выявлено нарушение учёта' : 'Наличие учёта подтверждено'}
+					</div>
+					<div class="p-3">
+						<div class="space-y-1">
+							<button class="flex h-14 w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {meterMatches ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50'}" onclick={() => setMeterMatches(!meterMatches)} aria-pressed={meterMatches}>
+								<span>ПУ соответствует</span>
+								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {meterMatches ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {meterMatches ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
+							</button>
+							<button class="flex h-14 w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {bypass ? 'border-red-300 bg-red-50' : 'border-[#85956e]/40 bg-[#85956e]/10'}" onclick={() => setBypass(!bypass)} aria-pressed={bypass}>
+								<span>Подключение в обход ПУ</span>
+								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {bypass ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {bypass ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
+							</button>
+							<button class="flex h-14 w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {noDamage ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50'}" onclick={() => setNoDamage(!noDamage)} aria-pressed={noDamage}>
+								<span>ПУ без повреждений</span>
+								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {noDamage ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {noDamage ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
+							</button>
+							<button class="flex h-14 w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {sealsOk ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50'}" onclick={() => setSealsOk(!sealsOk)} aria-pressed={sealsOk}>
+								<span>Пломбы в сохранности</span>
+								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {sealsOk ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {sealsOk ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
+							</button>
+						</div>
+						<div class="mt-1 space-y-1 rounded-lg border-2 border-blue-300 bg-blue-50 p-1.5">
+							<button class="flex h-14 w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight" onclick={() => (freeAccess = !freeAccess)} aria-pressed={freeAccess}>
+								<span>ПУ в свободном доступе</span>
+								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {freeAccess ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {freeAccess ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
+							</button>
+						</div>
+						{#if accountReasons.length > 0}
+							<div class="mt-2 text-xs text-amber-700">Нарушения: {accountReasons.join(', ')}</div>
+						{/if}
+						<button class="mt-3 flex h-14 w-full items-center justify-center rounded-lg border border-green-700 bg-green-600 px-3 text-base font-semibold text-white" onclick={accountContinue}>Продолжить</button>
+					</div>
+				</section>
+			{:else if accountOutcome === 'confirmed'}
+				<div class="mt-3 flex h-14 items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3">
+					<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (accountOutcome = 'none')}>✎</button>
+					<span class="flex-1 text-center text-[15px] font-semibold">Наличие учёта подтверждено</span>
+					<button class="rounded p-1 text-muted-foreground" aria-label="Фото">📷</button>
+				</div>
+			{:else}
+				<div class="mt-3 flex h-14 items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3">
+					<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (accountOutcome = 'none')}>✎</button>
+					<span class="flex-1 truncate text-center text-[15px] font-semibold">Выявлено нарушение учёта</span>
+					<button class="rounded p-1 text-muted-foreground" aria-label="Фото">📷</button>
+				</div>
+			{/if}
 		{/if}
 	{/if}
 </div>
@@ -343,6 +468,48 @@
 			<div class="mt-3 flex justify-end gap-2">
 				<button class="rounded-lg border px-4 py-2 text-sm font-semibold" onclick={closeDialog}>Готово</button>
 			</div>
+		</div>
+	</div>
+{/if}
+
+{#if meterOffDialog}
+	<div class="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-4">
+		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
+			<p class="text-lg font-semibold leading-tight">ПУ не соответствует — уточните причину</p>
+			<div class="mt-3 space-y-1">
+				{#each METER_OFF_OPTIONS as r (r)}
+					<button class="w-full rounded-lg border px-3 py-2 text-left text-sm" onclick={() => chooseMeterReason(r)}>{r}</button>
+				{/each}
+			</div>
+			<button class="mt-3 w-full rounded-lg border px-3 py-2 text-sm" onclick={() => { meterOffDialog = false; meterMatches = true; }}>Отмена</button>
+		</div>
+	</div>
+{/if}
+
+{#if damageDialog}
+	<div class="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-4">
+		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
+			<p class="text-lg font-semibold leading-tight">ПУ с повреждениями — отметьте все</p>
+			<div class="mt-3 space-y-1">
+				{#each DAMAGE_OPTIONS as r (r)}
+					<button class="w-full rounded-lg border px-3 py-2 text-left text-sm {damageReasons.includes(r) ? 'border-red-300 bg-red-50' : ''}" onclick={() => toggleDamageReason(r)}>{r}</button>
+				{/each}
+			</div>
+			<button class="mt-3 w-full rounded-lg border px-3 py-2 text-sm" onclick={() => { damageDialog = false; if (damageReasons.length === 0) noDamage = true; }}>Готово</button>
+		</div>
+	</div>
+{/if}
+
+{#if sealDialog}
+	<div class="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-4">
+		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
+			<p class="text-lg font-semibold leading-tight">Пломбы повреждены — уточните причину</p>
+			<div class="mt-3 space-y-1">
+				{#each SEAL_OPTIONS as r (r)}
+					<button class="w-full rounded-lg border px-3 py-2 text-left text-sm" onclick={() => chooseSealReason(r)}>{r}</button>
+				{/each}
+			</div>
+			<button class="mt-3 w-full rounded-lg border px-3 py-2 text-sm" onclick={() => { sealDialog = false; sealsOk = true; }}>Отмена</button>
 		</div>
 	</div>
 {/if}
