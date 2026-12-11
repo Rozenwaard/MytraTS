@@ -873,6 +873,15 @@
 			client_op_id: clientOpId,
 			task_number: taskNumber
 		};
+		if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+			// Офлайн: сразу в очередь, не ждём сеть.
+			await enqueueReport(payload);
+			if (task && result === 'успешно') addDoneTask(task, normTotal, actPhotoSkipped);
+			clearProgress();
+			submitting = false;
+			await goto('/m/tasks');
+			return;
+		}
 		try {
 			await mobileApi('/api/m/1/reports', { method: 'POST', body: JSON.stringify(payload) });
 			if (task && result === 'успешно') addDoneTask(task, normTotal, actPhotoSkipped);
