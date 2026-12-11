@@ -535,35 +535,37 @@
 {/if}
 
 {#if galleryOpen}
-	<div class="fixed inset-0 z-[95] flex flex-col bg-black/90 p-4">
-		<div class="mb-2 text-center text-base font-semibold text-white">{galleryTitle}</div>
+	<div class="fixed inset-0 z-[3000] flex flex-col bg-black/95">
+		<div class="px-4 pb-2 pt-4 text-center text-base font-semibold text-white">{galleryTitle}</div>
 		{#if galleryIdx == null}
 			{#if galleryTags.length === 0}
-				<p class="text-sm text-white/70">Фото пока нет.</p>
+				<p class="px-4 text-sm text-white/70">Фото пока нет.</p>
 			{:else}
-				<div class="grid grid-cols-2 gap-2 overflow-y-auto">
-					{#each galleryTags as tag, i (tag)}
-						<button class="rounded-lg bg-white/10 p-1" onclick={() => (galleryIdx = i)}>
-							<img src={photosByTag[tag].url} alt={tag} class="h-32 w-full rounded object-cover" />
-							<div class="mt-1 text-center text-xs text-white">{tag}</div>
-						</button>
-					{/each}
+				<div class="flex-1 overflow-y-auto px-4 pb-24">
+					<div class="grid grid-cols-2 gap-3">
+						{#each galleryTags as tag, i (tag)}
+							<button class="rounded-lg bg-white/10 p-1" onclick={() => (galleryIdx = i)}>
+								<div class="aspect-square overflow-hidden rounded bg-black/40">
+									<img src={photosByTag[tag].url} alt={tag} class="size-full object-contain" />
+								</div>
+								<div class="mt-1 truncate text-center text-xs text-white">{tag}</div>
+							</button>
+						{/each}
+					</div>
 				</div>
 			{/if}
+			<button class="fixed bottom-8 left-1/2 -translate-x-1/2 rounded-full bg-white/20 p-3 text-white" aria-label="Закрыть" onclick={() => { galleryOpen = false; galleryIdx = null; }}>✕</button>
 		{:else}
-			<div class="relative flex flex-1 items-center justify-center"
+			<div class="relative flex flex-1 items-center justify-center overflow-hidden"
 				ontouchstart={(e) => (galleryTouchX = e.touches[0].clientX)}
 				ontouchend={(e) => { const dx = e.changedTouches[0].clientX - galleryTouchX; if (dx > 40) galleryStep(-1); else if (dx < -40) galleryStep(1); }}>
 				<img src={photosByTag[galleryTags[galleryIdx]].url} alt={galleryTags[galleryIdx]} class="max-h-full max-w-full object-contain" />
-				<div class="absolute left-2 top-2 flex gap-2">
-					<button class="rounded-lg bg-white/20 px-2 py-1 text-sm text-white" onclick={() => (galleryIdx = null)}>Назад</button>
-					<button class="rounded-lg bg-white/20 px-2 py-1 text-sm text-white" onclick={() => retakePhoto(galleryTags[galleryIdx!])}>Переснять</button>
-				</div>
+			</div>
+			<div class="flex items-center justify-center gap-3 px-4 pb-8 pt-2">
+				<button class="w-32 rounded-lg bg-white/20 px-3 py-2 text-sm text-white" onclick={() => (galleryIdx = null)}>Назад</button>
+				<button class="w-32 rounded-lg bg-white/20 px-3 py-2 text-sm text-white" onclick={() => retakePhoto(galleryTags[galleryIdx!])}>Переснять</button>
 			</div>
 		{/if}
-		<div class="mt-2 flex justify-center">
-			<button class="rounded-full bg-white/20 p-3 text-white" aria-label="Закрыть" onclick={() => { galleryOpen = false; galleryIdx = null; }}>✕</button>
-		</div>
 	</div>
 {/if}
 
