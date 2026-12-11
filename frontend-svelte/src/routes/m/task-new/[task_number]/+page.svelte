@@ -106,7 +106,7 @@
 		'Не работает табло',
 		'Не работает импульсный индикатор',
 		'Счётчик сгорел',
-		'Нет связи с ВПУ', 'Подключение в обход ПУ'
+		'Нет связи с ВПУ', 'Несанкционированное подключение'
 	];
 	const SEAL_OPTIONS = ['Нарушена пломба госповерки', 'Нарушена пломба ЭСО'];
 
@@ -196,7 +196,7 @@
 	}
 
 	function startCheck() {
-		outcome = 'ready';
+		outcome = anyOff ? 'impossible' : 'ready';
 	}
 	function makeImpossible() {
 		outcome = 'impossible';
@@ -340,15 +340,8 @@
 						</div>
 					</div>
 
-					{#if missingTags.length > 0}
-						<div class="mt-2 text-xs text-amber-700">Нужно фото: {missingTags.join(', ')}</div>
-					{/if}
 
-					{#if anyOff}
-						<button class="mt-3 flex h-14 w-full items-center justify-center rounded-lg border border-red-700 bg-red-600 px-3 text-base font-semibold text-white" onclick={makeImpossible}>Невозможно провести проверку</button>
-					{:else}
-						<button class="mt-3 flex h-14 w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-base font-semibold text-foreground disabled:opacity-50" disabled={missingTags.length > 0} onclick={startCheck}>Продолжить</button>
-					{/if}
+					<button class="mt-3 flex h-14 w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-base font-semibold text-foreground" onclick={startCheck}>Продолжить</button>
 				</div>
 			</section>
 		{:else if outcome === 'ready'}
