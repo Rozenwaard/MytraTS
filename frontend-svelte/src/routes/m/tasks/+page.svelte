@@ -19,6 +19,7 @@
 	let doneTasks = $state<DoneTask[]>([]);
 	let loading = $state(true);
 	let error = $state('');
+	let offline = $state(false);
 
 	// Прототип новой карточки (только если сборка с VITE_NEW_TASK_CARD=1).
 	const newTaskCard = import.meta.env.VITE_NEW_TASK_CARD === '1';
@@ -74,7 +75,7 @@
 				try {
 					tasks = (JSON.parse(cached) as SyncResponse).tasks;
 					doneTasks = getDoneTasks();
-					if (!silent) error = 'Нет сети — показаны кэшированные задания';
+					offline = true;
 				} catch {
 					/* битый кэш */
 				}
@@ -89,6 +90,7 @@
 			const data = await mobileApi<SyncResponse>('/api/m/1/sync');
 			tasks = data.tasks;
 			doneTasks = getDoneTasks();
+			offline = false;
 			localStorage.setItem('rks.cache.sync', JSON.stringify(data));
 		} catch (err) {
 			if (silent) return;
@@ -96,7 +98,7 @@
 			if (cached) {
 				tasks = (JSON.parse(cached) as SyncResponse).tasks;
 				doneTasks = getDoneTasks();
-				error = 'Нет сети — показаны кэшированные задания';
+				offline = true;
 			} else {
 				error = err instanceof MobileApiError ? err.message : 'Ошибка загрузки заданий';
 			}
@@ -247,6 +249,9 @@
 		<h1 class="text-lg font-semibold">
 			Мои задания
 			<span class="ml-1 rounded-full bg-primary/10 px-2 py-0.5 text-sm text-primary">{unfinishedCount}</span>
+			{#if offline}
+				<span class="ml-2 rounded-full bg-muted px-2 py-0.5 text-xs font-normal text-muted-foreground">офлайн</span>
+			{/if}
 		</h1>
 		<div class="flex items-center gap-3">
 			<button
