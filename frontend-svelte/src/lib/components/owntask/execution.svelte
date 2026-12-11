@@ -109,6 +109,7 @@
 	let departmentFilter = $state('');
 	let districtFilter = $state('');
 	let tagFilter = $state('');
+	let flYulFilter = $state('');
 	let sortKey = $state<keyof RksTask | null>(null);
 	let sortDesc = $state(false);
 	let page = $state(1);
@@ -132,7 +133,7 @@
 		};
 	}>(
 		toStore(() => ({
-			queryKey: ['owntask-execution', page, searchQuery, workTypeFilter, statusFilter, executorFilter, departmentFilter, districtFilter, tagFilter, sortKey, sortDesc],
+			queryKey: ['owntask-execution', page, searchQuery, workTypeFilter, statusFilter, executorFilter, departmentFilter, districtFilter, tagFilter, flYulFilter, sortKey, sortDesc],
 			queryFn: () => fetchRksExecution({
 				page,
 				page_size: perPage,
@@ -143,6 +144,7 @@
 				department: departmentFilter,
 				district: districtFilter,
 				tag: tagFilter,
+				fl_yul: flYulFilter,
 				sort: (sortKey as string | null) ?? 'id',
 				dir: sortDesc ? 'desc' : 'asc'
 			})
@@ -209,6 +211,7 @@
 		departmentFilter = '';
 		districtFilter = '';
 		tagFilter = '';
+		flYulFilter = '';
 		selected = new Set();
 	}
 
@@ -803,44 +806,49 @@
 <div class="flex h-full flex-col p-4">
 	<div class="mb-3 flex flex-col gap-2">
 		<div class="order-last flex flex-wrap items-center gap-2">
-			<select bind:value={workTypeFilter} class="h-8 rounded-md border border-input bg-background px-2 text-sm">
+			<select bind:value={workTypeFilter} class="h-8 max-w-[300px] rounded-md border border-input bg-background px-2 text-sm">
 				<option value="">Все поручения</option>
 				{#each workTypeOptions as w}
 					<option value={w}>{w}</option>
 				{/each}
 			</select>
-			<select bind:value={tagFilter} class="h-8 rounded-md border border-input bg-background px-2 text-sm">
+			<select bind:value={tagFilter} class="h-8 max-w-[300px] rounded-md border border-input bg-background px-2 text-sm">
 				<option value="">Все теги</option>
 				<option value="__none__">Без тега</option>
 				{#each tagFilterOptions as t}
 					<option value={t}>{t}</option>
 				{/each}
 			</select>
-			<select bind:value={statusFilter} class="h-8 rounded-md border border-input bg-background px-2 text-sm">
+			<select bind:value={statusFilter} class="h-8 max-w-[300px] rounded-md border border-input bg-background px-2 text-sm">
 				<option value="">Все статусы</option>
 				{#each statusOptions as s}
 					<option value={s}>{s}</option>
 				{/each}
 			</select>
-			<select bind:value={executorFilter} class="h-8 rounded-md border border-input bg-background px-2 text-sm">
+			<select bind:value={executorFilter} class="h-8 max-w-[300px] rounded-md border border-input bg-background px-2 text-sm">
 				<option value="">Все исполнители</option>
 				{#each executorOptions as e}
 					<option value={e}>{e}</option>
 				{/each}
 			</select>
 			{#if isAdminOrSpecialist}
-				<select bind:value={departmentFilter} class="h-8 rounded-md border border-input bg-background px-2 text-sm">
+				<select bind:value={departmentFilter} class="h-8 max-w-[300px] rounded-md border border-input bg-background px-2 text-sm">
 					<option value="">Все отделения</option>
 					{#each departmentOptions as d}
 						<option value={d}>{d}</option>
 					{/each}
 				</select>
 			{/if}
-			<select bind:value={districtFilter} class="h-8 rounded-md border border-input bg-background px-2 text-sm">
+			<select bind:value={districtFilter} class="h-8 max-w-[300px] rounded-md border border-input bg-background px-2 text-sm">
 				<option value="">Все поселения</option>
 				{#each districtOptions as d}
 					<option value={d}>{d}</option>
 				{/each}
+			</select>
+			<select bind:value={flYulFilter} class="h-8 max-w-[300px] rounded-md border border-input bg-background px-2 text-sm">
+				<option value="">ЮЛ и ФЛ</option>
+				<option value="ЮЛ">ЮЛ</option>
+				<option value="ФЛ">ФЛ</option>
 			</select>
 		</div>
 		<div class="order-first flex flex-wrap items-center gap-2">
@@ -848,7 +856,7 @@
 				<Search class="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
 				<Input bind:value={searchQuery} placeholder="Основание, Потребитель, Адрес, №ЭО" class="bg-background pl-8" />
 			</div>
-			<Button variant="outline" size="sm" disabled={!searchQuery && !workTypeFilter && !statusFilter && !executorFilter && !departmentFilter && !districtFilter && !tagFilter && selected.size === 0} onclick={resetFilters}>
+			<Button variant="outline" size="sm" disabled={!searchQuery && !workTypeFilter && !statusFilter && !executorFilter && !departmentFilter && !districtFilter && !tagFilter && !flYulFilter && selected.size === 0} onclick={resetFilters}>
 				Сбросить
 			</Button>
 			<div class="ml-auto flex flex-wrap items-center gap-2">

@@ -16,6 +16,7 @@ export type OwnExecutionQuery = {
 	department?: string;
 	district?: string;
 	tag?: string;
+	fl_yul?: string;
 	sort?: string;
 	dir?: 'asc' | 'desc';
 };

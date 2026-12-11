@@ -116,6 +116,7 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
     department_filter = (qp.get("department") or "").strip()
     district = (qp.get("district") or "").strip()
     tag = (qp.get("tag") or "").strip()
+    fl_yul = (qp.get("fl_yul") or "").strip()
     sort = (qp.get("sort") or "id").strip()
     desc = (qp.get("dir") or "asc").lower() == "desc"
 
@@ -155,6 +156,9 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
     elif tag:
         where.append("tag LIKE :tag")
         params["tag"] = f'%{tag}%'
+    if fl_yul:
+        where.append("fl_yul = :fl_yul")
+        params["fl_yul"] = fl_yul
 
     where_sql = (" WHERE " + " AND ".join(where)) if where else ""
     sort_columns = {

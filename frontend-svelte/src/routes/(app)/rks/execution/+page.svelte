@@ -139,6 +139,7 @@
 
 	let searchQuery = $state('');
 	let workTypeFilter = $state('');
+	let flYulFilter = $state('');
 	let statusFilter = $state('');
 	let executorFilter = $state('');
 	let districtFilter = $state('');
@@ -162,6 +163,7 @@
 		statusFilter = '';
 		executorFilter = '';
 		districtFilter = '';
+		flYulFilter = '';
 		selected = new Set();
 	}
 
@@ -265,11 +267,13 @@
 		const sf = statusFilter;
 		const ef = executorFilter;
 		const df = districtFilter;
+		const fy = flYulFilter;
 		return rows.filter((r) => {
 			if (wf && r.work_type_in_task !== wf) return false;
 			if (sf && r.status !== sf) return false;
 			if (ef && !(r.assignees ?? []).includes(ef)) return false;
 			if (df && r.admin_district !== df) return false;
+			if (fy && r.subscriber_type !== fy) return false;
 			if (!q) return true;
 			const reason = (r.visit_reason ?? '').toLowerCase();
 			const name = (r.subscriber_name ?? '').toLowerCase();
@@ -720,29 +724,34 @@
 <div class="flex h-full flex-col p-4">
 	<div class="mb-3 flex flex-col gap-2">
 		<div class="order-last flex flex-wrap items-center gap-2">
-			<select bind:value={workTypeFilter} class="h-8 rounded-md border border-input bg-background px-2 text-sm">
+			<select bind:value={workTypeFilter} class="h-8 max-w-[300px] rounded-md border border-input bg-background px-2 text-sm">
 				<option value="">Все поручения</option>
 				{#each workTypeOptions as w}
 					<option value={w}>{w}</option>
 				{/each}
 			</select>
-			<select bind:value={statusFilter} class="h-8 rounded-md border border-input bg-background px-2 text-sm">
+			<select bind:value={statusFilter} class="h-8 max-w-[300px] rounded-md border border-input bg-background px-2 text-sm">
 				<option value="">Все статусы</option>
 				{#each statusOptions as s}
 					<option value={s}>{s}</option>
 				{/each}
 			</select>
-			<select bind:value={executorFilter} class="h-8 rounded-md border border-input bg-background px-2 text-sm">
+			<select bind:value={executorFilter} class="h-8 max-w-[300px] rounded-md border border-input bg-background px-2 text-sm">
 				<option value="">Все исполнители</option>
 				{#each executorOptions as e}
 					<option value={e}>{e}</option>
 				{/each}
 			</select>
-			<select bind:value={districtFilter} class="h-8 rounded-md border border-input bg-background px-2 text-sm">
+			<select bind:value={districtFilter} class="h-8 max-w-[300px] rounded-md border border-input bg-background px-2 text-sm">
 				<option value="">Все поселения</option>
 				{#each districtOptions as d}
 					<option value={d}>{d}</option>
 				{/each}
+			</select>
+			<select bind:value={flYulFilter} class="h-8 max-w-[300px] rounded-md border border-input bg-background px-2 text-sm">
+				<option value="">ЮЛ и ФЛ</option>
+				<option value="ЮЛ">ЮЛ</option>
+				<option value="ФЛ">ФЛ</option>
 			</select>
 		</div>
 		<div class="order-first flex flex-wrap items-center gap-2">
@@ -750,7 +759,7 @@
 				<Search class="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
 				<Input bind:value={searchQuery} placeholder="Основание, Потребитель, Адрес, №ЭО" class="bg-background pl-8" />
 			</div>
-			<Button variant="outline" size="sm" disabled={!searchQuery && !workTypeFilter && !statusFilter && !executorFilter && !districtFilter && selected.size === 0} onclick={resetFilters}>
+			<Button variant="outline" size="sm" disabled={!searchQuery && !workTypeFilter && !statusFilter && !executorFilter && !districtFilter && !flYulFilter && selected.size === 0} onclick={resetFilters}>
 				Сбросить
 			</Button>
 			<div class="ml-auto flex flex-wrap items-center gap-2">
@@ -759,10 +768,6 @@
 			</Button>
 			<Button variant="default" size="sm" disabled={assignTarget.length === 0} onclick={() => (assignOpen = true)}>
 				Назначить
-			</Button>
-			<Button variant="default" size="sm" disabled={selected.size === 0} onclick={createReestrs}>
-				<ListChecks class="size-4" />
-				В реестр
 			</Button>
 			<Button variant="outline" size="sm" disabled={selected.size === 0} onclick={openTagModal}>
 				Подписать
@@ -775,6 +780,10 @@
 				onclick={recallSelected}
 			>
 				{recallBusy ? 'Отзыв…' : 'Отозвать'}
+			</Button>
+			<Button variant="default" size="sm" disabled={selected.size === 0} onclick={createReestrs}>
+				<ListChecks class="size-4" />
+				В реестр
 			</Button>
 			</div>
 		</div>
