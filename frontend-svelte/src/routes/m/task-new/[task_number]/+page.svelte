@@ -347,17 +347,17 @@
 		{:else if outcome === 'ready'}
 			<div class="flex h-14 items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3">
 				<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (outcome = 'none')}><NotebookPen class="size-5" /></button>
-				<span class="flex-1 text-center text-[16px] font-semibold">Объект готов к проведению проверки</span>
-				<button class="rounded p-1 text-muted-foreground" aria-label="Фото"><BookImage class="size-5" /></button>
+				<span class="flex-1 whitespace-nowrap text-center text-[16px] font-semibold">Объект готов к проведению проверки</span>
+				<button class="rounded p-1 text-muted-foreground" aria-label="Фото"><BookImage class="size-4" /></button>
 			</div>
 		{:else}
 			<div class="flex min-h-14 items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3 py-1.5">
 				<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (outcome = 'none')}><NotebookPen class="size-5" /></button>
 				<div class="flex min-w-0 flex-1 flex-col">
-					<span class="text-center text-[18px] font-semibold">Невозможно провести проверку</span>
+					<span class="whitespace-nowrap text-center text-[16px] font-semibold">Невозможно провести проверку</span>
 					<span class="truncate text-center text-xs text-muted-foreground">{primaryReason}</span>
 				</div>
-				<button class="rounded p-1 text-muted-foreground" aria-label="Фото"><BookImage class="size-5" /></button>
+				<button class="rounded p-1 text-muted-foreground" aria-label="Фото"><BookImage class="size-4" /></button>
 			</div>
 		{/if}
 
@@ -380,18 +380,18 @@
 						<div class="text-xs text-muted-foreground">Нет координат</div>
 					{/if}
 				</div>
-
-				<div class="mt-2 flex h-12 items-center justify-between rounded-lg border px-3 text-sm">
-					<span class="font-semibold">Акт</span>
-					<span class="text-muted-foreground">недопуска</span>
-				</div>
-				<div class="mt-1 flex h-12 items-center justify-between rounded-lg border px-3 text-sm">
-					<span class="font-semibold">Норматив</span>
-					<span class="text-muted-foreground">{task?.norm ?? 0}</span>
-				</div>
 			</div>
 
-			<button class="mt-3 flex h-14 w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-base font-semibold text-foreground" onclick={submitReport}>Утвердить отчёт</button>
+			<div class="mt-2 flex h-12 items-center justify-between rounded-lg border bg-muted px-3 text-sm">
+				<span class="font-semibold">Акт</span>
+				<span class="text-muted-foreground">недопуска</span>
+			</div>
+			<div class="mt-1 flex h-12 items-center justify-between rounded-lg border bg-muted px-3 text-sm">
+				<span class="font-semibold">Норматив</span>
+				<span class="text-muted-foreground">{task?.norm ?? 0}</span>
+			</div>
+
+			<button class="mt-3 flex h-14 w-full items-center justify-center rounded-lg border border-primary bg-primary px-3 text-base font-semibold text-primary-foreground" onclick={submitReport}>Утвердить отчёт</button>
 		{/if}
 
 		<!-- Этап: Состояние учёта -->
@@ -435,14 +435,14 @@
 			{:else if accountOutcome === 'confirmed'}
 				<div class="mt-3 flex h-14 items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3">
 					<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (accountOutcome = 'none')}><NotebookPen class="size-5" /></button>
-					<span class="flex-1 text-center text-[16px] font-semibold">Подтверждено наличие учёта</span>
-					<button class="rounded p-1 text-muted-foreground" aria-label="Фото"><BookImage class="size-5" /></button>
+					<span class="flex-1 whitespace-nowrap text-center text-[16px] font-semibold">Подтверждено наличие учёта</span>
+					<button class="rounded p-1 text-muted-foreground" aria-label="Фото"><BookImage class="size-4" /></button>
 				</div>
 			{:else}
 				<div class="mt-3 flex h-14 items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3">
 					<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (accountOutcome = 'none')}><NotebookPen class="size-5" /></button>
-					<span class="flex-1 truncate text-center text-[16px] font-semibold">Выявлено нарушение учёта</span>
-					<button class="rounded p-1 text-muted-foreground" aria-label="Фото"><BookImage class="size-5" /></button>
+					<span class="flex-1 whitespace-nowrap text-center text-[16px] font-semibold">Выявлено нарушение учёта</span>
+					<button class="rounded p-1 text-muted-foreground" aria-label="Фото"><BookImage class="size-4" /></button>
 				</div>
 			{/if}
 		{/if}
