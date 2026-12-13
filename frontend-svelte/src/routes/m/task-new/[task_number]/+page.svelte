@@ -535,7 +535,7 @@
 				<span class="font-semibold">Акт</span>
 				<span class="text-muted-foreground">недопуска</span>
 			</div>
-			<div class="mt-1 flex h-12 items-center justify-between rounded-lg border bg-muted px-3 text-sm">
+			<div class="mt-2 flex h-12 items-center justify-between rounded-lg border bg-muted px-3 text-sm">
 				<span class="font-semibold">Норматив</span>
 				<span class="text-muted-foreground">{task?.norm ?? 0}</span>
 			</div>
