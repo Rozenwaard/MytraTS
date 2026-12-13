@@ -184,10 +184,14 @@ class CameraStreamPlugin : Plugin() {
             val zPlus = Button(act)
             zPlus.text = "+"
             zPlus.textSize = 22f
+            zPlus.setTextColor(Color.parseColor("#F47B20"))
+            zPlus.typeface = Typeface.DEFAULT_BOLD
             zPlus.setOnClickListener { zoomBy(1.5f) }
             val zMinus = Button(act)
             zMinus.text = "−"
             zMinus.textSize = 22f
+            zMinus.setTextColor(Color.parseColor("#F47B20"))
+            zMinus.typeface = Typeface.DEFAULT_BOLD
             zMinus.setOnClickListener { zoomBy(1f / 1.5f) }
             zoomBar.addView(zLabel)
             zoomBar.addView(zPlus, LinearLayout.LayoutParams(dp(56), dp(44)))
@@ -327,7 +331,10 @@ class CameraStreamPlugin : Plugin() {
     private fun setTorchIcon(btn: Button, on: Boolean) {
         val id = if (on) R.drawable.ic_zap else R.drawable.ic_zap_off
         val d = ContextCompat.getDrawable(context, id)
-        btn.setCompoundDrawablesWithIntrinsicBounds(null, d, null, null)
+        if (d != null) {
+            d.setTint(Color.parseColor("#F47B20"))
+            btn.setCompoundDrawablesWithIntrinsicBounds(null, d, null, null)
+        }
     }
 
     private fun toggleTorch(btn: Button) {
@@ -483,28 +490,17 @@ class CameraStreamPlugin : Plugin() {
     }
 
     private fun encodeImage(bitmap: Bitmap): String {
-        // AVIF (avif-coder 1.8.0, JitPack); фолбэк WebP.
-        var mime = "image/avif"
-        var ext = ".avif"
-        var data: ByteArray? = null
-        try {
-            data = com.radzivon.bartoshyk.avif.coder.HeifCoder().encodeAvif(bitmap)
-        } catch (_: Throwable) {
-            data = null
-        }
-        if (data == null) {
-            mime = "image/webp"
-            ext = ".webp"
-            val bos = ByteArrayOutputStream()
-            bitmap.compress(Bitmap.CompressFormat.WEBP, 80, bos)
-            data = bos.toByteArray()
-        }
-        val bytes = data!!
+        // JPEG — самое быстрое кодирование; сервер при приёмке перекодирует в AVIF.
+        val mime = "image/jpeg"
+        val ext = ".jpg"
+        val bos = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.JPEG, 88, bos)
+        val data = bos.toByteArray()
 
         if (lat != 0.0 || lng != 0.0) {
             try {
                 val tmp = File.createTempFile("mytra", ext, context.cacheDir)
-                tmp.writeBytes(bytes)
+                tmp.writeBytes(data)
                 val exif = ExifInterface(tmp.absolutePath)
                 exif.setLatLong(lat, lng)
                 exif.saveAttributes()
@@ -514,7 +510,7 @@ class CameraStreamPlugin : Plugin() {
             } catch (_: Exception) {
             }
         }
-        return "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+        return "data:$mime;base64," + Base64.encodeToString(data, Base64.NO_WRAP)
     }
 
     private fun dp(value: Int): Int = Math.round(value * context.resources.displayMetrics.density)
