@@ -339,7 +339,7 @@ class CameraStreamPlugin : Plugin() {
     }
 
     private fun setTorchIcon(btn: Button, on: Boolean) {
-        val id = R.drawable.ic_zap
+        val id = if (on) R.drawable.ic_zap_filled else R.drawable.ic_zap
         val d = ContextCompat.getDrawable(context, id)
         if (d != null) {
             d.setTint(Color.parseColor("#F47B20"))
@@ -357,7 +357,6 @@ class CameraStreamPlugin : Plugin() {
         if (!hasFlash) return
         torchOn = !torchOn
         setTorchIcon(btn, torchOn)
-        btn.setBackgroundColor(if (torchOn) Color.parseColor("#FFFFB300") else Color.TRANSPARENT)
         try {
             cam.cameraControl.enableTorch(torchOn)
         } catch (e: Exception) {
@@ -487,11 +486,11 @@ class CameraStreamPlugin : Plugin() {
         try {
             val logo = ContextCompat.getDrawable(context, R.drawable.splash_icon)
             if (logo != null) {
-                val size = (out.width * 0.55f).toInt()
+                val size = (out.width * 0.60f).toInt()
                 val left = (out.width - size) / 2
                 val topY = (out.height - size) / 2
                 logo.setBounds(left, topY, left + size, topY + size)
-                logo.alpha = 90
+                logo.alpha = 77
                 logo.draw(canvas)
             }
         } catch (_: Exception) {

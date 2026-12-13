@@ -365,10 +365,43 @@
 		readingVal = '';
 	}
 
-	function submitReport() {
+	async function submitReport() {
 		if (!task) return;
-		addDoneTask(task, 0);
-		goto('/m/tasks');
+		const geo = await getPosition();
+		const reasons = [
+			...(addrFound ? [] : ['Адрес не найден']),
+			...(present ? [] : ['Объект отсутствует']),
+			...(connected ? [] : ['Объект отключен']),
+			...(inspection ? [] : ['Осмотр ПУ невозможен']),
+			...accountReasons
+		];
+		const payload = {
+			task_number: taskNumber,
+			client_op_id: clientOpId,
+			status: outcome === 'impossible' ? 'в работе' : 'выполнено',
+			result: outcome === 'impossible' ? 'недопуск' : 'успешно',
+			acts: outcome === 'impossible' ? 'недопуска' : 'проверки',
+			done_day: new Date().toISOString().slice(0, 10),
+			task_report: task.work_type,
+			object_detected: addrFound ? 'да' : 'нет',
+			object_present: present ? 'да' : 'нет',
+			is_connected: connected ? 'да' : 'нет',
+			inspection_admitted: inspection ? 'да' : 'нет',
+			meter_branch: meterMatches ? 'соответствует' : 'не соответствует',
+			violations: reasons.join('; '),
+			t1: readingsValues[0] ?? '',
+			t2: readingsValues[1] ?? '',
+			tariff_count: readingsCount,
+			...(geo ? { lat: geo.lat, lng: geo.lng, h3_res12: geo.h3_res12, satellites: geo.satellites, is_mock: geo.is_mock } : {}),
+			...(!addrFound || !present || !connected ? { pu_lat: puLat, pu_lng: puLng, pu_source: 'report' } : {})
+		};
+		try {
+			await mobileApi('/api/m/1/reports', { method: 'POST', body: JSON.stringify(payload) });
+			addDoneTask(task, 0);
+			goto('/m/tasks');
+		} catch (e) {
+			error = e instanceof Error ? e.message : 'Ошибка отправки отчёта';
+		}
 	}
 
 	function back() {
@@ -479,7 +512,7 @@
 
 		<!-- Хвост отчёта (только при «невозможно») -->
 		{#if outcome === 'impossible'}
-			<div class="mt-3 rounded-xl border bg-card p-3">
+			<div class="mt-2 rounded-xl border bg-card p-3">
 				<div class="relative z-0 rounded-lg border p-3">
 					<div class="mb-1 flex items-center justify-between">
 						<span class="text-sm font-semibold">Место ПУ</span>
@@ -507,7 +540,7 @@
 				<span class="text-muted-foreground">{task?.norm ?? 0}</span>
 			</div>
 
-			<button class="mt-1 flex h-[52px] w-full items-center justify-center rounded-lg border border-primary bg-primary px-3 text-base font-semibold text-primary-foreground" onclick={submitReport}>Утвердить отчёт</button>
+			<button class="mt-2 flex h-[52px] w-full items-center justify-center rounded-lg border border-primary bg-primary px-3 text-base font-semibold text-primary-foreground" onclick={submitReport}>Утвердить отчёт</button>
 		{/if}
 
 		<!-- Этап: Состояние учёта -->
@@ -604,16 +637,16 @@
 						</div>
 					</div>
 
-					<div class="mt-1 flex h-12 items-center justify-between rounded-lg border bg-muted px-3 text-sm">
+					<div class="mt-2 flex h-12 items-center justify-between rounded-lg border bg-muted px-3 text-sm">
 						<span class="font-semibold">Акт</span>
 						<span class="text-muted-foreground">проверки</span>
 					</div>
-					<div class="mt-1 flex h-12 items-center justify-between rounded-lg border bg-muted px-3 text-sm">
+					<div class="mt-2 flex h-12 items-center justify-between rounded-lg border bg-muted px-3 text-sm">
 						<span class="font-semibold">Норматив</span>
 						<span class="text-muted-foreground">{task?.norm ?? 0}</span>
 					</div>
 
-					<button class="mt-1 flex h-[52px] w-full items-center justify-center rounded-lg border border-primary bg-primary px-3 text-base font-semibold text-primary-foreground" onclick={submitReport}>Утвердить отчёт</button>
+					<button class="mt-2 flex h-[52px] w-full items-center justify-center rounded-lg border border-primary bg-primary px-3 text-base font-semibold text-primary-foreground" onclick={submitReport}>Утвердить отчёт</button>
 				{/if}
 			{/if}
 		{/if}
