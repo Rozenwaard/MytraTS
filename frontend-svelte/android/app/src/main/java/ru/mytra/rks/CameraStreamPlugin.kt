@@ -329,7 +329,7 @@ class CameraStreamPlugin : Plugin() {
     }
 
     private fun setTorchIcon(btn: Button, on: Boolean) {
-        val id = if (on) R.drawable.ic_zap else R.drawable.ic_zap_off
+        val id = R.drawable.ic_zap
         val d = ContextCompat.getDrawable(context, id)
         if (d != null) {
             d.setTint(Color.parseColor("#F47B20"))

@@ -87,7 +87,7 @@
 				addrFound, present, connected, inspection, mkd, inOperation, domestic,
 				noAccess, highPu, outcome, meterMatches, bypass, noDamage, sealsOk, freeAccess,
 				meterOffReason, damageReasons, sealReason, accountOutcome,
-				bankAcknowledged, readingsCount, readingsValues, readingIdx, readingVal
+				bankAcknowledged, readingsCount, readingsValues, readingIdx, readingVal, readingsConfirmed
 			}));
 		} catch {
 			/* ignore */
@@ -122,6 +122,7 @@
 			if (Array.isArray(p.readingsValues)) readingsValues = p.readingsValues;
 			if (typeof p.readingIdx === 'number') readingIdx = p.readingIdx;
 			if (typeof p.readingVal === 'string') readingVal = p.readingVal;
+			if (typeof p.readingsConfirmed === 'boolean') readingsConfirmed = p.readingsConfirmed;
 		} catch {
 			localStorage.removeItem(progressKey());
 		}
@@ -331,6 +332,7 @@
 	let readingOpen = $state(false);
 	let readingIdx = $state(0);
 	let readingVal = $state('');
+	let readingsConfirmed = $state(false);
 	const knownTariffs = $derived(Number(task?.tariff_count || 0));
 	const readingsDone = $derived(readingsCount > 0 && readingsValues.slice(0, readingsCount).every((v) => !!v));
 
@@ -338,6 +340,12 @@
 		readingsCount = n;
 		readingsValues = Array.from({ length: n }, (_, i) => readingsValues[i] ?? '');
 	}
+	$effect(() => {
+		if (accountOutcome !== 'none' && bankAcknowledged && readingsCount === 0 && knownTariffs > 0) {
+			chooseReadings(knownTariffs);
+		}
+	});
+
 	async function saveReading() {
 		if (!readingVal.trim()) return;
 		const tag = `Показания тариф ${readingIdx + 1}`;
@@ -553,16 +561,12 @@
 					<div class="border-b px-4 py-3 text-base font-semibold">Показания</div>
 					<div class="p-3">
 						{#if readingsCount === 0}
-							{#if knownTariffs > 0}
-								<button class="flex h-12 w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-sm font-semibold" onclick={() => chooseReadings(knownTariffs)}>Продолжить — тарифов: {knownTariffs}</button>
-							{:else}
-								<div class="text-sm text-muted-foreground">Выберите число тарифов ПУ:</div>
-								<div class="mt-2 flex gap-2">
-									{#each [1, 2, 3] as n (n)}
-										<button class="h-12 flex-1 rounded-lg border text-base font-semibold" onclick={() => chooseReadings(n)}>{n}</button>
-									{/each}
-								</div>
-							{/if}
+							<div class="text-sm text-muted-foreground">Выберите число тарифов ПУ:</div>
+							<div class="mt-2 flex gap-2">
+								{#each [1, 2] as n (n)}
+									<button class="h-12 flex-1 rounded-lg border text-base font-semibold" onclick={() => chooseReadings(n)}>{n}</button>
+								{/each}
+							</div>
 						{:else}
 							<div class="space-y-1">
 								{#each Array(readingsCount) as _, i}
@@ -572,11 +576,12 @@
 									</button>
 								{/each}
 							</div>
+							<button class="mt-3 flex h-12 w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-sm font-semibold disabled:opacity-50" disabled={!readingsDone} onclick={() => (readingsConfirmed = true)}>Продолжить</button>
 						{/if}
 					</div>
 				</section>
 
-				{#if readingsDone}
+				{#if readingsDone && readingsConfirmed}
 					<div class="mt-3 rounded-xl border bg-card p-3">
 						<div class="relative z-0 rounded-lg border p-3">
 							<div class="mb-1 flex items-center justify-between">
@@ -700,7 +705,7 @@
 		{:else}
 			<div class="relative flex flex-1 overflow-auto"
 				ontouchstart={(e) => (galleryTouchX = e.touches[0].clientX)}
-				ontouchend={(e) => { const dx = e.changedTouches[0].clientX - galleryTouchX; if (dx > 40) galleryStep(-1); else if (dx < -40) galleryStep(1); }}>
+				ontouchend={(e) => { const dx = e.changedTouches[0].clientX - galleryTouchX; if (galleryZoom) return; if (dx > 40) galleryStep(-1); else if (dx < -40) galleryStep(1); }}>
 				<img
 					src={photosByTag[galleryTags[galleryIdx]].url}
 					alt={galleryTags[galleryIdx]}
@@ -730,7 +735,7 @@
 	/>
 {/if}
 
-	<button class="fixed bottom-4 right-4 z-30 flex size-12 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-lg" aria-label="Галерея фото" onclick={() => openGallery('')}>
+	<button class="fixed bottom-4 right-4 z-30 flex h-11 w-11 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-lg" aria-label="Галерея фото" onclick={() => openGallery('')}>
 		<BookImage class="size-6" />
 	</button>
 <button
