@@ -80,6 +80,11 @@
 	let sealDialog = $state(false);
 	let sealReason = $state('');
 	let accountOutcome = $state<'none' | 'confirmed' | 'violation'>('none');
+	let bindingIncorrect = $state(false);
+	let sealInstallDialog = $state(false);
+	let sealPlace = $state('');
+	let sealType = $state('');
+	let sealNumber = $state('');
 
 	const progressKey = () => `mytra.progress.${taskNumber}`;
 	function saveProgress() {
@@ -166,7 +171,7 @@
 	});
 	const missingTags = $derived(requiredTags.filter((t) => !photosByTag[t]));
 
-	const METER_OFF_OPTIONS = ['ПУ отсутствует', 'Установлен новый ПУ', 'Некорректная привязка'];
+	const METER_OFF_OPTIONS = ['ПУ отсутствует', 'Установлен новый ПУ'];
 	// Справочник нарушений из main_afl (meter_malfunction + unauthorized_interference).
 	const DAMAGE_OPTIONS = [
 		'Нарушена целостность корпуса',
@@ -184,6 +189,7 @@
 		const r: string[] = [];
 		if (!meterMatches && meterOffReason) r.push(meterOffReason);
 		if (bypass) r.push('Несанкционированное присоединение');
+		if (bindingIncorrect) r.push('Некорректная привязка');
 		if (!noDamage) r.push(...damageReasons);
 		if (!sealsOk && sealReason) r.push(sealReason);
 		return r;
@@ -204,17 +210,35 @@
 		// Лайфхак из рабочей мобилки: греем гео и камеру заранее, иначе первый вызов камеры долгий.
 		warmPosition();
 		void CameraStream.prewarm().catch(() => {});
-		try {
-			const data = await mobileApi<SyncResponse>('/api/m/1/sync');
-			task = data.tasks.find((t) => t.task_number === taskNumber) ?? null;
-			if (!task) error = 'Задание не найдено';
-			puLat = task?.lat ?? null;
-			puLng = task?.lng ?? null;
-			domestic = !(task?.fl_yul ?? '').includes('ЮЛ');
-		} catch (err) {
-			error = err instanceof MobileApiError ? err.message : 'Ошибка загрузки задания';
+		// Сначала — кэш (полная автономность), сеть — в фоне.
+		const cached = localStorage.getItem('rks.cache.sync');
+		if (cached) {
+			try {
+				const data = JSON.parse(cached) as SyncResponse;
+				task = data.tasks.find((t) => t.task_number === taskNumber) ?? null;
+				puLat = task?.lat ?? null;
+				puLng = task?.lng ?? null;
+				domestic = !(task?.fl_yul ?? '').includes('ЮЛ');
+			} catch {
+				/* битый кэш */
+			}
 		}
 		restoreProgress();
+		if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+		try {
+			const data = await mobileApi<SyncResponse>('/api/m/1/sync');
+			localStorage.setItem('rks.cache.sync', JSON.stringify(data));
+			const t = data.tasks.find((x) => x.task_number === taskNumber) ?? null;
+			if (t) {
+				task = t;
+				if (t.lat != null) puLat = t.lat;
+				if (t.lng != null) puLng = t.lng;
+			} else if (!task) {
+				error = 'Задание не найдено';
+			}
+		} catch {
+			if (!task) error = 'Ошибка загрузки задания';
+		}
 	});
 
 	$effect(() => {
@@ -352,6 +376,14 @@
 		}
 	});
 
+	async function installSeal() {
+		if (!sealNumber.trim()) return;
+		await takeTagPhoto('Пломба');
+		if (!photosByTag['Пломба']) return;
+		sealInstallDialog = false;
+		bindingIncorrect = false;
+	}
+
 	async function saveReading() {
 		if (!readingVal.trim()) return;
 		const tag = `Показания тариф ${readingIdx + 1}`;
@@ -392,6 +424,9 @@
 			t1: readingsValues[0] ?? '',
 			t2: readingsValues[1] ?? '',
 			tariff_count: readingsCount,
+			seal_place: sealPlace || undefined,
+			seal_type: sealType || undefined,
+			seal_number: sealNumber || undefined,
 			...(geo ? { lat: geo.lat, lng: geo.lng, h3_res12: geo.h3_res12, satellites: geo.satellites, is_mock: geo.is_mock } : {}),
 			...(!addrFound || !present || !connected ? { pu_lat: puLat, pu_lng: puLng, pu_source: 'report' } : {})
 		};
@@ -574,6 +609,11 @@
 								<span>ПУ в свободном доступе</span>
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {freeAccess ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {freeAccess ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
 							</button>
+							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight {bindingIncorrect ? 'border-red-300 bg-red-50' : ''}" onclick={() => (bindingIncorrect = !bindingIncorrect)} aria-pressed={bindingIncorrect}>
+								<span>Некорректная привязка</span>
+								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {bindingIncorrect ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {bindingIncorrect ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
+							</button>
+							<button class="flex h-[52px] w-full items-center justify-center rounded-lg border border-blue-300 bg-white px-2 text-base font-semibold" onclick={() => (sealInstallDialog = true)}>Восстановить учёт</button>
 						</div>
 						{#if accountReasons.length > 0}
 							<div class="mt-2 text-xs text-amber-700">Нарушения: {accountReasons.join(', ')}</div>
@@ -794,6 +834,23 @@
 		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
 			<p class="text-lg font-semibold leading-tight">Используйте бланк {task?.customer || 'РЛЭ'}</p>
 			<button class="mt-3 w-full rounded-lg border border-primary bg-primary px-3 py-3 text-base font-semibold text-primary-foreground" onclick={() => (bankAcknowledged = true)}>ОК</button>
+		</div>
+	</div>
+{/if}
+
+{#if sealInstallDialog}
+	<div class="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-4">
+		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
+			<p class="text-lg font-semibold leading-tight">Восстановить учёт — установка пломбы</p>
+			<div class="mt-3 space-y-2">
+				<input bind:value={sealPlace} placeholder="Место пломбы" class="h-11 w-full rounded-md border px-3 text-sm" />
+				<input bind:value={sealType} placeholder="Тип пломбы" class="h-11 w-full rounded-md border px-3 text-sm" />
+				<input bind:value={sealNumber} placeholder="Номер пломбы" class="h-11 w-full rounded-md border px-3 text-sm" />
+			</div>
+			<div class="mt-3 flex gap-2">
+				<button class="h-12 flex-1 rounded-lg border" onclick={() => (sealDialog = false)}>Отмена</button>
+				<button class="h-12 flex-1 rounded-lg border border-primary bg-primary text-base font-semibold text-primary-foreground" onclick={installSeal}>Установить</button>
+			</div>
 		</div>
 	</div>
 {/if}
