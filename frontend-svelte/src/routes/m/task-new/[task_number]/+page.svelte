@@ -50,10 +50,12 @@
 	let galleryTitle = $state('');
 	let galleryIdx = $state<number | null>(null);
 	let galleryTouchX = 0;
+	let galleryZoom = $state(false);
 	function openGallery(title: string) {
 		galleryTitle = title;
 		galleryOpen = true;
 		galleryIdx = null;
+		galleryZoom = false;
 	}
 	const galleryTags = $derived(Object.keys(photosByTag));
 	function galleryStep(delta: number) {
@@ -606,10 +608,15 @@
 			{/if}
 			<button class="fixed bottom-8 left-1/2 -translate-x-1/2 rounded-full bg-white/20 p-3 text-white" aria-label="Закрыть" onclick={() => { galleryOpen = false; galleryIdx = null; }}>✕</button>
 		{:else}
-			<div class="relative flex flex-1 items-center justify-center overflow-hidden"
+			<div class="relative flex flex-1 overflow-auto"
 				ontouchstart={(e) => (galleryTouchX = e.touches[0].clientX)}
 				ontouchend={(e) => { const dx = e.changedTouches[0].clientX - galleryTouchX; if (dx > 40) galleryStep(-1); else if (dx < -40) galleryStep(1); }}>
-				<img src={photosByTag[galleryTags[galleryIdx]].url} alt={galleryTags[galleryIdx]} class="h-full w-full object-contain" />
+				<img
+					src={photosByTag[galleryTags[galleryIdx]].url}
+					alt={galleryTags[galleryIdx]}
+					class={galleryZoom ? 'm-auto max-w-none' : 'm-auto max-h-full max-w-full object-contain'}
+					onclick={() => (galleryZoom = !galleryZoom)}
+				/>
 			</div>
 			<div class="flex items-center justify-center gap-3 px-4 pb-8 pt-2">
 				<button class="w-32 rounded-lg bg-white/20 px-3 py-2 text-sm text-white" onclick={() => (galleryIdx = null)}>Назад</button>
