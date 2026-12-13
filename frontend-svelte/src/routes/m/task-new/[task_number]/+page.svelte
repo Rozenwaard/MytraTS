@@ -78,6 +78,47 @@
 	let sealReason = $state('');
 	let accountOutcome = $state<'none' | 'confirmed' | 'violation'>('none');
 
+	const progressKey = () => `mytra.progress.${taskNumber}`;
+	function saveProgress() {
+		try {
+			localStorage.setItem(progressKey(), JSON.stringify({
+				addrFound, present, connected, inspection, mkd, inOperation, domestic,
+				noAccess, highPu, outcome, meterMatches, bypass, noDamage, sealsOk, freeAccess,
+				meterOffReason, damageReasons, sealReason, accountOutcome
+			}));
+		} catch {
+			/* ignore */
+		}
+	}
+	function restoreProgress() {
+		const raw = localStorage.getItem(progressKey());
+		if (!raw) return;
+		try {
+			const p = JSON.parse(raw);
+			if (typeof p.addrFound === 'boolean') addrFound = p.addrFound;
+			if (typeof p.present === 'boolean') present = p.present;
+			if (typeof p.connected === 'boolean') connected = p.connected;
+			if (typeof p.inspection === 'boolean') inspection = p.inspection;
+			if (typeof p.mkd === 'boolean') mkd = p.mkd;
+			if (typeof p.inOperation === 'boolean') inOperation = p.inOperation;
+			if (typeof p.domestic === 'boolean') domestic = p.domestic;
+			if (typeof p.noAccess === 'boolean') noAccess = p.noAccess;
+			if (typeof p.highPu === 'boolean') highPu = p.highPu;
+			if (p.outcome === 'ready' || p.outcome === 'impossible') outcome = p.outcome;
+			if (typeof p.meterMatches === 'boolean') meterMatches = p.meterMatches;
+			if (typeof p.bypass === 'boolean') bypass = p.bypass;
+			if (typeof p.noDamage === 'boolean') noDamage = p.noDamage;
+			if (typeof p.sealsOk === 'boolean') sealsOk = p.sealsOk;
+			if (typeof p.freeAccess === 'boolean') freeAccess = p.freeAccess;
+			if (typeof p.meterOffReason === 'string') meterOffReason = p.meterOffReason;
+			if (Array.isArray(p.damageReasons)) damageReasons = p.damageReasons;
+			if (typeof p.sealReason === 'string') sealReason = p.sealReason;
+			if (p.accountOutcome === 'confirmed' || p.accountOutcome === 'violation') accountOutcome = p.accountOutcome;
+		} catch {
+			localStorage.removeItem(progressKey());
+		}
+	}
+
 	const isFl = $derived(!(task?.fl_yul ?? '').includes('ЮЛ'));
 
 	// Причины (для БД — все; для резюме — первая).
@@ -161,6 +202,15 @@
 		} catch (err) {
 			error = err instanceof MobileApiError ? err.message : 'Ошибка загрузки задания';
 		}
+		restoreProgress();
+	});
+
+	$effect(() => {
+		const onVis = () => {
+			if (document.visibilityState === 'hidden') saveProgress();
+		};
+		document.addEventListener('visibilitychange', onVis);
+		return () => document.removeEventListener('visibilitychange', onVis);
 	});
 
 	async function takeTagPhoto(tag: string) {
@@ -274,6 +324,7 @@
 	}
 
 	function back() {
+		saveProgress();
 		goto('/m/tasks');
 	}
 </script>
@@ -336,19 +387,19 @@
 
 						<!-- синие (доп.) -->
 						<div class="space-y-1 rounded-lg border-2 border-blue-300 bg-blue-50 p-1.5">
-							<button class="flex h-14 w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight" onclick={() => (mkd = !mkd)} aria-pressed={mkd}>
+							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight" onclick={() => (mkd = !mkd)} aria-pressed={mkd}>
 								<span>Сети МКД</span>
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {mkd ? 'bg-[#85956e]' : 'bg-slate-300'}">
 									<span class="inline-block size-4 rounded-full bg-white shadow {mkd ? 'translate-x-4' : 'translate-x-0.5'}"></span>
 								</span>
 							</button>
-							<button class="flex h-14 w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight" onclick={() => setInOperation(!inOperation)} aria-pressed={inOperation}>
+							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight" onclick={() => setInOperation(!inOperation)} aria-pressed={inOperation}>
 								<span>Эксплуатируется</span>
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {inOperation ? 'bg-[#85956e]' : 'bg-slate-300'}">
 									<span class="inline-block size-4 rounded-full bg-white shadow {inOperation ? 'translate-x-4' : 'translate-x-0.5'}"></span>
 								</span>
 							</button>
-							<button class="flex h-14 w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight" onclick={() => setDomestic(!domestic)} aria-pressed={domestic}>
+							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight" onclick={() => setDomestic(!domestic)} aria-pressed={domestic}>
 								<span>Бытовое назначение</span>
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {domestic ? 'bg-[#85956e]' : 'bg-slate-300'}">
 									<span class="inline-block size-4 rounded-full bg-white shadow {domestic ? 'translate-x-4' : 'translate-x-0.5'}"></span>
@@ -438,7 +489,7 @@
 							</button>
 						</div>
 						<div class="mt-1 space-y-1 rounded-lg border-2 border-blue-300 bg-blue-50 p-1.5">
-							<button class="flex h-14 w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight" onclick={() => (freeAccess = !freeAccess)} aria-pressed={freeAccess}>
+							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight" onclick={() => (freeAccess = !freeAccess)} aria-pressed={freeAccess}>
 								<span>ПУ в свободном доступе</span>
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {freeAccess ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {freeAccess ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
 							</button>
@@ -582,7 +633,7 @@
 	/>
 {/if}
 
-	<button class="fixed bottom-24 right-4 z-30 flex size-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg" aria-label="Галерея фото" onclick={() => openGallery('')}>
+	<button class="fixed bottom-4 right-4 z-30 flex size-12 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-lg" aria-label="Галерея фото" onclick={() => openGallery('')}>
 		<BookImage class="size-6" />
 	</button>
 <button

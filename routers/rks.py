@@ -261,7 +261,7 @@ async def api_rks_photo(request: Request, photo_id: int,
         return Response(content=b"", media_type="image/jpeg", status_code=404)
     if not path.is_file():
         return Response(content=b"", media_type="image/jpeg", status_code=404)
-    media = "image/webp" if path.suffix.lower() == ".webp" else "image/jpeg"
+    media = "image/avif" if path.suffix.lower() == ".avif" else ("image/webp" if path.suffix.lower() == ".webp" else "image/jpeg")
     return Response(content=path.read_bytes(), media_type=media)
 
 

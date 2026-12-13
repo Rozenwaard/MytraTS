@@ -407,6 +407,38 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
         media_type="application/json")
 
 
+async def _transcode_photos_to_avif(sand_session, task_number: str, report_id: str) -> None:
+    """Перекодирует фото отчёта в AVIF (хранение/обучение), обновляя path. Ошибки глотаем."""
+    try:
+        from PIL import Image
+        import pillow_avif  # noqa: F401
+    except Exception:
+        return
+    try:
+        rows = (await sand_session.execute(text(
+            "SELECT id, path FROM rks_mobile_photos WHERE task_number = :tn AND report_id = :rid"),
+            {"tn": task_number, "rid": report_id})).mappings().all()
+        base = Path(PHOTOS_DIR).resolve()
+        for r in rows:
+            fp = (base / (r["path"] or "")).resolve()
+            if not fp.is_file() or fp.suffix.lower() == ".avif":
+                continue
+            try:
+                img = Image.open(fp).convert("RGB")
+                avif = fp.with_suffix(".avif")
+                img.save(avif, "AVIF", quality=50)
+                rel = str(avif.relative_to(base)).replace("\\", "/")
+                await sand_session.execute(text(
+                    "UPDATE rks_mobile_photos SET path = :p WHERE id = :id"),
+                    {"p": rel, "id": r["id"]})
+                fp.unlink(missing_ok=True)
+            except Exception:
+                continue
+        await sand_session.commit()
+    except Exception:
+        return
+
+
 @post("/m/1/reports")
 async def api_m_reports(request: Request, db_session: AsyncSession,
                         data: dict = Body(media_type=RequestEncodingType.JSON)) -> Response:
@@ -508,6 +540,7 @@ async def api_m_reports(request: Request, db_session: AsyncSession,
              "payload": json.dumps({"client_op_id": client_op_id, "task_number": task_number}, ensure_ascii=False),
              "created_at": _now()})
         await sand_session.commit()
+        await _transcode_photos_to_avif(sand_session, task_number, client_op_id)
 
     return Response(content=json.dumps({"success": True}, ensure_ascii=False),
                     media_type="application/json")
@@ -750,7 +783,7 @@ async def api_m_photo(request: Request, photo_id: int, db_session: AsyncSession)
         return Response(content=b"", media_type="image/jpeg", status_code=404)
     if not path.is_file():
         return Response(content=b"", media_type="image/jpeg", status_code=404)
-    media = "image/webp" if path.suffix.lower() == ".webp" else "image/jpeg"
+    media = "image/avif" if path.suffix.lower() == ".avif" else ("image/webp" if path.suffix.lower() == ".webp" else "image/jpeg")
     return Response(content=path.read_bytes(), media_type=media)
 
 
