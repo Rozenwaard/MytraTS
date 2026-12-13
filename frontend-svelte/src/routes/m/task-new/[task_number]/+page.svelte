@@ -86,7 +86,8 @@
 			localStorage.setItem(progressKey(), JSON.stringify({
 				addrFound, present, connected, inspection, mkd, inOperation, domestic,
 				noAccess, highPu, outcome, meterMatches, bypass, noDamage, sealsOk, freeAccess,
-				meterOffReason, damageReasons, sealReason, accountOutcome
+				meterOffReason, damageReasons, sealReason, accountOutcome,
+				bankAcknowledged, readingsCount, readingsValues, readingIdx, readingVal
 			}));
 		} catch {
 			/* ignore */
@@ -116,6 +117,11 @@
 			if (Array.isArray(p.damageReasons)) damageReasons = p.damageReasons;
 			if (typeof p.sealReason === 'string') sealReason = p.sealReason;
 			if (p.accountOutcome === 'confirmed' || p.accountOutcome === 'violation') accountOutcome = p.accountOutcome;
+			if (typeof p.bankAcknowledged === 'boolean') bankAcknowledged = p.bankAcknowledged;
+			if (typeof p.readingsCount === 'number') readingsCount = p.readingsCount;
+			if (Array.isArray(p.readingsValues)) readingsValues = p.readingsValues;
+			if (typeof p.readingIdx === 'number') readingIdx = p.readingIdx;
+			if (typeof p.readingVal === 'string') readingVal = p.readingVal;
 		} catch {
 			localStorage.removeItem(progressKey());
 		}
