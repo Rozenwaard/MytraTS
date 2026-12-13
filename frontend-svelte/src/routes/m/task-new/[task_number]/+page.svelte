@@ -47,6 +47,7 @@
 	let outcome = $state<'none' | 'ready' | 'impossible'>('none');
 	let acting = $state(false);
 	let photosByTag = $state<Record<string, TakenPhoto>>({});
+	let dicts = $state<SyncResponse['dicts'] | null>(null);
 	let galleryOpen = $state(false);
 	let galleryTitle = $state('');
 	let galleryIdx = $state<number | null>(null);
@@ -81,6 +82,7 @@
 	let sealReason = $state('');
 	let accountOutcome = $state<'none' | 'confirmed' | 'violation'>('none');
 	let bindingIncorrect = $state(false);
+	let restoreAccount = $state(false);
 	let sealInstallDialog = $state(false);
 	let sealPlace = $state('');
 	let sealType = $state('');
@@ -195,6 +197,18 @@
 		return r;
 	});
 	const accountViolation = $derived(accountReasons.length > 0);
+	const actValue = $derived.by(() => {
+		if (outcome === 'impossible') {
+			if (!inspection) return 'недопуска';
+			return '';
+		}
+		if (accountViolation) {
+			if (accountReasons.some((r) => /(табло|индикатор|сгорел|ВПУ)/i.test(r))) return 'проверки';
+			return 'несанкционированного вмешательства/подключения';
+		}
+		if (meterOffReason === 'Установлен новый ПУ') return 'допуска ПУ';
+		return 'проверки';
+	});
 	const accountConfirmedPhoto = $derived(Boolean(photosByTag['Наличие учёта подтверждено']));
 	const accountPhotos = $derived(
 		['Наличие учёта подтверждено', ...accountReasons].filter((t) => photosByTag[t])
@@ -215,6 +229,7 @@
 		if (cached) {
 			try {
 				const data = JSON.parse(cached) as SyncResponse;
+				dicts = data.dicts ?? null;
 				task = data.tasks.find((t) => t.task_number === taskNumber) ?? null;
 				puLat = task?.lat ?? null;
 				puLng = task?.lng ?? null;
@@ -228,6 +243,7 @@
 		try {
 			const data = await mobileApi<SyncResponse>('/api/m/1/sync');
 			localStorage.setItem('rks.cache.sync', JSON.stringify(data));
+			dicts = data.dicts ?? null;
 			const t = data.tasks.find((x) => x.task_number === taskNumber) ?? null;
 			if (t) {
 				task = t;
@@ -302,6 +318,13 @@
 	}
 
 	function startCheck() {
+		if (anyOff) {
+			accountOutcome = 'none';
+			readingsCount = 0;
+			readingsValues = [];
+			readingsConfirmed = false;
+			readingsCollapsed = false;
+		}
 		outcome = anyOff ? 'impossible' : 'ready';
 	}
 	function makeImpossible() {
@@ -363,6 +386,7 @@
 	let readingIdx = $state(0);
 	let readingVal = $state('');
 	let readingsConfirmed = $state(false);
+	let readingsCollapsed = $state(false);
 	const knownTariffs = $derived(Number(task?.tariff_count || 0));
 	const readingsDone = $derived(readingsCount > 0 && readingsValues.slice(0, readingsCount).every((v) => !!v));
 
@@ -376,11 +400,17 @@
 		}
 	});
 
+	function setRestoreAccount(v: boolean) {
+		restoreAccount = v;
+		if (v) sealInstallDialog = true;
+	}
+
 	async function installSeal() {
 		if (!sealNumber.trim()) return;
 		await takeTagPhoto('Пломба');
 		if (!photosByTag['Пломба']) return;
 		sealInstallDialog = false;
+		restoreAccount = true;
 		bindingIncorrect = false;
 	}
 
@@ -582,9 +612,7 @@
 		{#if outcome === 'ready'}
 			{#if accountOutcome === 'none'}
 				<section class="mt-3 rounded-xl border bg-card">
-					<div class="border-b px-4 py-3 text-base font-semibold">
-						Статус учёта
-					</div>
+					<div class="border-b px-4 py-3 text-center text-base font-semibold">Статус учёта</div>
 					<div class="p-3">
 						<div class="space-y-1">
 							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {meterMatches ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50'}" onclick={() => setMeterMatches(!meterMatches)} aria-pressed={meterMatches}>
@@ -609,15 +637,15 @@
 								<span>ПУ в свободном доступе</span>
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {freeAccess ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {freeAccess ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
 							</button>
+							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight {restoreAccount ? 'border-[#85956e]/40 bg-[#85956e]/10' : ''}" onclick={() => setRestoreAccount(!restoreAccount)} aria-pressed={restoreAccount}>
+								<span>Восстановить учёт</span>
+								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {restoreAccount ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {restoreAccount ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
+							</button>
 							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight {bindingIncorrect ? 'border-red-300 bg-red-50' : ''}" onclick={() => (bindingIncorrect = !bindingIncorrect)} aria-pressed={bindingIncorrect}>
 								<span>Некорректная привязка</span>
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {bindingIncorrect ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {bindingIncorrect ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
 							</button>
-							<button class="flex h-[52px] w-full items-center justify-center rounded-lg border border-blue-300 bg-white px-2 text-base font-semibold" onclick={() => (sealInstallDialog = true)}>Восстановить учёт</button>
 						</div>
-						{#if accountReasons.length > 0}
-							<div class="mt-2 text-xs text-amber-700">Нарушения: {accountReasons.join(', ')}</div>
-						{/if}
 						<button class="mt-3 flex h-[52px] w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-base font-semibold text-foreground" onclick={accountContinue}>Продолжить</button>
 					</div>
 				</section>
@@ -637,9 +665,13 @@
 
 			{#if accountOutcome !== 'none' && bankAcknowledged}
 				<section class="mt-3 rounded-xl border bg-card">
-					<div class="border-b px-4 py-3 text-base font-semibold">Показания</div>
+					<div class="border-b px-4 py-3 text-center text-base font-semibold">Показания</div>
 					<div class="p-3">
-						{#if readingsCount === 0}
+						{#if readingsCollapsed}
+							<div class="flex h-[52px] items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-2">
+								<span class="text-[15px] font-semibold">Т1: {readingsValues[0] || '—'}, Т2: {readingsValues[1] || '—'}</span>
+							</div>
+						{:else if readingsCount === 0}
 							<div class="text-sm text-muted-foreground">Выберите число тарифов ПУ:</div>
 							<div class="mt-2 flex gap-2">
 								{#each [1, 2] as n (n)}
@@ -655,7 +687,7 @@
 									</button>
 								{/each}
 							</div>
-							<button class="mt-3 flex h-[52px] w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-sm font-semibold disabled:opacity-50" disabled={!readingsDone} onclick={() => (readingsConfirmed = true)}>Продолжить</button>
+							<button class="mt-3 flex h-[52px] w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-sm font-semibold disabled:opacity-50" disabled={!readingsDone} onclick={() => { readingsConfirmed = true; readingsCollapsed = true; }}>Продолжить</button>
 						{/if}
 					</div>
 				</section>
@@ -843,8 +875,18 @@
 		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
 			<p class="text-lg font-semibold leading-tight">Восстановить учёт — установка пломбы</p>
 			<div class="mt-3 space-y-2">
-				<input bind:value={sealPlace} placeholder="Место пломбы" class="h-11 w-full rounded-md border px-3 text-sm" />
-				<input bind:value={sealType} placeholder="Тип пломбы" class="h-11 w-full rounded-md border px-3 text-sm" />
+				<select bind:value={sealPlace} class="h-11 w-full rounded-md border px-3 text-sm">
+					<option value="">Место пломбы</option>
+					{#each dicts?.seal_place ?? [] as o (o.code)}
+						<option value={o.title}>{o.title}</option>
+					{/each}
+				</select>
+				<select bind:value={sealType} class="h-11 w-full rounded-md border px-3 text-sm">
+					<option value="">Тип пломбы</option>
+					{#each dicts?.seal_type ?? [] as o (o.code)}
+						<option value={o.title}>{o.title}</option>
+					{/each}
+				</select>
 				<input bind:value={sealNumber} placeholder="Номер пломбы" class="h-11 w-full rounded-md border px-3 text-sm" />
 			</div>
 			<div class="mt-3 flex gap-2">
