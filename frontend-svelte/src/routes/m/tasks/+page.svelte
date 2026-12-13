@@ -193,6 +193,23 @@
 		return arr.sort(cmpAddress);
 	});
 
+	const searchQ = $derived(search.trim().toLowerCase());
+	const doneFiltered = $derived(
+		doneTasks.filter((d) => {
+			const t = d.task;
+			if (workFilter && t?.work_type !== workFilter) return false;
+			if (districtFilter && t?.admin_district !== districtFilter) return false;
+			if (tagFilter && !(t?.tags ?? []).includes(tagFilter)) return false;
+			if (noNedopusk && (t?.nedopusk_count ?? 0) > 0) return false;
+			if (!searchQ) return true;
+			return [t?.address, d.task_number, t?.energy_object_code, t?.meter_serial]
+				.filter(Boolean)
+				.join(' ')
+				.toLowerCase()
+				.includes(searchQ);
+		})
+	);
+
 	onMount(() => {
 		if (!getToken()) {
 			goto('/m/login');
@@ -401,11 +418,11 @@
 		</div>
 	{/if}
 
-	{#if doneTasks.length > 0}
+	{#if doneFiltered.length > 0}
 		<div class="mt-6">
-			<h2 class="mb-2 text-sm font-semibold text-muted-foreground">Выполненные · {doneTasks.length}</h2>
+			<h2 class="mb-2 text-sm font-semibold text-muted-foreground">Выполненные · {doneFiltered.length}</h2>
 			<div class="space-y-2">
-				{#each doneTasks as d (d.task_number)}
+				{#each doneFiltered as d (d.task_number)}
 					<button
 						class="w-full cursor-pointer rounded-lg border bg-card p-3 text-left transition-colors hover:bg-accent"
 						onclick={() => goto(`/m/report/${encodeURIComponent(d.task_number)}`)}
