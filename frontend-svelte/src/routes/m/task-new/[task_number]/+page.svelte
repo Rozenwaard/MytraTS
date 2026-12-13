@@ -319,6 +319,32 @@
 		accountOutcome = 'confirmed';
 	}
 
+	let bankAcknowledged = $state(false);
+	let readingsCount = $state(0);
+	let readingsValues = $state<string[]>([]);
+	let readingOpen = $state(false);
+	let readingIdx = $state(0);
+	let readingVal = $state('');
+	const knownTariffs = $derived(Number(task?.tariff_count || 0));
+	const readingsDone = $derived(readingsCount > 0 && readingsValues.slice(0, readingsCount).every((v) => !!v));
+
+	function chooseReadings(n: number) {
+		readingsCount = n;
+		readingsValues = Array.from({ length: n }, (_, i) => readingsValues[i] ?? '');
+	}
+	async function saveReading() {
+		if (!readingVal.trim()) return;
+		const tag = `Показания тариф ${readingIdx + 1}`;
+		await takeTagPhoto(tag);
+		if (!photosByTag[tag]) return;
+		const v = [...readingsValues];
+		v[readingIdx] = readingVal.trim();
+		readingsValues = v;
+		readingOpen = false;
+		readingIdx = 0;
+		readingVal = '';
+	}
+
 	function submitReport() {
 		if (!task) return;
 		addDoneTask(task, 0);
@@ -515,6 +541,64 @@
 					
 				</div>
 			{/if}
+
+			{#if accountOutcome !== 'none' && bankAcknowledged}
+				<section class="mt-3 rounded-xl border bg-card">
+					<div class="border-b px-4 py-3 text-base font-semibold">Показания</div>
+					<div class="p-3">
+						{#if readingsCount === 0}
+							{#if knownTariffs > 0}
+								<button class="flex h-12 w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-sm font-semibold" onclick={() => chooseReadings(knownTariffs)}>Продолжить — тарифов: {knownTariffs}</button>
+							{:else}
+								<div class="text-sm text-muted-foreground">Выберите число тарифов ПУ:</div>
+								<div class="mt-2 flex gap-2">
+									{#each [1, 2, 3] as n (n)}
+										<button class="h-12 flex-1 rounded-lg border text-base font-semibold" onclick={() => chooseReadings(n)}>{n}</button>
+									{/each}
+								</div>
+							{/if}
+						{:else}
+							<div class="space-y-1">
+								{#each Array(readingsCount) as _, i}
+									<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {readingsValues[i] ? 'border-[#85956e]/40 bg-[#85956e]/10' : ''}" onclick={() => { readingIdx = i; readingVal = readingsValues[i] ?? ''; readingOpen = true; }}>
+										<span>Тариф {i + 1}</span>
+										<span class="text-sm text-muted-foreground">{readingsValues[i] || '—'}</span>
+									</button>
+								{/each}
+							</div>
+						{/if}
+					</div>
+				</section>
+
+				{#if readingsDone}
+					<div class="mt-3 rounded-xl border bg-card p-3">
+						<div class="relative z-0 rounded-lg border p-3">
+							<div class="mb-1 flex items-center justify-between">
+								<span class="text-sm font-semibold">Место ПУ</span>
+								{#if puLat != null && puLng != null}
+									<button class="text-sm text-primary" onclick={() => (pickerOpen = true)}>Уточнить</button>
+								{/if}
+							</div>
+							{#if puLat != null && puLng != null}
+								<PointMap lat={puLat} lng={puLng} color={puAdjusted ? '#FEA201' : '#22c55e'} />
+							{:else}
+								<div class="text-xs text-muted-foreground">Нет координат</div>
+							{/if}
+						</div>
+					</div>
+
+					<div class="mt-2 flex h-12 items-center justify-between rounded-lg border bg-muted px-3 text-sm">
+						<span class="font-semibold">Акт</span>
+						<span class="text-muted-foreground">проверки</span>
+					</div>
+					<div class="mt-1 flex h-12 items-center justify-between rounded-lg border bg-muted px-3 text-sm">
+						<span class="font-semibold">Норматив</span>
+						<span class="text-muted-foreground">{task?.norm ?? 0}</span>
+					</div>
+
+					<button class="mt-3 flex h-14 w-full items-center justify-center rounded-lg border border-primary bg-primary px-3 text-base font-semibold text-primary-foreground" onclick={submitReport}>Утвердить отчёт</button>
+				{/if}
+			{/if}
 		{/if}
 	{/if}
 </div>
@@ -649,3 +733,24 @@
 >
 	<ChevronLeft class="size-4" /> Назад
 </button>
+{#if accountOutcome !== 'none' && !bankAcknowledged}
+	<div class="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-4">
+		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
+			<p class="text-lg font-semibold leading-tight">Используйте бланк {task?.customer || 'РЛЭ'}</p>
+			<button class="mt-3 w-full rounded-lg border border-primary bg-primary px-3 py-3 text-base font-semibold text-primary-foreground" onclick={() => (bankAcknowledged = true)}>ОК</button>
+		</div>
+	</div>
+{/if}
+
+{#if readingOpen}
+	<div class="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-4">
+		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
+			<p class="text-lg font-semibold leading-tight">Показания · тариф {readingIdx + 1}</p>
+			<input bind:value={readingVal} type="tel" inputmode="numeric" pattern="[0-9]*" class="mt-3 h-12 w-full rounded-md border px-3 text-lg" placeholder="Введите показание" />
+			<div class="mt-3 flex gap-2">
+				<button class="h-12 flex-1 rounded-lg border" onclick={() => (readingOpen = false)}>Отмена</button>
+				<button class="h-12 flex-1 rounded-lg border border-primary bg-primary text-base font-semibold text-primary-foreground" onclick={saveReading}>Далее</button>
+			</div>
+		</div>
+	</div>
+{/if}

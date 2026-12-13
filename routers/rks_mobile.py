@@ -426,7 +426,7 @@ async def _transcode_photos_to_avif(sand_session, task_number: str, report_id: s
             try:
                 img = Image.open(fp).convert("RGB")
                 avif = fp.with_suffix(".avif")
-                img.save(avif, "AVIF", quality=60)
+                img.save(avif, "AVIF", quality=65)
                 rel = str(avif.relative_to(base)).replace("\\", "/")
                 await sand_session.execute(text(
                     "UPDATE rks_mobile_photos SET path = :p WHERE id = :id"),
