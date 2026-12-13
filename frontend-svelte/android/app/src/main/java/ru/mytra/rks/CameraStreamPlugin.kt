@@ -183,12 +183,22 @@ class CameraStreamPlugin : Plugin() {
             zLabel.gravity = Gravity.CENTER
             val zPlus = Button(act)
             zPlus.text = "+"
+            zPlus.gravity = Gravity.CENTER
+            zPlus.includeFontPadding = false
+            zPlus.setPadding(0, 0, 0, 0)
+            zPlus.minWidth = 0
+            zPlus.minHeight = 0
             zPlus.textSize = 22f
             zPlus.setTextColor(Color.parseColor("#F47B20"))
             zPlus.typeface = Typeface.DEFAULT_BOLD
             zPlus.setOnClickListener { zoomBy(1.5f) }
             val zMinus = Button(act)
             zMinus.text = "−"
+            zMinus.gravity = Gravity.CENTER
+            zMinus.includeFontPadding = false
+            zMinus.setPadding(0, 0, 0, 0)
+            zMinus.minWidth = 0
+            zMinus.minHeight = 0
             zMinus.textSize = 22f
             zMinus.setTextColor(Color.parseColor("#F47B20"))
             zMinus.typeface = Typeface.DEFAULT_BOLD
@@ -474,6 +484,18 @@ class CameraStreamPlugin : Plugin() {
         val bottom = bottomText.ifBlank { skirtText }
         drawFitted(canvas, top, textPaint, 10f * density, 0f, barH.toFloat(), density)
         drawFitted(canvas, bottom, textPaint, 10f * density, (src.height + barH).toFloat(), barH.toFloat(), density)
+        try {
+            val logo = ContextCompat.getDrawable(context, R.drawable.splash_icon)
+            if (logo != null) {
+                val size = (out.width * 0.55f).toInt()
+                val left = (out.width - size) / 2
+                val topY = (out.height - size) / 2
+                logo.setBounds(left, topY, left + size, topY + size)
+                logo.alpha = 90
+                logo.draw(canvas)
+            }
+        } catch (_: Exception) {
+        }
         return out
     }
 
