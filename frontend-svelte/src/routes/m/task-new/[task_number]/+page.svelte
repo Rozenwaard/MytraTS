@@ -42,6 +42,7 @@
 	let offDialog = $state(false);
 	let noAccess = $state(false);
 	let highPu = $state(false);
+	let vpuNoRemote = $state(false);
 
 	let outcome = $state<'none' | 'ready' | 'impossible'>('none');
 	let acting = $state(false);
@@ -139,7 +140,8 @@
 		if (!inspection) {
 			if (noAccess) r.push('Нет доступа');
 			if (highPu) r.push('ПУ на высоте');
-			if (!noAccess && !highPu) r.push('Осмотр ПУ невозможен');
+			if (vpuNoRemote) r.push('ВПУ без пульта');
+			if (!noAccess && !highPu && !vpuNoRemote) r.push('Осмотр ПУ невозможен');
 		}
 		return r;
 	});
@@ -155,7 +157,8 @@
 		if (!inspection) {
 			if (noAccess) t.push('Нет доступа');
 			if (highPu) t.push('ПУ на высоте');
-			if (!noAccess && !highPu) t.push('Осмотр ПУ невозможен');
+			if (vpuNoRemote) t.push('ВПУ без пульта');
+			if (!noAccess && !highPu && !vpuNoRemote) t.push('Осмотр ПУ невозможен');
 		}
 		if (!inOperation) t.push('Не эксплуатируется');
 		if (!domestic && isFl) t.push('Небытовое назначение');
@@ -265,9 +268,12 @@
 	}
 	function closeDialog() {
 		offDialog = false;
-		if (!inspection) {
+		if (noAccess || highPu || vpuNoRemote) {
 			if (noAccess && !photosByTag['Нет доступа']) void takeTagPhoto('Нет доступа');
 			if (highPu && !photosByTag['ПУ на высоте']) void takeTagPhoto('ПУ на высоте');
+			if (vpuNoRemote && !photosByTag['ВПУ без пульта']) void takeTagPhoto('ВПУ без пульта');
+		} else {
+			inspection = true;
 		}
 	}
 
@@ -451,7 +457,7 @@
 					</div>
 
 
-					<button class="mt-3 flex h-14 w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-base font-semibold text-foreground" onclick={startCheck}>Продолжить</button>
+					<button class="mt-3 flex h-[52px] w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-base font-semibold text-foreground" onclick={startCheck}>Продолжить</button>
 				</div>
 			</section>
 		{:else if outcome === 'ready'}
@@ -501,7 +507,7 @@
 				<span class="text-muted-foreground">{task?.norm ?? 0}</span>
 			</div>
 
-			<button class="mt-3 flex h-14 w-full items-center justify-center rounded-lg border border-primary bg-primary px-3 text-base font-semibold text-primary-foreground" onclick={submitReport}>Утвердить отчёт</button>
+			<button class="mt-1 flex h-[52px] w-full items-center justify-center rounded-lg border border-primary bg-primary px-3 text-base font-semibold text-primary-foreground" onclick={submitReport}>Утвердить отчёт</button>
 		{/if}
 
 		<!-- Этап: Состояние учёта -->
@@ -539,7 +545,7 @@
 						{#if accountReasons.length > 0}
 							<div class="mt-2 text-xs text-amber-700">Нарушения: {accountReasons.join(', ')}</div>
 						{/if}
-						<button class="mt-3 flex h-14 w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-base font-semibold text-foreground" onclick={accountContinue}>Продолжить</button>
+						<button class="mt-3 flex h-[52px] w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-base font-semibold text-foreground" onclick={accountContinue}>Продолжить</button>
 					</div>
 				</section>
 			{:else if accountOutcome === 'confirmed'}
@@ -576,13 +582,13 @@
 									</button>
 								{/each}
 							</div>
-							<button class="mt-3 flex h-12 w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-sm font-semibold disabled:opacity-50" disabled={!readingsDone} onclick={() => (readingsConfirmed = true)}>Продолжить</button>
+							<button class="mt-3 flex h-[52px] w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-sm font-semibold disabled:opacity-50" disabled={!readingsDone} onclick={() => (readingsConfirmed = true)}>Продолжить</button>
 						{/if}
 					</div>
 				</section>
 
 				{#if readingsDone && readingsConfirmed}
-					<div class="mt-3 rounded-xl border bg-card p-3">
+					<div class="mt-2 rounded-xl border bg-card p-3">
 						<div class="relative z-0 rounded-lg border p-3">
 							<div class="mb-1 flex items-center justify-between">
 								<span class="text-sm font-semibold">Место ПУ</span>
@@ -598,7 +604,7 @@
 						</div>
 					</div>
 
-					<div class="mt-2 flex h-12 items-center justify-between rounded-lg border bg-muted px-3 text-sm">
+					<div class="mt-1 flex h-12 items-center justify-between rounded-lg border bg-muted px-3 text-sm">
 						<span class="font-semibold">Акт</span>
 						<span class="text-muted-foreground">проверки</span>
 					</div>
@@ -607,7 +613,7 @@
 						<span class="text-muted-foreground">{task?.norm ?? 0}</span>
 					</div>
 
-					<button class="mt-3 flex h-14 w-full items-center justify-center rounded-lg border border-primary bg-primary px-3 text-base font-semibold text-primary-foreground" onclick={submitReport}>Утвердить отчёт</button>
+					<button class="mt-1 flex h-[52px] w-full items-center justify-center rounded-lg border border-primary bg-primary px-3 text-base font-semibold text-primary-foreground" onclick={submitReport}>Утвердить отчёт</button>
 				{/if}
 			{/if}
 		{/if}
@@ -618,7 +624,7 @@
 {#if offDialog}
 	<div class="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-4">
 		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
-			<p class="text-lg font-semibold leading-tight">Осмотр ПУ невозможен — уточните причину</p>
+			<p class="text-lg font-semibold leading-tight">Осмотр ПУ невозможен</p>
 			<div class="mt-3 space-y-1">
 				<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {noAccess ? 'border-red-300 bg-red-50' : ''}" onclick={() => (noAccess = !noAccess)} aria-pressed={noAccess}>
 					<span>Нет доступа</span>
@@ -632,6 +638,12 @@
 						<span class="inline-block size-4 rounded-full bg-white shadow {highPu ? 'translate-x-4' : 'translate-x-0.5'}"></span>
 					</span>
 				</button>
+				<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {vpuNoRemote ? 'border-red-300 bg-red-50' : ''}" onclick={() => (vpuNoRemote = !vpuNoRemote)} aria-pressed={vpuNoRemote}>
+					<span>ВПУ без пульта</span>
+					<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {vpuNoRemote ? 'bg-[#85956e]' : 'bg-slate-300'}">
+						<span class="inline-block size-4 rounded-full bg-white shadow {vpuNoRemote ? 'translate-x-4' : 'translate-x-0.5'}"></span>
+					</span>
+				</button>
 			</div>
 			<div class="mt-3 flex justify-end gap-2">
 				<button class="rounded-lg border px-4 py-2 text-sm font-semibold" onclick={closeDialog}>Готово</button>
@@ -643,7 +655,7 @@
 {#if meterOffDialog}
 	<div class="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-4">
 		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
-			<p class="text-lg font-semibold leading-tight">ПУ не соответствует — уточните причину</p>
+			<p class="text-lg font-semibold leading-tight">ПУ не соответствует</p>
 			<div class="mt-3 space-y-1">
 				{#each METER_OFF_OPTIONS as r (r)}
 					<button class="w-full rounded-lg border px-3 py-2 text-left text-sm" onclick={() => chooseMeterReason(r)}>{r}</button>
@@ -671,7 +683,7 @@
 {#if sealDialog}
 	<div class="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-4">
 		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
-			<p class="text-lg font-semibold leading-tight">Пломбы повреждены — уточните причину</p>
+			<p class="text-lg font-semibold leading-tight">Пломбы повреждены</p>
 			<div class="mt-3 space-y-1">
 				{#each SEAL_OPTIONS as r (r)}
 					<button class="w-full rounded-lg border px-3 py-2 text-left text-sm" onclick={() => chooseSealReason(r)}>{r}</button>

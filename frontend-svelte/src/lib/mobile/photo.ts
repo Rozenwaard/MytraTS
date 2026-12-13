@@ -59,8 +59,7 @@ export function buildTopText(geo: GeoResult | null, tag = ''): string {
 		hour: '2-digit', minute: '2-digit', hour12: false
 	}).format(now).replace(',', '');
 	const coord = geo ? `${geo.lat.toFixed(6)}, ${geo.lng.toFixed(6)}` : '—';
-	const head = tag ? `${tag} · ` : '';
-	return `${head}${mobileAuth.fullName ?? '—'} · ${ts} · ${coord}`;
+	return `${mobileAuth.fullName ?? '—'} · ${ts} · ${coord}`;
 }
 
 const PHOTO_SITUATION: Record<string, string> = {
