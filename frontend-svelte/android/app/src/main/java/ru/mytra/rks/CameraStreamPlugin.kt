@@ -492,6 +492,18 @@ class CameraStreamPlugin : Plugin() {
                 logo.setBounds(left, topY, left + size, topY + size)
                 logo.alpha = 77
                 logo.draw(canvas)
+                val tp = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.WHITE
+                    alpha = 77
+                    textAlign = android.graphics.Paint.Align.CENTER
+                    typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+                    textSize = size * 0.25f
+                }
+                for (qx in listOf(out.width / 4, out.width * 3 / 4)) {
+                    for (qy in listOf(out.height / 4, out.height * 3 / 4)) {
+                        canvas.drawText("MYTRA", qx.toFloat(), qy + tp.textSize / 3f, tp)
+                    }
+                }
             }
         } catch (_: Exception) {
         }

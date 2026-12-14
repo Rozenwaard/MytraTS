@@ -224,6 +224,19 @@
 		return 'проверки';
 	});
 	const actShort = $derived(actValue === 'несанкционированного вмешательства/подключения' ? 'НП/НВ' : actValue);
+	const workShort = $derived.by(() => {
+		if (!inspection) return 'Недопуск без уведомления';
+		if (meterOffReason === 'ПУ отсутствует') return 'Штучное КСП';
+		if (newVpuAdmitted) return task?.phase === '3' ? 'Допуск ПУ 3ф' : 'Допуск ПУ 1ф';
+		return '';
+	});
+	const normTotal = $derived.by(() => {
+		if (workShort) {
+			const found = baseWorks.find((b) => b.short === workShort);
+			if (found) return found.norm + alcor;
+		}
+		return (task?.norm ?? 0) + alcor;
+	});
 	const actTitle = $derived(actTypeManual || actShort);
 	const accountConfirmedPhoto = $derived(Boolean(photosByTag['Наличие учёта подтверждено']));
 	const accountPhotos = $derived(
@@ -736,7 +749,7 @@
 			{/if}
 			<div class="mt-2 flex h-12 items-center justify-between rounded-lg border bg-muted px-3 text-sm">
 				<span class="font-semibold">Норматив</span>
-				<span class="text-muted-foreground">{(baseWorks.find((b) => b.short === task?.work_type)?.norm ?? task?.norm ?? 0) + alcor}</span>
+				<span class="text-muted-foreground">{normTotal}</span>
 			</div>
 
 			<button class="mt-2 flex h-[52px] w-full items-center justify-center rounded-lg border border-primary bg-primary px-3 text-base font-semibold text-primary-foreground" onclick={submitReport}>Утвердить отчёт</button>
@@ -792,44 +805,47 @@
 			{:else}
 				<div class="mt-2 flex h-14 items-center gap-2 rounded-lg border border-red-300 bg-red-50 text-slate-900 px-3">
 					<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (accountOutcome = 'none')}><NotebookPen class="size-5" /></button>
-					<span class="flex-1 whitespace-nowrap text-left text-[16px] font-semibold">Выявлено нарушение учёта</span>
+					<span class="flex-1 whitespace-nowrap text-left text-[16px] font-semibold">{newVpuAdmitted ? 'Допущен новый ПУ' : 'Выявлено нарушение учёта'}</span>
 					
 				</div>
 			{/if}
 
 			{#if accountOutcome !== 'none' && bankAcknowledged}
-				<section class="mt-2 rounded-xl border bg-card" transition:slide={{ duration: 180 }}>
-					<div class="border-b px-4 py-3 text-center text-base font-semibold">Показания</div>
-					<div class="p-3">
-						{#if meterOffReason === 'ПУ отсутствует'}
-							<div class="flex h-[52px] items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3 text-slate-900">
-								<button class="rounded p-1 text-muted-foreground" disabled aria-label="Изменить"><NotebookPen class="size-5" /></button>
-								<span class="flex-1 text-[16px] font-semibold">Невозможно снять показания</span>
-							</div>
-						{:else if readingsCollapsed}
-							<div class="flex h-[52px] items-center gap-2 rounded-lg border border-green-300 bg-green-50 text-slate-900 px-2">
-								<span class="text-[15px] font-semibold">Показания Т1 {readingsValues[0] || '—'}, Т2 {readingsValues[1] || '—'}</span>
-							</div>
-						{:else if readingsCount === 0}
-							<div class="text-sm text-muted-foreground">Выберите число тарифов ПУ:</div>
-							<div class="mt-2 flex gap-2">
-								{#each [1, 2] as n (n)}
-									<button class="h-12 flex-1 rounded-lg border text-base font-semibold" onclick={() => chooseReadings(n)}>{n}</button>
-								{/each}
-							</div>
-						{:else}
-							<div class="space-y-1">
-								{#each Array(readingsCount) as _, i}
-									<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {readingsValues[i] ? 'border-[#85956e]/40 bg-[#85956e]/10' : ''}" onclick={() => { readingIdx = i; readingVal = readingsValues[i] ?? ''; readingOpen = true; }}>
-										<span>Тариф {i + 1}</span>
-										<span class="text-sm text-muted-foreground">{readingsValues[i] || '—'}</span>
-									</button>
-								{/each}
-							</div>
-							<button class="mt-2 flex h-[52px] w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-sm font-semibold disabled:opacity-50" disabled={!readingsDone} onclick={() => { readingsConfirmed = true; readingsCollapsed = true; }}>Продолжить</button>
-						{/if}
+				{#if meterOffReason === 'ПУ отсутствует'}
+					<div class="mt-2 flex h-[52px] items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3 text-slate-900" transition:slide={{ duration: 180 }}>
+						<button class="rounded p-1 text-muted-foreground" disabled aria-label="Изменить"><NotebookPen class="size-5" /></button>
+						<span class="flex-1 text-[16px] font-semibold">Невозможно снять показания</span>
 					</div>
-				</section>
+				{:else if readingsCollapsed}
+					<div class="mt-2 flex h-[52px] items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3 text-slate-900" transition:slide={{ duration: 180 }}>
+						<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => { readingsCollapsed = false; readingsConfirmed = false; }}><NotebookPen class="size-5" /></button>
+						<span class="flex-1 whitespace-nowrap text-[16px] font-semibold">Показания Т1 {readingsValues[0] || '—'}, Т2 {readingsValues[1] || '—'}</span>
+					</div>
+				{:else}
+					<section class="mt-2 rounded-xl border bg-card" transition:slide={{ duration: 180 }}>
+						<div class="border-b px-4 py-3 text-center text-base font-semibold">Показания</div>
+						<div class="p-3">
+							{#if readingsCount === 0}
+								<div class="text-sm text-muted-foreground">Выберите число тарифов ПУ:</div>
+								<div class="mt-2 flex gap-2">
+									{#each [1, 2] as n (n)}
+										<button class="h-12 flex-1 rounded-lg border text-base font-semibold" onclick={() => chooseReadings(n)}>{n}</button>
+									{/each}
+								</div>
+							{:else}
+								<div class="space-y-1">
+									{#each Array(readingsCount) as _, i}
+										<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {readingsValues[i] ? 'border-[#85956e]/40 bg-[#85956e]/10' : ''}" onclick={() => { readingIdx = i; readingVal = readingsValues[i] ?? ''; readingOpen = true; }}>
+											<span>Тариф {i + 1}</span>
+											<span class="text-sm text-muted-foreground">{readingsValues[i] || '—'}</span>
+										</button>
+									{/each}
+								</div>
+								<button class="mt-2 flex h-[52px] w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-sm font-semibold disabled:opacity-50" disabled={!readingsDone} onclick={() => { readingsConfirmed = true; readingsCollapsed = true; }}>Продолжить</button>
+							{/if}
+						</div>
+					</section>
+				{/if}
 
 				{#if readingsDone && readingsConfirmed}
 					{#if actCollapsed}
@@ -873,7 +889,7 @@
 
 					<div class="mt-2 flex h-12 items-center justify-between rounded-lg border bg-muted px-3 text-sm">
 						<span class="font-semibold">Норматив</span>
-						<span class="text-muted-foreground">{(baseWorks.find((b) => b.short === task?.work_type)?.norm ?? task?.norm ?? 0) + alcor}</span>
+						<span class="text-muted-foreground">{normTotal}</span>
 					</div>
 
 					<button class="mt-2 flex h-[52px] w-full items-center justify-center rounded-lg border border-primary bg-primary px-3 text-base font-semibold text-primary-foreground" onclick={submitReport}>Утвердить отчёт</button>
