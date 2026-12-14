@@ -36,6 +36,8 @@ REPORT_FIELDS = [
     "meter_installation_place", "meter_inspection_results", "t1", "t2", "t3", "final_meter_status",
     "meter_installation_zone",
     "readings_impossible", "meter_high", "instrumental_conclusion",
+    "instrumental_violation", "instrumental_violation_type", "instrumental_phase",
+    "instrumental_coefficient",
     "seals", "last_verification_date", "meter_ownership", "meter_model", "meter_type",
     "has_current_transformer", "has_voltage_transformer", "violations", "violation_type", "acts",
     "done_day", "co_executor", "task_report", "lat", "lng", "h3_res12", "satellites", "is_mock", "comment",
@@ -76,11 +78,36 @@ def _now() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
+def _phase_key(value) -> str | None:
+    """'3' / '3,00' / '3ф' → '3ф', '1' → '1ф'; иначе None."""
+    if value is None:
+        return None
+    try:
+        n = float(str(value).strip().lower().replace("ф", "").replace(",", "."))
+    except ValueError:
+        return None
+    if n == 3:
+        return "3ф"
+    if n == 1:
+        return "1ф"
+    return None
+
+
 async def _ensure_report_columns(sand_session) -> None:
-    """Добавляет final_photos в rks_mobile_reports (финальный набор фото отчёта)."""
-    cols = [r[1] for r in (await sand_session.execute(text("PRAGMA table_info(rks_mobile_reports)"))).all()]
-    if cols and 'final_photos' not in cols:
-        await sand_session.execute(text("ALTER TABLE rks_mobile_reports ADD COLUMN final_photos TEXT"))
+    """Добавляет новые колонки отчёта (финальные фото, инструментальная проверка)."""
+    cols = {r[1] for r in (await sand_session.execute(text("PRAGMA table_info(rks_mobile_reports)"))).all()}
+    added = False
+    for name in (
+        "final_photos",
+        "instrumental_violation",
+        "instrumental_violation_type",
+        "instrumental_phase",
+        "instrumental_coefficient",
+    ):
+        if cols and name not in cols:
+            await sand_session.execute(text(f"ALTER TABLE rks_mobile_reports ADD COLUMN {name} TEXT"))
+            added = True
+    if added:
         await sand_session.commit()
 
 
@@ -363,12 +390,20 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
         item["norm"] = (row["norm"] or 0) if row else 0
         item["kind"] = row["kind"] if row else None
 
-    models = [{"model": r["meter_model"], "phase": r["phase"]} for r in (await db_session.execute(text(
-        "SELECT meter_model, phase FROM meter_model_phase ORDER BY meter_model"))).mappings().all()]
+    model_rows = (await db_session.execute(text(
+        "SELECT meter_model, phase FROM meter_model_phase ORDER BY meter_model"))).mappings().all()
+    models = [{"model": r["meter_model"], "phase": r["phase"]} for r in model_rows]
+    model_phase = {
+        (r["meter_model"] or "").strip().lower(): _phase_key(r["phase"])
+        for r in model_rows if r["meter_model"] and _phase_key(r["phase"])
+    }
+
+    def task_phase(row) -> str | None:
+        return _phase_key(row["phase"]) or model_phase.get((row["meter_model"] or "").strip().lower())
 
     tasks = [{
         "task_number": r["task_number"], "task_source": "rks", "work_type": r["work_type"], "customer": "РЛЭ",
-        "task_type": r["task_type"], "phase": r["phase"],
+        "task_type": r["task_type"], "phase": task_phase(r),
         "due_date": r["due_date"], "status": r["status"],
         "subscriber_name": r["consumer_name"], "address": r["address"],
         "admin_district": r["admin_district"], "lat": r["lat"], "lng": r["lng"],
@@ -381,7 +416,7 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
         "last_result": r["last_result"], "nedopusk_count": r["nedopusk_count"],
         "letter_number": r["letter_number"], "note": r["note"],
         "tags": [],
-        "norm": base_by_short.get(resolve_short(r["work_type"], r["task_type"], r["phase"]), 0),
+        "norm": base_by_short.get(resolve_short(r["work_type"], r["task_type"], task_phase(r)), 0),
     } for r in rows]
 
     for r in own_rows:
@@ -394,7 +429,7 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
         tags = [str(t).strip() for t in tags if str(t).strip()]
         tasks.append({
             "task_number": r["task_number"], "task_source": "own", "work_type": r["work_type"], "customer": "РЛЭ",
-            "task_type": r["task_type"], "phase": r["phase"],
+            "task_type": r["task_type"], "phase": task_phase(r),
             "due_date": r["due_date"], "status": r["status"],
             "subscriber_name": r["consumer_name"], "address": r["address"],
             "admin_district": r["settlement"] or r["district"],
@@ -405,7 +440,7 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
             "last_result": r["last_result"], "nedopusk_count": r["nedopusk_count"],
             "letter_number": r["note"], "note": r["note"],
             "tags": tags,
-            "norm": base_by_short.get(resolve_short(r["work_type"], r["task_type"], r["phase"]), 0),
+            "norm": base_by_short.get(resolve_short(r["work_type"], r["task_type"], task_phase(r)), 0),
         })
 
     return Response(content=json.dumps(
@@ -509,6 +544,7 @@ async def api_m_reports(request: Request, db_session: AsyncSession,
             return Response(content=json.dumps({"success": True, "duplicate": True}, ensure_ascii=False),
                             media_type="application/json")
 
+        await _ensure_report_columns(sand_session)
         fields = {k: data.get(k) for k in REPORT_FIELDS}
         columns = ["client_op_id", "device_id", "task_number", "created_at", "submitted_at"] + REPORT_FIELDS
         placeholders = ", ".join(f":{c}" for c in columns)
@@ -518,7 +554,6 @@ async def api_m_reports(request: Request, db_session: AsyncSession,
         await sand_session.execute(text(
             f"INSERT INTO rks_mobile_reports ({', '.join(columns)}) VALUES ({placeholders})"), values)
 
-        await _ensure_report_columns(sand_session)
         report_status = (data.get("status") or "").strip()
         new_task_status = STATUS_DONE if report_status == "выполнено" else STATUS_IN_WORK
         if own_task is not None:

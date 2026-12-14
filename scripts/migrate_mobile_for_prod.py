@@ -27,6 +27,11 @@ COLUMNS = {
         'readings_impossible': 'TEXT',
         'meter_high': 'TEXT',
         'instrumental_conclusion': 'TEXT',
+        'instrumental_violation': 'TEXT',
+        'instrumental_violation_type': 'TEXT',
+        'instrumental_phase': 'TEXT',
+        'instrumental_coefficient': 'TEXT',
+        'final_photos': 'TEXT',
     },
 }
 

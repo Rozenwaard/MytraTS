@@ -13,6 +13,7 @@
 	import { getPosition, warmPosition } from '$lib/mobile/geo';
 	import { addDoneTask } from '$lib/mobile/doneCache';
 	import { displayWorkType } from '$lib/mobile/worktype';
+	import { resolveShort } from '$lib/mobile/norm';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 	import BookImage from '@lucide/svelte/icons/book-image';
 	import NotebookPen from '@lucide/svelte/icons/notebook-pen';
@@ -99,6 +100,15 @@
 	let vpuTypeChosen = $state(false);
 	let newVpuSerial = $state('');
 
+	// --- Этап «Инструментальная проверка» ---
+	let instrViolation = $state(false);
+	let instrType = $state('');
+	let instrPhase = $state('');
+	let instrCoeff = $state('');
+	let instrDialog = $state(false);
+	let instrPhaseDialog = $state(false);
+	let instrCollapsed = $state(false);
+
 	const progressKey = () => `mytra.progress.${taskNumber}`;
 	function saveProgress() {
 		try {
@@ -106,6 +116,7 @@
 				addrFound, present, connected, inspection, mkd, inOperation, domestic,
 				noAccess, highPu, outcome, meterMatches, bypass, noDamage, sealsOk, freeAccess,
 				meterOffReason, damageReasons, sealReason, accountOutcome,
+				instrViolation, instrType, instrPhase, instrCoeff, instrCollapsed,
 				bankAcknowledged, readingsCount, readingsValues, readingIdx, readingVal, readingsConfirmed, photosByTag
 			}));
 		} catch {
@@ -136,6 +147,11 @@
 			if (Array.isArray(p.damageReasons)) damageReasons = p.damageReasons;
 			if (typeof p.sealReason === 'string') sealReason = p.sealReason;
 			if (p.accountOutcome === 'confirmed' || p.accountOutcome === 'violation') accountOutcome = p.accountOutcome;
+			if (typeof p.instrViolation === 'boolean') instrViolation = p.instrViolation;
+			if (typeof p.instrType === 'string') instrType = p.instrType;
+			if (typeof p.instrPhase === 'string') instrPhase = p.instrPhase;
+			if (typeof p.instrCoeff === 'string') instrCoeff = p.instrCoeff;
+			if (typeof p.instrCollapsed === 'boolean') instrCollapsed = p.instrCollapsed;
 			if (typeof p.bankAcknowledged === 'boolean') bankAcknowledged = p.bankAcknowledged;
 			if (typeof p.readingsCount === 'number') readingsCount = p.readingsCount;
 			if (Array.isArray(p.readingsValues)) readingsValues = p.readingsValues;
@@ -149,6 +165,33 @@
 	}
 
 	const isFl = $derived(!(task?.fl_yul ?? '').includes('ЮЛ'));
+	const isInstrumental = $derived(/инструментальн/i.test(task?.work_type ?? ''));
+
+	// Фазность ПУ: из задания, иначе из справочника моделей (meter_model_phase).
+	function normalizePhase(value: string | null | undefined): '' | '1ф' | '3ф' {
+		if (!value) return '';
+		const s = String(value).toLowerCase().replace('ф', '').replace(',', '.').trim();
+		const n = Number(s);
+		if (n === 3) return '3ф';
+		if (n === 1) return '1ф';
+		return '';
+	}
+	const resolvedPhase = $derived.by(() => {
+		const direct = normalizePhase(task?.phase);
+		if (direct) return direct;
+		const model = (task?.meter_model ?? '').trim().toLowerCase();
+		if (model) {
+			const found = models.find((m) => m.model.trim().toLowerCase() === model);
+			const byModel = normalizePhase(found?.phase);
+			if (byModel) return byModel;
+		}
+		return '1ф';
+	});
+	// Конкретная работа и норматив — по work_catalog (base_works из /sync), а не по сырому поручению.
+	const resolvedShort = $derived(task ? resolveShort(task.work_type, task.task_type, resolvedPhase) : '');
+	const baseNorm = $derived(
+		baseWorks.find((b) => b.short === resolvedShort)?.norm ?? task?.norm ?? 0
+	);
 
 	// Причины (для БД — все; для резюме — первая).
 	const reasons = $derived.by(() => {
@@ -198,6 +241,7 @@
 		'Нет связи с ВПУ'
 	];
 	const SEAL_OPTIONS = ['Нарушена пломба госповерки', 'Нарушена пломба ЭСО'];
+	const INSTR_OPTIONS = ['Неправильно установлен ТТ', 'Обратное чередование фаз'];
 
 	const accountReasons = $derived.by(() => {
 		const r: string[] = [];
@@ -211,10 +255,31 @@
 	let actTypeManual = $state('');
 	let actTypeDialog = $state(false);
 	const accountViolation = $derived(accountReasons.length > 0);
+	const instrViolationLabel = $derived.by(() => {
+		if (!instrViolation) return '';
+		if (instrType === 'Неправильно установлен ТТ') {
+			return instrPhase ? `Неправильно установлен ТТ, фаза ${instrPhase}` : 'Неправильно установлен ТТ';
+		}
+		return instrType;
+	});
+	const instrReady = $derived(
+		!instrViolation ||
+			(!!instrType && (instrType !== 'Неправильно установлен ТТ' || !!instrPhase))
+	);
+	const instrSummary = $derived.by(() => {
+		const parts = [instrViolation ? instrViolationLabel || 'Нарушение не указано' : 'Нарушений не выявлено'];
+		if (instrCoeff) parts.push(`Кт ${instrCoeff}`);
+		return parts.join(' · ');
+	});
 	const actValue = $derived.by(() => {
 		if (outcome === 'impossible') {
 			if (!inspection) return 'недопуска';
 			return '';
+		}
+		if (isInstrumental) {
+			return instrViolation
+				? 'инструментальной проверки + неучтённого потребления'
+				: 'инструментальной проверки';
 		}
 		if (accountViolation) {
 			if (accountReasons.some((r) => /(табло|индикатор|сгорел|ВПУ)/i.test(r))) return 'проверки';
@@ -227,32 +292,37 @@
 	const workShort = $derived.by(() => {
 		if (!inspection) return 'Недопуск без уведомления';
 		if (meterOffReason === 'ПУ отсутствует') return 'Штучное КСП';
-		if (newVpuAdmitted) return task?.phase === '3' ? 'Допуск ПУ 3ф' : 'Допуск ПУ 1ф';
+		if (newVpuAdmitted) return resolvedPhase === '3ф' ? 'Допуск ПУ 3ф' : 'Допуск ПУ 1ф';
 		return '';
 	});
 	const NORM_BY_ID: Record<number, number> = { 1: 20, 2: 30, 10: 40, 11: 110, 12: 25, 32: 60, 33: 120, 34: 40, 36: 15, 37: 20, 45: 5, 47: 20, 48: 5 };
 	const isMkdObj = $derived(Boolean(mkd));
 	const bezuchet = $derived(isMkdObj && isFl ? 34 : isFl ? 32 : 33);
 	const normTotal = $derived.by(() => {
-		const base = task?.norm ?? 0;
+		const base = baseNorm;
 		let repl = 0;
 		if (!addrFound) repl = Math.max(repl, 5);
 		if (!present) repl = Math.max(repl, 20);
 		if (!connected) repl = Math.max(repl, 20);
 		if (!inspection) repl = Math.max(repl, 5);
 		if (meterOffReason === 'ПУ отсутствует') repl = Math.max(repl, NORM_BY_ID[bezuchet]);
-		if (newVpuAdmitted || meterOffReason === 'Установлен новый ПУ') repl = Math.max(repl, task?.phase === '3' ? 110 : 40);
+		if (newVpuAdmitted || meterOffReason === 'Установлен новый ПУ') repl = Math.max(repl, resolvedPhase === '3ф' ? 110 : 40);
 		if (bypass) repl = Math.max(repl, NORM_BY_ID[bezuchet]);
 		if (!noDamage && damageReasons.some((r) => /(целостность|крышка|пломба)/i.test(r))) repl = Math.max(repl, NORM_BY_ID[bezuchet]);
 		if (!sealsOk) repl = Math.max(repl, NORM_BY_ID[bezuchet]);
 		let extra = alcor;
 		if (freeAccess) extra += 1;
-		if (restoreAccount) extra += 1;
+		if (!isInstrumental && restoreAccount) extra += 1;
 		if (bindingIncorrect) extra += 0;
 		return Math.max(base, repl) + extra;
 	});
 	const actTitle = $derived.by(() => {
-		if (actTypeManual) return actTypeManual;
+		if (actTypeManual) {
+			if (isInstrumental && instrViolation && !/неучтённого потребления/i.test(actTypeManual)) {
+				return `${actTypeManual} + неучтённого потребления`;
+			}
+			return actTypeManual;
+		}
 		if (actShort === 'НП/НВ') {
 			if (!isFl) return 'проверки + безучётка';
 			return 'НП/НВ';
@@ -280,14 +350,8 @@
 			try {
 				const data = JSON.parse(cached) as SyncResponse;
 				dicts = data.dicts ?? null;
-			models = data.models ?? [];
-			alcor = data.alcor ?? 0;
-			baseWorks = data.base_works ?? [];
 				models = data.models ?? [];
-			alcor = data.alcor ?? 0;
-			baseWorks = data.base_works ?? [];
 				alcor = data.alcor ?? 0;
-			baseWorks = data.base_works ?? [];
 				baseWorks = data.base_works ?? [];
 				task = data.tasks.find((t) => t.task_number === taskNumber) ?? null;
 				puLat = task?.lat ?? null;
@@ -531,6 +595,33 @@
 		if (v) sealInstallDialog = true;
 	}
 
+	function setInstrViolation(v: boolean) {
+		instrViolation = v;
+		if (v) {
+			instrDialog = true;
+		} else {
+			instrDialog = false;
+			instrPhaseDialog = false;
+			instrType = '';
+			instrPhase = '';
+		}
+	}
+	function chooseInstrType(type: string) {
+		instrType = type;
+		instrDialog = false;
+		instrPhase = '';
+		if (type === 'Неправильно установлен ТТ') instrPhaseDialog = true;
+	}
+	function chooseInstrPhase(phase: string) {
+		instrPhase = phase;
+		instrPhaseDialog = false;
+	}
+	function instrContinue() {
+		if (!instrReady) return;
+		(document.activeElement as HTMLElement | null)?.blur();
+		instrCollapsed = true;
+	}
+
 	async function takeActPhoto() {
 		await takeTagPhoto('Акт');
 		if (photosByTag['Акт']) actCollapsed = true;
@@ -623,6 +714,16 @@
 			t2: readingsValues[1] ?? '',
 			tariff_count: readingsCount,
 			final_photos: JSON.stringify(Object.keys(photosByTag)),
+			...(isInstrumental && instrCollapsed
+				? {
+						instrumental_conclusion: instrViolation ? 'ПУ не соответствует' : 'ПУ соответствует',
+						instrumental_violation: instrViolation ? 'да' : 'нет',
+						instrumental_violation_type: instrViolation ? instrType || undefined : undefined,
+						instrumental_phase:
+							instrType === 'Неправильно установлен ТТ' ? instrPhase || undefined : undefined,
+						instrumental_coefficient: instrCoeff || undefined
+					}
+				: {}),
 			seals_json: JSON.stringify(sealRows.filter((r) => r.place || r.number || r.type)),
 			seal_place: sealRows[0]?.place || undefined,
 			seal_type: sealRows[0]?.type || undefined,
@@ -636,7 +737,7 @@
 		};
 		try {
 			await mobileApi('/api/m/1/reports', { method: 'POST', body: JSON.stringify(payload) });
-			addDoneTask(task, task.norm ?? 0, actSkipped && !photosByTag['Акт']);
+			addDoneTask(task, normTotal, actSkipped && !photosByTag['Акт']);
 			goto('/m/tasks');
 		} catch (e) {
 			error = e instanceof Error ? e.message : 'Ошибка отправки отчёта';
@@ -816,10 +917,12 @@
 								<span>ПУ в свободном доступе</span>
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {freeAccess ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {freeAccess ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
 							</button>
-							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight {restoreAccount ? 'border-[#85956e]/40 bg-[#85956e]/10' : ''}" onclick={() => setRestoreAccount(!restoreAccount)} aria-pressed={restoreAccount}>
-								<span>Восстановить учёт</span>
-								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {restoreAccount ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {restoreAccount ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
-							</button>
+							{#if !isInstrumental}
+								<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight {restoreAccount ? 'border-[#85956e]/40 bg-[#85956e]/10' : ''}" onclick={() => setRestoreAccount(!restoreAccount)} aria-pressed={restoreAccount}>
+									<span>Восстановить учёт</span>
+									<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {restoreAccount ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {restoreAccount ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
+								</button>
+							{/if}
 							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight {bindingIncorrect ? 'border-red-300 bg-red-50 text-slate-900' : ''}" onclick={() => (bindingIncorrect = !bindingIncorrect)} aria-pressed={bindingIncorrect}>
 								<span>Некорректная привязка</span>
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {bindingIncorrect ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {bindingIncorrect ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
@@ -843,6 +946,61 @@
 			{/if}
 
 			{#if accountOutcome !== 'none' && bankAcknowledged}
+				{#if isInstrumental}
+					{#if !instrCollapsed}
+						<section class="mt-2 rounded-xl border bg-card" transition:slide={{ duration: 180 }}>
+							<div class="border-b px-4 py-3 text-center text-base font-semibold">Инструментальная проверка</div>
+							<div class="p-3">
+								<button
+									class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {instrViolation ? 'border-red-300 bg-red-50 text-slate-900' : 'border-[#85956e]/40 bg-[#85956e]/10'}"
+									onclick={() => setInstrViolation(!instrViolation)}
+									aria-pressed={instrViolation}
+								>
+									<span>Выявлено нарушение</span>
+									<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {instrViolation ? 'bg-[#85956e]' : 'bg-slate-300'}">
+										<span class="inline-block size-4 rounded-full bg-white shadow {instrViolation ? 'translate-x-4' : 'translate-x-0.5'}"></span>
+									</span>
+								</button>
+								{#if instrViolation}
+									<button
+										class="mt-1 flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {instrReady ? 'border-red-300 bg-red-50 text-slate-900' : 'border-red-200 bg-red-50/60 text-slate-900'}"
+										onclick={() => (instrDialog = true)}
+									>
+										<span class="min-w-0 flex-1 truncate {instrReady ? '' : 'text-muted-foreground'}">{instrReady ? instrViolationLabel : 'Укажите нарушение'}</span>
+										<span class="text-muted-foreground">▾</span>
+									</button>
+								{/if}
+								<label class="mt-2 block text-sm font-medium" for="instr-coeff">Коэффициент трансформации</label>
+								<input
+									id="instr-coeff"
+									value={instrCoeff}
+									type="tel"
+									inputmode="numeric"
+									pattern="[0-9]*"
+									enterkeyhint="done"
+									placeholder="Введите коэффициент"
+									class="mt-1 h-12 w-full rounded-md border px-3 text-base"
+									oninput={(e) => (instrCoeff = e.currentTarget.value.replace(/\D/g, ''))}
+								/>
+								<button
+									class="mt-2 flex h-[52px] w-full items-center justify-center rounded-lg border border-primary bg-primary px-3 text-base font-semibold text-primary-foreground disabled:opacity-50"
+									disabled={!instrReady}
+									onclick={instrContinue}
+								>Продолжить</button>
+							</div>
+						</section>
+					{:else}
+						<div class="mt-2 flex min-h-14 items-center gap-2 rounded-lg border px-3 py-1.5 {instrViolation ? 'border-red-300 bg-red-50' : 'border-green-300 bg-green-50'} text-slate-900" transition:slide={{ duration: 180 }}>
+							<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (instrCollapsed = false)}><NotebookPen class="size-5" /></button>
+							<div class="flex min-w-0 flex-1 flex-col">
+								<span class="whitespace-nowrap text-left text-[16px] font-semibold">Инструментальная проверка</span>
+								<span class="truncate text-left text-xs text-muted-foreground">{instrSummary}</span>
+							</div>
+						</div>
+					{/if}
+				{/if}
+
+				{#if !isInstrumental || instrCollapsed}
 				{#if meterOffReason === 'ПУ отсутствует'}
 					<div class="mt-2 flex h-[52px] items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3 text-slate-900" transition:slide={{ duration: 180 }}>
 						<button class="rounded p-1 text-muted-foreground" disabled aria-label="Изменить"><NotebookPen class="size-5" /></button>
@@ -878,8 +1036,9 @@
 						</div>
 					</section>
 				{/if}
+				{/if}
 
-				{#if readingsDone && readingsConfirmed}
+				{#if readingsDone && readingsConfirmed && (!isInstrumental || instrCollapsed)}
 					{#if actCollapsed}
 						<div class="mt-2 flex h-[52px] items-center gap-2 rounded-lg border border-green-300 bg-green-50 text-slate-900 px-3 text-slate-900">
 							<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => { actCollapsed = false; actSkipped = false; actTypeDialog = true; }}><NotebookPen class="size-5" /></button>
@@ -898,6 +1057,11 @@
 							{#if actSkipped}<div class="mt-1 text-xs text-muted-foreground">Фото акта пропущено</div>{/if}
 						</div>
 					</section>
+					{/if}
+					{#if isInstrumental && instrViolation}
+						<button class="mt-2 flex h-[52px] w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-sm font-semibold" onclick={() => takeTagPhoto('Акт неучтённого потребления')}>
+							{photosByTag['Акт неучтённого потребления'] ? 'Фото акта неучтённого потребления ✓' : 'Фото акта неучтённого потребления'}
+						</button>
 					{/if}
 					<div class="mt-2 rounded-xl border bg-card p-3">
 						<div class="relative z-0 rounded-lg border p-3">
@@ -1001,6 +1165,36 @@
 				{/each}
 			</div>
 			<button class="mt-3 w-full rounded-lg border border-primary bg-primary px-3 py-3 text-base font-semibold text-primary-foreground" onclick={saveSealReasons}>Готово</button>
+		</div>
+	</div>
+{/if}
+
+{#if instrDialog}
+	<div class="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-4">
+		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
+			<p class="text-lg font-semibold leading-tight">Выявлено нарушение</p>
+			<div class="mt-3 space-y-1">
+				{#each INSTR_OPTIONS as o (o)}
+					<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {instrType === o ? 'border-red-300 bg-red-50 text-slate-900' : ''}" onclick={() => chooseInstrType(o)} aria-pressed={instrType === o}>
+						<span>{o}</span>
+						<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {instrType === o ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {instrType === o ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
+					</button>
+				{/each}
+			</div>
+			<button class="mt-3 w-full rounded-lg border px-3 py-3 text-base" onclick={() => { instrDialog = false; if (!instrType) instrViolation = false; }}>Отмена</button>
+		</div>
+	</div>
+{/if}
+
+{#if instrPhaseDialog}
+	<div class="fixed inset-0 z-[95] flex items-center justify-center bg-black/40 p-4">
+		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
+			<p class="text-lg font-semibold leading-tight">{instrType} — фаза</p>
+			<div class="mt-3 space-y-1">
+				{#each ['А', 'В', 'С'] as ph (ph)}
+					<button class="w-full rounded-lg border px-3 py-2 text-left text-sm" onclick={() => chooseInstrPhase(ph)}>Фаза {ph}</button>
+				{/each}
+			</div>
 		</div>
 	</div>
 {/if}
