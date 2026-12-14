@@ -504,9 +504,16 @@
 		return cap(raw);
 	}
 
-	function reportTone(value: unknown): string {
-		const s = reportText(value).toLowerCase();
+	function reportTone(key: string, value: unknown): string {
+		const s = reportText(value).toLowerCase().trim();
 		if (!s) return 'border-l-slate-300';
+		if (key === 'instrumental_violation') {
+			if (s.startsWith('да')) return 'border-l-rose-500 bg-rose-50/60';
+			if (s.startsWith('нет')) return 'border-l-emerald-500 bg-emerald-50/60';
+		}
+		if ((key === 'instrumental_conclusion' || key === 'meter_branch') && s.includes('не соответств')) {
+			return 'border-l-rose-500 bg-rose-50/60';
+		}
 		if (s.includes('не допущ') || s.includes('недопуск') || s.startsWith('нет') || s.includes('отсутств')) {
 			return 'border-l-rose-500 bg-rose-50/60';
 		}
@@ -1130,7 +1137,7 @@
 						{#each REPORT_BARS as [key, label]}
 							{@const value = reportDisplay(key, reportData[key])}
 							{#if value}
-								<div class={`flex items-center justify-between gap-4 rounded-md border border-l-4 px-3 py-2 text-sm ${reportTone(reportData[key])}`}>
+								<div class={`flex items-center justify-between gap-4 rounded-md border border-l-4 px-3 py-2 text-sm ${reportTone(key, reportData[key])}`}>
 									<span class="text-muted-foreground">{label}</span>
 									<span class="text-right font-medium">{value}</span>
 								</div>

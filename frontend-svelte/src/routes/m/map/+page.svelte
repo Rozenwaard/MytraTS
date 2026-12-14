@@ -20,6 +20,7 @@
 	let total = $state(0);
 	let zoom = $state(0);
 	let map: L.Map | null = null;
+	const newTaskCard = import.meta.env.VITE_NEW_TASK_CARD === '1';
 
 	const esc = (value: string | null | undefined) =>
 		String(value ?? '').replace(/[&<>"']/g, (c) =>
@@ -91,7 +92,7 @@
 						const el = e.popup.getElement() as HTMLElement | null;
 						el?.querySelector('button[data-task]')?.addEventListener('click', () => {
 							const tn = el?.querySelector('button[data-task]')?.getAttribute('data-task') ?? '';
-							if (tn) goto(`/m/task/${encodeURIComponent(tn)}`);
+							if (tn) goto(`${newTaskCard ? '/m/task-new' : '/m/task'}/${encodeURIComponent(tn)}`);
 						});
 					});
 					marker.addTo(group);

@@ -12,7 +12,7 @@ const CACHE = 'mytra-map-packs';
 const SELECTED = 'mytra.map.pack';
 
 export function selectedMapPack(): string {
-	return localStorage.getItem(SELECTED) || 'vsevolozhsky';
+	return localStorage.getItem(SELECTED) || 'vsevolozhsk';
 }
 
 export function setSelectedMapPack(slug: string) {

@@ -479,13 +479,13 @@
 
 	function closeDialog() {
 		offDialog = false;
-		if (noAccess || highPu || vpuNoRemote) {
-			if (noAccess && !photosByTag['Нет доступа']) void takeTagPhoto('Нет доступа');
-			if (highPu && !photosByTag['ПУ на высоте']) void takeTagPhoto('ПУ на высоте');
-			if (vpuNoRemote && !photosByTag['ВПУ без пульта']) void takeTagPhoto('ВПУ без пульта');
-		} else {
-			inspection = true;
-		}
+		inspection = true;
+		noAccess = false;
+		highPu = false;
+		vpuNoRemote = false;
+		clearPhoto('Нет доступа');
+		clearPhoto('ПУ на высоте');
+		clearPhoto('ВПУ без пульта');
 	}
 
 	function startCheck() {
@@ -1174,7 +1174,7 @@
 					</span>
 				</button>
 			</div>
-
+			<button class="mt-3 w-full rounded-lg border px-3 py-3 text-base" onclick={closeDialog}>Отмена</button>
 		</div>
 	</div>
 {/if}
@@ -1480,6 +1480,7 @@
 					<button class="w-full rounded-lg border px-3 py-2 text-left text-sm" onclick={() => { actTypeManual = a.title; actTypeDialog = false; }}>{a.title}</button>
 				{/each}
 			</div>
+			<button class="mt-3 w-full rounded-lg border px-3 py-3 text-base" onclick={() => (actTypeDialog = false)}>Отмена</button>
 		</div>
 	</div>
 {/if}

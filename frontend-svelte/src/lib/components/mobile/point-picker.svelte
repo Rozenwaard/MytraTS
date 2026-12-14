@@ -67,7 +67,7 @@
 	});
 </script>
 
-<div class="fixed inset-0 z-[1000] flex flex-col bg-background">
+<div class="fixed inset-0 z-[2500] flex flex-col bg-background">
 	<div class="flex items-center justify-between border-b px-4 py-3">
 		<span class="text-sm font-semibold">Место ПУ</span>
 		<button class="text-sm text-muted-foreground" onclick={onClose}>Отмена</button>

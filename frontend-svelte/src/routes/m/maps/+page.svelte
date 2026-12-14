@@ -68,8 +68,8 @@
 		await deleteMapPack(pack.slug);
 		await refresh();
 		if (selectedMapPack() === pack.slug) {
-			setSelectedMapPack('vsevolozhsky');
-			activeSlug = 'vsevolozhsky';
+			setSelectedMapPack('vsevolozhsk');
+			activeSlug = 'vsevolozhsk';
 		}
 	}
 
