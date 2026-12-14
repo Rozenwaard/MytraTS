@@ -48,6 +48,7 @@
 	let acting = $state(false);
 	let photosByTag = $state<Record<string, TakenPhoto>>({});
 	let dicts = $state<SyncResponse['dicts'] | null>(null);
+	let models = $state<{ model: string; phase: string }[]>([]);
 	let galleryOpen = $state(false);
 	let galleryTitle = $state('');
 	let galleryIdx = $state<number | null>(null);
@@ -87,7 +88,9 @@
 	let sealRows = $state<{ place: string; type: string; number: string }[]>([{ place: '', type: '', number: '' }]);
 	let sealPick = $state<{ row: number; field: 'place' | 'type' } | null>(null);
 	let sealPhase = $state<{ short: string; row: number } | null>(null);
-	let newVpuDialog = $state(false);
+	let newVpuStep = $state<'ask' | 'deny' | 'admit' | null>(null);
+	let vpuType = $state('');
+	let newVpuAdmitted = $state(false);
 	let newVpuSerial = $state('');
 
 	const progressKey = () => `mytra.progress.${taskNumber}`;
@@ -232,6 +235,8 @@
 			try {
 				const data = JSON.parse(cached) as SyncResponse;
 				dicts = data.dicts ?? null;
+			models = data.models ?? [];
+				models = data.models ?? [];
 				task = data.tasks.find((t) => t.task_number === taskNumber) ?? null;
 				puLat = task?.lat ?? null;
 				puLng = task?.lng ?? null;
@@ -246,6 +251,7 @@
 			const data = await mobileApi<SyncResponse>('/api/m/1/sync');
 			localStorage.setItem('rks.cache.sync', JSON.stringify(data));
 			dicts = data.dicts ?? null;
+			models = data.models ?? [];
 			const t = data.tasks.find((x) => x.task_number === taskNumber) ?? null;
 			if (t) {
 				task = t;
@@ -308,7 +314,7 @@
 	}
 	function setInOperation(v: boolean) {
 		inOperation = v;
-		if (!v) void takeTagPhoto('Не эксплуатируется');
+		if (!v) { if (!photosByTag['Не эксплуатируется']) void takeTagPhoto('Не эксплуатируется'); } else clearPhoto('Не эксплуатируется');
 	}
 	function setDomestic(v: boolean) {
 		domestic = v;
@@ -319,7 +325,9 @@
 		highPu = kind === 'highPu';
 		vpuNoRemote = kind === 'vpu';
 		offDialog = false;
-		const tag = kind === 'noAccess' ? 'Нет доступа' : kind === 'highPu' ? 'ПУ на высоте' : 'ВПУ без пульта';
+		const all = { noAccess: 'Нет доступа', highPu: 'ПУ на высоте', vpu: 'ВПУ без пульта' } as const;
+		const tag = all[kind];
+		(Object.entries(all) as [keyof typeof all, string][]).forEach(([k, t]) => { if (k !== kind) clearPhoto(t); });
 		if (!photosByTag[tag]) void takeTagPhoto(tag);
 	}
 
@@ -374,7 +382,7 @@
 		meterOffReason = r;
 		meterOffDialog = false;
 		if (r === 'Установлен новый ПУ') {
-			newVpuDialog = true;
+			newVpuStep = 'ask';
 			return;
 		}
 		if (!photosByTag[r]) void takeTagPhoto(r);
@@ -434,10 +442,22 @@
 		if (photosByTag['Акт']) actCollapsed = true;
 	}
 
+	const DENY_REASONS = ['ПУ неисправен', 'Не соответствует ПП890', 'Истёк срок эксплуатации', 'Класс точности хуже 2.0', 'Не в реестре СИ'];
 	async function saveNewVpu() {
-		await takeTagPhoto('Новый ПУ');
-		if (!photosByTag['Новый ПУ']) return;
-		newVpuDialog = false;
+		await takeTagPhoto('допущен новый пу');
+		if (!photosByTag['допущен новый пу']) return;
+		newVpuAdmitted = true;
+		newVpuStep = null;
+		sealInstallDialog = true;
+	}
+	function denyNewVpu(reason: string) {
+		if (reason === 'ПУ неисправен') {
+			newVpuStep = null;
+			damageDialog = true;
+			return;
+		}
+		void takeTagPhoto(reason);
+		newVpuStep = null;
 	}
 
 	async function installSeal() {
@@ -494,9 +514,10 @@
 			seal_place: sealRows[0]?.place || undefined,
 			seal_type: sealRows[0]?.type || undefined,
 			seal_number: sealRows[0]?.number || undefined,
-			new_vpu_installed: newVpuDialog ? 'да' : undefined,
+			new_vpu_installed: newVpuAdmitted ? 'да' : undefined,
 			meter_serial_number: newVpuSerial || undefined,
 			new_vpu_reading: newVpuReading || undefined,
+			new_vpu_type: vpuType || undefined,
 			...(geo ? { lat: geo.lat, lng: geo.lng, h3_res12: geo.h3_res12, satellites: geo.satellites, is_mock: geo.is_mock } : {}),
 			...(!addrFound || !present || !connected ? { pu_lat: puLat, pu_lng: puLng, pu_source: 'report' } : {})
 		};
@@ -944,21 +965,55 @@
 	</div>
 {/if}
 
-{#if newVpuDialog}
+{#if newVpuStep === 'ask'}
 	<div class="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-4">
 		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
-			<p class="text-lg font-semibold leading-tight">Установлен новый ПУ</p>
-			<div class="mt-3 space-y-2">
-				<input bind:value={newVpuSerial} placeholder="Номер нового ПУ" class="h-11 w-full rounded-md border px-3 text-sm" />
-				<input bind:value={newVpuReading} type="tel" inputmode="numeric" placeholder="Показания нового ПУ" class="h-11 w-full rounded-md border px-3 text-sm" />
-			</div>
+			<p class="text-lg font-semibold leading-tight">ПУ может быть допущен?</p>
 			<div class="mt-3 flex gap-2">
-				<button class="h-12 flex-1 rounded-lg border" onclick={() => (newVpuDialog = false)}>Отмена</button>
-				<button class="h-12 flex-1 rounded-lg border border-primary bg-primary text-base font-semibold text-primary-foreground" onclick={saveNewVpu}>Фото и сохранить</button>
+				<button class="h-12 flex-1 rounded-lg border border-primary bg-primary text-base font-semibold text-primary-foreground" onclick={() => (newVpuStep = 'admit')}>Да</button>
+				<button class="h-12 flex-1 rounded-lg border" onclick={() => (newVpuStep = 'deny')}>Нет</button>
 			</div>
 		</div>
 	</div>
 {/if}
+
+{#if newVpuStep === 'deny'}
+	<div class="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-4">
+		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
+			<p class="text-lg font-semibold leading-tight">Причина недопуска</p>
+			<div class="mt-3 space-y-1">
+				{#each DENY_REASONS as r (r)}
+					<button class="w-full rounded-lg border px-3 py-3 text-left text-sm" onclick={() => denyNewVpu(r)}>{r}</button>
+				{/each}
+			</div>
+		</div>
+	</div>
+{/if}
+
+{#if newVpuStep === 'admit'}
+	<div class="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-4">
+		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
+			<p class="text-lg font-semibold leading-tight">Допуск нового ПУ</p>
+			<div class="mt-3 space-y-2">
+				<input bind:value={vpuType} placeholder="Тип ПУ" class="h-11 w-full rounded-md border px-3 text-sm" />
+				{#if vpuType.trim().length >= 2}
+					<div class="max-h-32 overflow-y-auto rounded-md border">
+						{#each models.filter((m) => m.model.toLowerCase().includes(vpuType.trim().toLowerCase())).slice(0, 5) as m (m.model)}
+							<button class="w-full border-b px-3 py-2 text-left text-sm last:border-b-0" onclick={() => (vpuType = m.model)}>{m.model}</button>
+						{/each}
+					</div>
+				{/if}
+				<input bind:value={newVpuSerial} type="tel" inputmode="numeric" placeholder="Номер ПУ" class="h-11 w-full rounded-md border px-3 text-sm" />
+			</div>
+			<div class="mt-3 flex gap-2">
+				<button class="h-12 flex-1 rounded-lg border" onclick={() => (newVpuStep = null)}>Отмена</button>
+				<button class="h-12 flex-1 rounded-lg border border-primary bg-primary text-base font-semibold text-primary-foreground" onclick={saveNewVpu}>Готово</button>
+			</div>
+		</div>
+	</div>
+{/if}
+
+
 
 {#if sealPick}
 	<div class="fixed inset-0 z-[95] flex items-center justify-center bg-black/40 p-4">
