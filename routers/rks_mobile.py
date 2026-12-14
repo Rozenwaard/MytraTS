@@ -41,7 +41,7 @@ REPORT_FIELDS = [
     "done_day", "co_executor", "task_report", "lat", "lng", "h3_res12", "satellites", "is_mock", "comment",
     "additional_works", "contract", "result", "seal_place", "seal_type", "seal_number",
     "seal_installed", "new_vpu_installed", "pu_lat", "pu_lng", "pu_source", "tariff_count",
-    "meter_branch", "meter_serial_number", "meter_admission_result", "meter_rejection_reason", "seals_json",
+    "meter_branch", "meter_serial_number", "meter_admission_result", "meter_rejection_reason", "seals_json", "final_photos",
 ]
 
 
@@ -74,6 +74,14 @@ async def _auth_device(request: Request, db_session: AsyncSession, sand_session)
 
 def _now() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+async def _ensure_report_columns(sand_session) -> None:
+    """Добавляет final_photos в rks_mobile_reports (финальный набор фото отчёта)."""
+    cols = [r[1] for r in (await sand_session.execute(text("PRAGMA table_info(rks_mobile_reports)"))).all()]
+    if cols and 'final_photos' not in cols:
+        await sand_session.execute(text("ALTER TABLE rks_mobile_reports ADD COLUMN final_photos TEXT"))
+        await sand_session.commit()
 
 
 async def _ensure_photo_caption(sand_session) -> None:
@@ -510,6 +518,7 @@ async def api_m_reports(request: Request, db_session: AsyncSession,
         await sand_session.execute(text(
             f"INSERT INTO rks_mobile_reports ({', '.join(columns)}) VALUES ({placeholders})"), values)
 
+        await _ensure_report_columns(sand_session)
         report_status = (data.get("status") or "").strip()
         new_task_status = STATUS_DONE if report_status == "выполнено" else STATUS_IN_WORK
         if own_task is not None:

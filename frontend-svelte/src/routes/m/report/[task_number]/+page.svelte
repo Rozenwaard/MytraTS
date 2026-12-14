@@ -27,6 +27,14 @@
 	let actPrompt = $state(false);
 	let actUploading = $state(false);
 	let photoSrc = $state<Record<number, string>>({});
+	const finalTags = $derived.by(() => {
+		try {
+			return report?.final_photos ? (JSON.parse(String(report.final_photos)) as string[]) : null;
+		} catch {
+			return null;
+		}
+	});
+	const visiblePhotos = $derived(finalTags ? photos.filter((p) => finalTags.includes(p.caption ?? '')) : photos);
 
 	const doneEntry = $derived(getDoneTasks().find((d) => d.task_number === taskNumber));
 
@@ -276,10 +284,10 @@
 			{/each}
 		</div>
 
-		{#if photos.length > 0}
-			<h2 class="mb-2 mt-6 text-sm font-semibold text-muted-foreground">Фото · {photos.length}</h2>
+		{#if visiblePhotos.length > 0}
+			<h2 class="mb-2 mt-6 text-sm font-semibold text-muted-foreground">Фото · {visiblePhotos.length}</h2>
 			<div class="grid grid-cols-3 gap-2">
-				{#each photos as photo, i (photo.id)}
+				{#each visiblePhotos as photo, i (photo.id)}
 					<button class="overflow-hidden rounded-lg border bg-muted/30" onclick={() => (photoIndex = i)}>
 						<img src={photoSrc[photo.id]} alt={photo.caption || photoLabel(photo.photo_type)} class="h-28 w-full object-cover" loading="lazy" />
 					</button>
@@ -289,7 +297,7 @@
 	{/if}
 </div>
 
-{#if photoIndex != null && photos[photoIndex]}
+{#if photoIndex != null && visiblePhotos[photoIndex]}
 	<div class="fixed inset-0 z-[80] flex flex-col bg-black/95">
 		<div class="pointer-events-none absolute inset-x-0 top-3 z-30 flex justify-center">
 			<span class="rounded-full bg-black/60 px-4 py-1.5 text-base font-semibold text-white">

@@ -251,7 +251,14 @@
 		if (bindingIncorrect) extra += 0;
 		return Math.max(base, repl) + extra;
 	});
-	const actTitle = $derived(actTypeManual || actShort);
+	const actTitle = $derived.by(() => {
+		if (actTypeManual) return actTypeManual;
+		if (actShort === 'НП/НВ') {
+			if (!isFl) return 'проверки + безучётка';
+			return 'НП/НВ';
+		}
+		return actShort;
+	});
 	const accountConfirmedPhoto = $derived(Boolean(photosByTag['Наличие учёта подтверждено']));
 	const accountPhotos = $derived(
 		['Наличие учёта подтверждено', ...accountReasons].filter((t) => photosByTag[t])
@@ -603,7 +610,7 @@
 			client_op_id: clientOpId,
 			status: outcome === 'impossible' ? 'в работе' : 'выполнено',
 			result: outcome === 'impossible' ? 'недопуск' : 'успешно',
-			acts: outcome === 'impossible' ? 'недопуска' : 'проверки',
+			acts: actTitle,
 			done_day: new Date().toISOString().slice(0, 10),
 			task_report: task.work_type,
 			object_detected: addrFound ? 'да' : 'нет',
@@ -615,6 +622,7 @@
 			t1: readingsValues[0] ?? '',
 			t2: readingsValues[1] ?? '',
 			tariff_count: readingsCount,
+			final_photos: JSON.stringify(Object.keys(photosByTag)),
 			seals_json: JSON.stringify(sealRows.filter((r) => r.place || r.number || r.type)),
 			seal_place: sealRows[0]?.place || undefined,
 			seal_type: sealRows[0]?.type || undefined,
