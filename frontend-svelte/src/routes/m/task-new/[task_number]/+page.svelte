@@ -402,6 +402,8 @@
 	let readingsConfirmed = $state(false);
 	let readingsCollapsed = $state(false);
 	let actSkipped = $state(false);
+	let actCollapsed = $state(false);
+	let newVpuReading = $state('');
 	const knownTariffs = $derived(Number(task?.tariff_count || 0));
 	const readingsDone = $derived(readingsCount > 0 && readingsValues.slice(0, readingsCount).every((v) => !!v));
 
@@ -418,6 +420,11 @@
 	function setRestoreAccount(v: boolean) {
 		restoreAccount = v;
 		if (v) sealInstallDialog = true;
+	}
+
+	async function takeActPhoto() {
+		await takeTagPhoto('Акт');
+		if (photosByTag['Акт']) actCollapsed = true;
 	}
 
 	async function saveNewVpu() {
@@ -480,12 +487,13 @@
 			seal_number: sealNumber || undefined,
 			new_vpu_installed: newVpuDialog ? 'да' : undefined,
 			meter_serial_number: newVpuSerial || undefined,
+			new_vpu_reading: newVpuReading || undefined,
 			...(geo ? { lat: geo.lat, lng: geo.lng, h3_res12: geo.h3_res12, satellites: geo.satellites, is_mock: geo.is_mock } : {}),
 			...(!addrFound || !present || !connected ? { pu_lat: puLat, pu_lng: puLng, pu_source: 'report' } : {})
 		};
 		try {
 			await mobileApi('/api/m/1/reports', { method: 'POST', body: JSON.stringify(payload) });
-			addDoneTask(task, 0);
+			addDoneTask(task, task.norm ?? 0, !photosByTag['Акт'] && !actSkipped);
 			goto('/m/tasks');
 		} catch (e) {
 			error = e instanceof Error ? e.message : 'Ошибка отправки отчёта';
@@ -718,6 +726,11 @@
 				</section>
 
 				{#if readingsDone && readingsConfirmed}
+					{#if actCollapsed}
+						<div class="mt-2 flex h-[52px] items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3">
+							<span class="text-[16px] font-semibold">Акт: {actValue || '—'}</span>
+						</div>
+					{:else}
 					<section class="mt-2 rounded-xl border bg-card">
 						<div class="border-b px-4 py-3 text-center text-base font-semibold">Акт</div>
 						<div class="p-3">
@@ -726,14 +739,15 @@
 								<span class="text-sm text-muted-foreground">{actValue || '—'}</span>
 							</div>
 							<div class="mt-2 flex gap-2">
-								<button class="h-[52px] flex-1 rounded-lg border border-input bg-muted px-3 text-sm font-semibold disabled:opacity-50" disabled={!actValue} onclick={() => takeTagPhoto('Акт')}>
+								<button class="h-[52px] flex-1 rounded-lg border border-input bg-muted px-3 text-sm font-semibold disabled:opacity-50" disabled={!actValue} onclick={takeActPhoto}>
 									{photosByTag['Акт'] ? 'Фото акта ✓' : 'Фото акта'}
 								</button>
-								<button class="h-[52px] rounded-lg border border-input px-3 text-sm" onclick={() => (actSkipped = true)}>Пропустить</button>
+								<button class="h-[52px] rounded-lg border border-input px-3 text-sm" onclick={() => { actSkipped = true; actCollapsed = true; }}>Пропустить</button>
 							</div>
 							{#if actSkipped}<div class="mt-1 text-xs text-muted-foreground">Фото акта пропущено</div>{/if}
 						</div>
 					</section>
+					{/if}
 					<div class="mt-2 rounded-xl border bg-card p-3">
 						<div class="relative z-0 rounded-lg border p-3">
 							<div class="mb-1 flex items-center justify-between">
@@ -926,6 +940,7 @@
 			<p class="text-lg font-semibold leading-tight">Установлен новый ПУ</p>
 			<div class="mt-3 space-y-2">
 				<input bind:value={newVpuSerial} placeholder="Номер нового ПУ" class="h-11 w-full rounded-md border px-3 text-sm" />
+				<input bind:value={newVpuReading} type="tel" inputmode="numeric" placeholder="Показания нового ПУ" class="h-11 w-full rounded-md border px-3 text-sm" />
 			</div>
 			<div class="mt-3 flex gap-2">
 				<button class="h-12 flex-1 rounded-lg border" onclick={() => (newVpuDialog = false)}>Отмена</button>

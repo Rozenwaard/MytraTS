@@ -249,7 +249,7 @@
 
 <div class="p-4 pb-24">
 	<div class="mb-4 flex items-center gap-2">
-		<button class="rounded-full border border-slate-300 bg-white/95 p-2" onclick={() => goto('/m/tasks')} aria-label="Назад">
+		<button class="rounded-full border border-slate-300 bg-white/95 p-2" onclick={() => goto('/m/tasks#done')} aria-label="Назад">
 			<ChevronLeft class="size-5" />
 		</button>
 		<h1 class="text-lg font-semibold">Отчёт · {taskNumber}</h1>

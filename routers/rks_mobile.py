@@ -3,6 +3,7 @@
 Авторизация мобильных запросов — по токену устройства (Bearer / X-Device-Token),
 пароль полевым не выдаём. Админский эндпоинт выдачи кода — под session + ролью.
 """
+import asyncio
 import hashlib
 import json
 import os
@@ -407,6 +408,14 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
         media_type="application/json")
 
 
+async def _run_transcode(task_number: str, report_id: str) -> None:
+    try:
+        async with sand_session_factory() as s:
+            await _transcode_photos_to_avif(s, task_number, report_id)
+    except Exception:
+        return
+
+
 async def _transcode_photos_to_avif(sand_session, task_number: str, report_id: str) -> None:
     """Перекодирует фото отчёта в AVIF (хранение/обучение), обновляя path. Ошибки глотаем."""
     try:
@@ -540,7 +549,7 @@ async def api_m_reports(request: Request, db_session: AsyncSession,
              "payload": json.dumps({"client_op_id": client_op_id, "task_number": task_number}, ensure_ascii=False),
              "created_at": _now()})
         await sand_session.commit()
-        await _transcode_photos_to_avif(sand_session, task_number, client_op_id)
+        asyncio.create_task(_run_transcode(task_number, client_op_id))
 
     return Response(content=json.dumps({"success": True}, ensure_ascii=False),
                     media_type="application/json")

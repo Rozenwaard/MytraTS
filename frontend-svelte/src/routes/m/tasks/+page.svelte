@@ -419,7 +419,7 @@
 	{/if}
 
 	{#if doneFiltered.length > 0}
-		<div class="mt-6">
+		<div class="mt-6" id="done">
 			<h2 class="mb-2 text-sm font-semibold text-muted-foreground">Выполненные · {doneFiltered.length}</h2>
 			<div class="space-y-2">
 				{#each doneFiltered as d (d.task_number)}
