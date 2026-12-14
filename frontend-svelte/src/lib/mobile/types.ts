@@ -52,11 +52,20 @@ export interface MobileTask {
 	norm: number;
 }
 
+export interface MobileWorker {
+	id: number;
+	full_name: string;
+	staff_id: string | null;
+	position: string;
+	dept: string;
+}
+
 export interface SyncResponse {
 	tasks: MobileTask[];
 	dicts: MobileDicts;
 	alcor: number;
 	models: { model: string; phase: string }[];
+	workers?: MobileWorker[];
 	base_works: { short: string; norm: number }[];
 }
 

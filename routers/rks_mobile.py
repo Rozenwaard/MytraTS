@@ -28,6 +28,7 @@ from services.rks import (ALCOR_TITLE, DICT_KINDS, PHOTOS_DIR, STATUS_ASSIGNED,
                           STATUS_SENT, resolve_short)
 
 ADMIN_ROLES = ("администратор", "специалист")
+FIELD_WORKER_POSITIONS = ("Инженер 1 категории", "Инженер 2 категории", "Контролёр")
 
 # Колонки отчёта (кроме client_op_id/device_id/task_number/created_at/submitted_at).
 REPORT_FIELDS = [
@@ -44,6 +45,7 @@ REPORT_FIELDS = [
     "additional_works", "contract", "result", "seal_place", "seal_type", "seal_number",
     "seal_installed", "new_vpu_installed", "pu_lat", "pu_lng", "pu_source", "tariff_count",
     "meter_branch", "meter_serial_number", "meter_admission_result", "meter_rejection_reason", "seals_json", "final_photos",
+    "norm",
 ]
 
 
@@ -97,15 +99,17 @@ async def _ensure_report_columns(sand_session) -> None:
     """Добавляет новые колонки отчёта (финальные фото, инструментальная проверка)."""
     cols = {r[1] for r in (await sand_session.execute(text("PRAGMA table_info(rks_mobile_reports)"))).all()}
     added = False
-    for name in (
-        "final_photos",
-        "instrumental_violation",
-        "instrumental_violation_type",
-        "instrumental_phase",
-        "instrumental_coefficient",
-    ):
+    new_columns = {
+        "final_photos": "TEXT",
+        "instrumental_violation": "TEXT",
+        "instrumental_violation_type": "TEXT",
+        "instrumental_phase": "TEXT",
+        "instrumental_coefficient": "TEXT",
+        "norm": "INTEGER",
+    }
+    for name, column_type in new_columns.items():
         if cols and name not in cols:
-            await sand_session.execute(text(f"ALTER TABLE rks_mobile_reports ADD COLUMN {name} TEXT"))
+            await sand_session.execute(text(f"ALTER TABLE rks_mobile_reports ADD COLUMN {name} {column_type}"))
             added = True
     if added:
         await sand_session.commit()
@@ -291,7 +295,7 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
         position = (auth["user"].get("position") or "").strip()
         dept = (auth["user"].get("dept") or "").strip()
         # Исполнители видят ТОЛЬКО свои задания; оператор/начальник/специалист — всё отделение.
-        worker_positions = ("Инженер 1 категории", "Инженер 2 категории", "Контролёр")
+        worker_positions = FIELD_WORKER_POSITIONS
         is_own_only = position in worker_positions
         if is_own_only or not dept:
             own_where = ("EXISTS (SELECT 1 FROM owntask_assignees a "
@@ -443,9 +447,20 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
             "norm": base_by_short.get(resolve_short(r["work_type"], r["task_type"], task_phase(r)), 0),
         })
 
+    workers = []
+    if dept:
+        position_sql = ", ".join(f":wp{i}" for i in range(len(FIELD_WORKER_POSITIONS)))
+        position_params = {f"wp{i}": p for i, p in enumerate(FIELD_WORKER_POSITIONS)}
+        worker_rows = (await db_session.execute(text(
+            f"SELECT id, full_name, staff_id, position, dept FROM users "
+            f"WHERE dept = :dept AND id != :uid AND position IN ({position_sql}) "
+            f"ORDER BY full_name"),
+            {"dept": dept, "uid": auth["user"]["id"], **position_params})).mappings().all()
+        workers = [dict(r) for r in worker_rows]
+
     return Response(content=json.dumps(
         {"tasks": tasks, "dicts": dicts, "alcor": alcor,
-         "models": models,
+         "models": models, "workers": workers,
          "base_works": [{"short": k, "norm": v} for k, v in base_by_short.items()]},
         ensure_ascii=False),
         media_type="application/json")

@@ -32,6 +32,7 @@ COLUMNS = {
         'instrumental_phase': 'TEXT',
         'instrumental_coefficient': 'TEXT',
         'final_photos': 'TEXT',
+        'norm': 'INTEGER',
     },
 }
 

@@ -570,6 +570,7 @@
 		['instrumental_violation_type', 'Нарушение ИП'],
 		['instrumental_phase', 'Фаза ТТ'],
 		['instrumental_coefficient', 'Коэффициент трансформации'],
+		['co_executor', 'Соисполнитель'],
 		['meter_branch', 'Соответствие ПУ'],
 		['final_meter_status', 'Наличие приборного учёта'],
 		['meter_serial_number', 'Номер ПУ'],
@@ -589,6 +590,7 @@
 		['violations', 'Нарушения'],
 		['violation_type', 'Тип нарушения'],
 		['acts', 'Акты'],
+		['norm', 'Норматив'],
 		['additional_works', 'Доп. работы'],
 		['contract', 'Договор'],
 		['comment', 'Комментарий']
@@ -608,7 +610,7 @@
 
 	function reportDisplay(key: string, value: unknown): string {
 		const raw = reportText(value);
-		if (!raw) return key === 'meter_branch' ? 'Соответствует ранее допущенному в эксплуатацию' : '';
+		if (!raw) return key === 'meter_branch' ? 'Соответствует' : '';
 		const low = raw.toLowerCase();
 		const cap = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 		if (key === 'object_detected') return low === 'да' ? 'Найден' : low === 'нет' ? 'Не найден' : cap(raw);
@@ -624,7 +626,8 @@
 			if (low === 'absent') return 'ПУ отсутствует';
 			if (low === 'replacement') return 'Самовольная замена';
 			if (low === 'new_vpu') return 'Установлен новый ВПУ';
-			return 'Соответствует ранее допущенному в эксплуатацию';
+			if (low === 'не соответствует' || low === 'нет') return 'Не соответствует';
+			return 'Соответствует';
 		}
 		if (key === 'final_meter_status') return low === 'да' ? 'Да' : low === 'нет' ? 'Нет' : cap(raw);
 		if (key === 'meter_high') return low === 'да' ? 'Да' : low === 'нет' ? 'Нет' : cap(raw);

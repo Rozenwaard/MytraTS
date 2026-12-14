@@ -5,7 +5,7 @@
 	import { slide } from 'svelte/transition';
 	import { getToken, loadMobileAuth } from '$lib/mobile/auth.svelte';
 	import { mobileApi, MobileApiError } from '$lib/mobile/client';
-	import type { MobileTask, SyncResponse } from '$lib/mobile/types';
+	import type { MobileTask, MobileWorker, SyncResponse } from '$lib/mobile/types';
 	import PointMap from '$lib/components/mobile/point-map.svelte';
 	import PointPicker from '$lib/components/mobile/point-picker.svelte';
 	import { takePhoto, type TakenPhoto } from '$lib/mobile/photo';
@@ -108,6 +108,11 @@
 	let instrDialog = $state(false);
 	let instrPhaseDialog = $state(false);
 	let instrCollapsed = $state(false);
+	let instrSealDone = $state(false);
+	let bankPromptReady = $state(false);
+	let coExecutor = $state('');
+	let coDialog = $state(false);
+	let workers = $state<MobileWorker[]>([]);
 
 	const progressKey = () => `mytra.progress.${taskNumber}`;
 	function saveProgress() {
@@ -116,7 +121,8 @@
 				addrFound, present, connected, inspection, mkd, inOperation, domestic,
 				noAccess, highPu, outcome, meterMatches, bypass, noDamage, sealsOk, freeAccess,
 				meterOffReason, damageReasons, sealReason, accountOutcome,
-				instrViolation, instrType, instrPhase, instrCoeff, instrCollapsed,
+				instrViolation, instrType, instrPhase, instrCoeff, instrCollapsed, instrSealDone,
+				coExecutor,
 				bankAcknowledged, readingsCount, readingsValues, readingIdx, readingVal, readingsConfirmed, photosByTag
 			}));
 		} catch {
@@ -152,6 +158,8 @@
 			if (typeof p.instrPhase === 'string') instrPhase = p.instrPhase;
 			if (typeof p.instrCoeff === 'string') instrCoeff = p.instrCoeff;
 			if (typeof p.instrCollapsed === 'boolean') instrCollapsed = p.instrCollapsed;
+			if (typeof p.instrSealDone === 'boolean') instrSealDone = p.instrSealDone;
+			if (typeof p.coExecutor === 'string') coExecutor = p.coExecutor;
 			if (typeof p.bankAcknowledged === 'boolean') bankAcknowledged = p.bankAcknowledged;
 			if (typeof p.readingsCount === 'number') readingsCount = p.readingsCount;
 			if (Array.isArray(p.readingsValues)) readingsValues = p.readingsValues;
@@ -192,6 +200,8 @@
 	const baseNorm = $derived(
 		baseWorks.find((b) => b.short === resolvedShort)?.norm ?? task?.norm ?? 0
 	);
+	const needCoExecutor = $derived(resolvedPhase === '3ф');
+	const coExecutorReady = $derived(!needCoExecutor || !!coExecutor);
 
 	// Причины (для БД — все; для резюме — первая).
 	const reasons = $derived.by(() => {
@@ -353,6 +363,7 @@
 				models = data.models ?? [];
 				alcor = data.alcor ?? 0;
 				baseWorks = data.base_works ?? [];
+				workers = data.workers ?? [];
 				task = data.tasks.find((t) => t.task_number === taskNumber) ?? null;
 				puLat = task?.lat ?? null;
 				puLng = task?.lng ?? null;
@@ -370,6 +381,7 @@
 			models = data.models ?? [];
 			alcor = data.alcor ?? 0;
 			baseWorks = data.base_works ?? [];
+			workers = data.workers ?? [];
 			const t = data.tasks.find((x) => x.task_number === taskNumber) ?? null;
 			if (t) {
 				task = t;
@@ -580,6 +592,18 @@
 	const knownTariffs = $derived(Number(task?.tariff_count || 0));
 	const readingsDone = $derived(readingsCount > 0 && readingsValues.slice(0, readingsCount).every((v) => !!v));
 
+	// Сначала даём блоку «Статус учёта» свернуться (transition:slide), затем показываем напоминание про бланк.
+	$effect(() => {
+		if (accountOutcome === 'none' || bankAcknowledged) {
+			bankPromptReady = false;
+			return;
+		}
+		const timer = setTimeout(() => {
+			bankPromptReady = true;
+		}, 500);
+		return () => clearTimeout(timer);
+	});
+
 	function chooseReadings(n: number) {
 		readingsCount = n;
 		readingsValues = Array.from({ length: n }, (_, i) => readingsValues[i] ?? '');
@@ -620,6 +644,8 @@
 		if (!instrReady) return;
 		(document.activeElement as HTMLElement | null)?.blur();
 		instrCollapsed = true;
+		instrSealDone = false;
+		sealInstallDialog = true;
 	}
 
 	async function takeActPhoto() {
@@ -670,7 +696,8 @@
 			if (!photosByTag[tag]) await takeTagPhoto(tag);
 		}
 		sealInstallDialog = false;
-		restoreAccount = rows.length > 0;
+		if (isInstrumental && instrCollapsed) instrSealDone = true;
+		if (!isInstrumental) restoreAccount = rows.length > 0;
 	}
 
 	async function saveReading() {
@@ -688,6 +715,10 @@
 
 	async function submitReport() {
 		if (!task) return;
+		if (needCoExecutor && !coExecutor) {
+			error = 'Укажите второго члена бригады';
+			return;
+		}
 		const geo = await Promise.race([getPosition(), new Promise<null>((r) => setTimeout(() => r(null), 1500))]);
 		const reasons = [
 			...(addrFound ? [] : ['Адрес не найден']),
@@ -713,6 +744,8 @@
 			t1: readingsValues[0] ?? '',
 			t2: readingsValues[1] ?? '',
 			tariff_count: readingsCount,
+			norm: normTotal,
+			...(needCoExecutor && coExecutor ? { co_executor: coExecutor } : {}),
 			final_photos: JSON.stringify(Object.keys(photosByTag)),
 			...(isInstrumental && instrCollapsed
 				? {
@@ -749,6 +782,25 @@
 		goto('/m/tasks');
 	}
 </script>
+
+{#snippet coExecutorForm()}
+	{#if needCoExecutor}
+		<div class="mt-2 rounded-xl border bg-card p-3">
+			<div class="text-sm font-semibold">Укажите второго члена бригады</div>
+			<button
+				type="button"
+				class="mt-2 flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-3 text-left text-base"
+				onclick={() => (coDialog = true)}
+			>
+				<span class={coExecutor ? '' : 'text-muted-foreground'}>{coExecutor || 'Выберите соисполнителя'}</span>
+				<span class="text-muted-foreground">▾</span>
+			</button>
+			{#if workers.length === 0}
+				<div class="mt-1 text-xs text-muted-foreground">Нет доступных инженеров/контролёров вашего отделения</div>
+			{/if}
+		</div>
+	{/if}
+{/snippet}
 
 <div class="p-4 pb-28">
 	{#if !task}
@@ -882,7 +934,9 @@
 				<span class="text-muted-foreground">{normTotal}</span>
 			</div>
 
-			<button class="mt-2 flex h-[52px] w-full items-center justify-center rounded-lg border border-primary bg-primary px-3 text-base font-semibold text-primary-foreground" onclick={submitReport}>Утвердить отчёт</button>
+			{@render coExecutorForm()}
+
+			<button class="mt-2 flex h-[52px] w-full items-center justify-center rounded-lg border border-primary bg-primary px-3 text-base font-semibold text-primary-foreground disabled:opacity-50" disabled={!coExecutorReady} onclick={submitReport}>Утвердить отчёт</button>
 		{/if}
 
 		<!-- Этап: Состояние учёта -->
@@ -970,18 +1024,20 @@
 										<span class="text-muted-foreground">▾</span>
 									</button>
 								{/if}
-								<label class="mt-2 block text-sm font-medium" for="instr-coeff">Коэффициент трансформации</label>
-								<input
-									id="instr-coeff"
-									value={instrCoeff}
-									type="tel"
-									inputmode="numeric"
-									pattern="[0-9]*"
-									enterkeyhint="done"
-									placeholder="Введите коэффициент"
-									class="mt-1 h-12 w-full rounded-md border px-3 text-base"
-									oninput={(e) => (instrCoeff = e.currentTarget.value.replace(/\D/g, ''))}
-								/>
+								<div class="mt-2 grid grid-cols-2 items-center gap-2">
+									<label class="text-sm font-medium leading-tight" for="instr-coeff">Коэффициент<br />трансформации</label>
+									<input
+										id="instr-coeff"
+										value={instrCoeff}
+										type="tel"
+										inputmode="numeric"
+										pattern="[0-9]*"
+										enterkeyhint="done"
+										placeholder="Введите коэфф."
+										class="h-12 w-full rounded-md border px-3 text-base"
+										oninput={(e) => (instrCoeff = e.currentTarget.value.replace(/\D/g, ''))}
+									/>
+								</div>
 								<button
 									class="mt-2 flex h-[52px] w-full items-center justify-center rounded-lg border border-primary bg-primary px-3 text-base font-semibold text-primary-foreground disabled:opacity-50"
 									disabled={!instrReady}
@@ -1000,7 +1056,7 @@
 					{/if}
 				{/if}
 
-				{#if !isInstrumental || instrCollapsed}
+				{#if !isInstrumental || (instrCollapsed && instrSealDone)}
 				{#if meterOffReason === 'ПУ отсутствует'}
 					<div class="mt-2 flex h-[52px] items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3 text-slate-900" transition:slide={{ duration: 180 }}>
 						<button class="rounded p-1 text-muted-foreground" disabled aria-label="Изменить"><NotebookPen class="size-5" /></button>
@@ -1038,7 +1094,7 @@
 				{/if}
 				{/if}
 
-				{#if readingsDone && readingsConfirmed && (!isInstrumental || instrCollapsed)}
+				{#if readingsDone && readingsConfirmed && (!isInstrumental || (instrCollapsed && instrSealDone))}
 					{#if actCollapsed}
 						<div class="mt-2 flex h-[52px] items-center gap-2 rounded-lg border border-green-300 bg-green-50 text-slate-900 px-3 text-slate-900">
 							<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => { actCollapsed = false; actSkipped = false; actTypeDialog = true; }}><NotebookPen class="size-5" /></button>
@@ -1084,7 +1140,9 @@
 						<span class="text-muted-foreground">{normTotal}</span>
 					</div>
 
-					<button class="mt-2 flex h-[52px] w-full items-center justify-center rounded-lg border border-primary bg-primary px-3 text-base font-semibold text-primary-foreground" onclick={submitReport}>Утвердить отчёт</button>
+					{@render coExecutorForm()}
+
+					<button class="mt-2 flex h-[52px] w-full items-center justify-center rounded-lg border border-primary bg-primary px-3 text-base font-semibold text-primary-foreground disabled:opacity-50" disabled={!coExecutorReady} onclick={submitReport}>Утвердить отчёт</button>
 				{/if}
 			{/if}
 		{/if}
@@ -1165,6 +1223,28 @@
 				{/each}
 			</div>
 			<button class="mt-3 w-full rounded-lg border border-primary bg-primary px-3 py-3 text-base font-semibold text-primary-foreground" onclick={saveSealReasons}>Готово</button>
+		</div>
+	</div>
+{/if}
+
+{#if coDialog}
+	<div class="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-4">
+		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
+			<p class="text-lg font-semibold leading-tight">Второй член бригады</p>
+			<div class="mt-3 max-h-72 space-y-1 overflow-y-auto">
+				{#each workers as w (w.full_name)}
+					<button class="flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-sm {coExecutor === w.full_name ? 'border-[#85956e] bg-[#85956e]/10' : ''}" onclick={() => { coExecutor = w.full_name; coDialog = false; }}>
+						<span>
+							<span class="block">{w.full_name}</span>
+							<span class="block text-xs text-muted-foreground">{w.position}</span>
+						</span>
+						{#if coExecutor === w.full_name}<span class="text-[#85956e]">✓</span>{/if}
+					</button>
+				{:else}
+					<div class="text-sm text-muted-foreground">Нет доступных сотрудников вашего отделения</div>
+				{/each}
+			</div>
+			<button class="mt-3 w-full rounded-lg border px-3 py-3 text-base" onclick={() => (coDialog = false)}>Отмена</button>
 		</div>
 	</div>
 {/if}
@@ -1261,7 +1341,7 @@
 >
 	<ChevronLeft class="size-4" /> Назад
 </button>
-{#if accountOutcome !== 'none' && !bankAcknowledged}
+{#if accountOutcome !== 'none' && !bankAcknowledged && bankPromptReady}
 	<div class="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-4">
 		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
 			<p class="text-lg font-semibold leading-tight">Используйте бланк {task?.customer || 'РЛЭ'}</p>

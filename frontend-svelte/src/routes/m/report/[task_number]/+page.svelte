@@ -52,6 +52,7 @@
 		['instrumental_violation_type', 'Нарушение ИП'],
 		['instrumental_phase', 'Фаза ТТ'],
 		['instrumental_coefficient', 'Коэффициент трансформации'],
+		['co_executor', 'Соисполнитель'],
 		['meter_branch', 'Соответствие ПУ'],
 		['final_meter_status', 'Наличие приборного учёта'],
 		['meter_serial_number', 'Номер ПУ'],
@@ -63,6 +64,7 @@
 		['seal_type', 'Тип пломбы'],
 		['seal_number', 'Номер пломбы'],
 		['acts', 'Акты'],
+		['norm', 'Норматив'],
 		['additional_works', 'Доп. работы'],
 		['comment', 'Комментарий']
 	];
@@ -97,8 +99,10 @@
 			if (low === 'absent') return 'ПУ отсутствует';
 			if (low === 'replacement') return 'Самовольная замена';
 			if (low === 'new_vpu') return 'Установлен новый ВПУ';
-			return 'Соответствует ранее допущенному в эксплуатацию';
+			if (low === 'не соответствует' || low === 'нет') return 'Не соответствует';
+			return 'Соответствует';
 		}
+		if (key === 'norm') return `${raw} мин`;
 		if (key === 'final_meter_status' || key === 'meter_high') return low === 'да' ? 'Да' : low === 'нет' ? 'Нет' : cap(raw);
 		return cap(raw);
 	}
@@ -294,6 +298,9 @@
 				{#each visiblePhotos as photo, i (photo.id)}
 					<button class="overflow-hidden rounded-lg border bg-muted/30" onclick={() => (photoIndex = i)}>
 						<img src={photoSrc[photo.id]} alt={photo.caption || photoLabel(photo.photo_type)} class="h-28 w-full object-cover" loading="lazy" />
+						<div class="truncate px-1 py-1 text-center text-xs text-muted-foreground">
+							{photo.caption || photoLabel(photo.photo_type)}
+						</div>
 					</button>
 				{/each}
 			</div>
