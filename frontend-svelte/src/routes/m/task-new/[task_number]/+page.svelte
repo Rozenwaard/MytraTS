@@ -49,6 +49,7 @@
 	let photosByTag = $state<Record<string, TakenPhoto>>({});
 	let dicts = $state<SyncResponse['dicts'] | null>(null);
 	let models = $state<{ model: string; phase: string }[]>([]);
+	let alcor = $state(0);
 	let galleryOpen = $state(false);
 	let galleryTitle = $state('');
 	let galleryIdx = $state<number | null>(null);
@@ -203,6 +204,8 @@
 		if (!sealsOk && sealReason) r.push(sealReason);
 		return r;
 	});
+	let actTypeManual = $state('');
+	let actTypeDialog = $state(false);
 	const accountViolation = $derived(accountReasons.length > 0);
 	const actValue = $derived.by(() => {
 		if (outcome === 'impossible') {
@@ -217,6 +220,7 @@
 		return 'проверки';
 	});
 	const actShort = $derived(actValue === 'несанкционированного вмешательства/подключения' ? 'НП/НВ' : actValue);
+	const actTitle = $derived(actTypeManual || actShort);
 	const accountConfirmedPhoto = $derived(Boolean(photosByTag['Наличие учёта подтверждено']));
 	const accountPhotos = $derived(
 		['Наличие учёта подтверждено', ...accountReasons].filter((t) => photosByTag[t])
@@ -239,7 +243,10 @@
 				const data = JSON.parse(cached) as SyncResponse;
 				dicts = data.dicts ?? null;
 			models = data.models ?? [];
+			alcor = data.alcor ?? 0;
 				models = data.models ?? [];
+			alcor = data.alcor ?? 0;
+				alcor = data.alcor ?? 0;
 				task = data.tasks.find((t) => t.task_number === taskNumber) ?? null;
 				puLat = task?.lat ?? null;
 				puLng = task?.lng ?? null;
@@ -255,6 +262,7 @@
 			localStorage.setItem('rks.cache.sync', JSON.stringify(data));
 			dicts = data.dicts ?? null;
 			models = data.models ?? [];
+			alcor = data.alcor ?? 0;
 			const t = data.tasks.find((x) => x.task_number === taskNumber) ?? null;
 			if (t) {
 				task = t;
@@ -280,7 +288,7 @@
 		if (!task || acting) return;
 		acting = true;
 		try {
-			const geo = await getPosition();
+			const geo = await Promise.race([getPosition(), new Promise<null>((r) => setTimeout(() => r(null), 1500))]);
 			const p = await takePhoto(clientOpId, taskNumber, task, geo, 'object', tag);
 			if (p) photosByTag = { ...photosByTag, [tag]: p };
 		} finally {
@@ -522,7 +530,7 @@
 
 	async function submitReport() {
 		if (!task) return;
-		const geo = await getPosition();
+		const geo = await Promise.race([getPosition(), new Promise<null>((r) => setTimeout(() => r(null), 1500))]);
 		const reasons = [
 			...(addrFound ? [] : ['Адрес не найден']),
 			...(present ? [] : ['Объект отсутствует']),
@@ -603,25 +611,25 @@
 					<div class="space-y-2">
 						<!-- зелёные (основные) -->
 						<div class="space-y-1">
-							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {addrFound ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50'}" onclick={() => setAddr(!addrFound)} aria-pressed={addrFound}>
+							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {addrFound ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50 text-slate-900'}" onclick={() => setAddr(!addrFound)} aria-pressed={addrFound}>
 								<span>Адрес найден</span>
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {addrFound ? 'bg-[#85956e]' : 'bg-slate-300'}">
 									<span class="inline-block size-4 rounded-full bg-white shadow {addrFound ? 'translate-x-4' : 'translate-x-0.5'}"></span>
 								</span>
 							</button>
-							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {present ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50'}" onclick={() => setPresent(!present)} aria-pressed={present}>
+							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {present ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50 text-slate-900'}" onclick={() => setPresent(!present)} aria-pressed={present}>
 								<span>Объект в наличии</span>
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {present ? 'bg-[#85956e]' : 'bg-slate-300'}">
 									<span class="inline-block size-4 rounded-full bg-white shadow {present ? 'translate-x-4' : 'translate-x-0.5'}"></span>
 								</span>
 							</button>
-							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {connected ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50'}" onclick={() => setConnected(!connected)} aria-pressed={connected}>
+							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {connected ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50 text-slate-900'}" onclick={() => setConnected(!connected)} aria-pressed={connected}>
 								<span>Объект подключен</span>
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {connected ? 'bg-[#85956e]' : 'bg-slate-300'}">
 									<span class="inline-block size-4 rounded-full bg-white shadow {connected ? 'translate-x-4' : 'translate-x-0.5'}"></span>
 								</span>
 							</button>
-							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {inspection ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50'}" onclick={() => setInspection(!inspection)} aria-pressed={inspection}>
+							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {inspection ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50 text-slate-900'}" onclick={() => setInspection(!inspection)} aria-pressed={inspection}>
 								<span>Осмотр ПУ возможен</span>
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {inspection ? 'bg-[#85956e]' : 'bg-slate-300'}">
 									<span class="inline-block size-4 rounded-full bg-white shadow {inspection ? 'translate-x-4' : 'translate-x-0.5'}"></span>
@@ -630,7 +638,7 @@
 						</div>
 
 						<!-- синие (доп.) -->
-						<div class="space-y-1 rounded-lg border-2 border-blue-300 bg-blue-50 p-1.5">
+						<div class="space-y-1 rounded-lg border-2 border-blue-300 bg-blue-50 text-slate-900 p-1.5">
 							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight" onclick={() => (mkd = !mkd)} aria-pressed={mkd}>
 								<span>Сети МКД</span>
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {mkd ? 'bg-[#85956e]' : 'bg-slate-300'}">
@@ -653,17 +661,17 @@
 					</div>
 
 
-					<button class="mt-3 flex h-[52px] w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-base font-semibold text-foreground" onclick={startCheck}>Продолжить</button>
+					<button class="mt-2 flex h-[52px] w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-base font-semibold text-foreground" onclick={startCheck}>Продолжить</button>
 				</div>
 			</section>
 		{:else if outcome === 'ready'}
-			<div class="flex h-14 items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3">
+			<div class="flex h-14 items-center gap-2 rounded-lg border border-green-300 bg-green-50 text-slate-900 px-3">
 				<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (outcome = 'none')}><NotebookPen class="size-5" /></button>
 				<span class="flex-1 whitespace-nowrap text-left text-[16px] font-semibold">Объект готов к проверке</span>
 				
 			</div>
 		{:else}
-			<div class="flex min-h-14 items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3 py-1.5">
+			<div class="flex min-h-14 items-center gap-2 rounded-lg border border-red-300 bg-red-50 text-slate-900 px-3 py-1.5">
 				<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (outcome = 'none')}><NotebookPen class="size-5" /></button>
 				<div class="flex min-w-0 flex-1 flex-col">
 					<span class="whitespace-nowrap text-left text-[16px] font-semibold">Невозможно провести проверку</span>
@@ -702,7 +710,7 @@
 			{/if}
 			<div class="mt-2 flex h-12 items-center justify-between rounded-lg border bg-muted px-3 text-sm">
 				<span class="font-semibold">Норматив</span>
-				<span class="text-muted-foreground">{task?.norm ?? 0}</span>
+				<span class="text-muted-foreground">{(task?.norm ?? 0) + alcor}</span>
 			</div>
 
 			<button class="mt-2 flex h-[52px] w-full items-center justify-center rounded-lg border border-primary bg-primary px-3 text-base font-semibold text-primary-foreground" onclick={submitReport}>Утвердить отчёт</button>
@@ -711,28 +719,28 @@
 		<!-- Этап: Состояние учёта -->
 		{#if outcome === 'ready'}
 			{#if accountOutcome === 'none'}
-				<section class="mt-3 rounded-xl border bg-card">
+				<section class="mt-2 rounded-xl border bg-card">
 					<div class="border-b px-4 py-3 text-center text-base font-semibold">Статус учёта</div>
 					<div class="p-3">
 						<div class="space-y-1">
-							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {meterMatches ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50'}" onclick={() => setMeterMatches(!meterMatches)} aria-pressed={meterMatches}>
+							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {meterMatches ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50 text-slate-900'}" onclick={() => setMeterMatches(!meterMatches)} aria-pressed={meterMatches}>
 								<span>ПУ соответствует</span>
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {meterMatches ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {meterMatches ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
 							</button>
-							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {bypass ? 'border-red-300 bg-red-50' : 'border-[#85956e]/40 bg-[#85956e]/10'}" onclick={() => setBypass(!bypass)} aria-pressed={bypass}>
+							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {bypass ? 'border-red-300 bg-red-50 text-slate-900' : 'border-[#85956e]/40 bg-[#85956e]/10'}" onclick={() => setBypass(!bypass)} aria-pressed={bypass}>
 								<span>Подключение в обход ПУ</span>
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {bypass ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {bypass ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
 							</button>
-							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {noDamage ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50'}" onclick={() => setNoDamage(!noDamage)} aria-pressed={noDamage}>
+							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {noDamage ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50 text-slate-900'}" onclick={() => setNoDamage(!noDamage)} aria-pressed={noDamage}>
 								<span>ПУ без повреждений</span>
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {noDamage ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {noDamage ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
 							</button>
-							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {sealsOk ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50'}" onclick={() => setSealsOk(!sealsOk)} aria-pressed={sealsOk}>
+							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {sealsOk ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50 text-slate-900'}" onclick={() => setSealsOk(!sealsOk)} aria-pressed={sealsOk}>
 								<span>Пломбы в сохранности</span>
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {sealsOk ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {sealsOk ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
 							</button>
 						</div>
-						<div class="mt-1 space-y-1 rounded-lg border-2 border-blue-300 bg-blue-50 p-1.5">
+						<div class="mt-1 space-y-1 rounded-lg border-2 border-blue-300 bg-blue-50 text-slate-900 p-1.5">
 							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight" onclick={() => (freeAccess = !freeAccess)} aria-pressed={freeAccess}>
 								<span>ПУ в свободном доступе</span>
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {freeAccess ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {freeAccess ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
@@ -741,22 +749,22 @@
 								<span>Восстановить учёт</span>
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {restoreAccount ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {restoreAccount ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
 							</button>
-							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight {bindingIncorrect ? 'border-red-300 bg-red-50' : ''}" onclick={() => (bindingIncorrect = !bindingIncorrect)} aria-pressed={bindingIncorrect}>
+							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight {bindingIncorrect ? 'border-red-300 bg-red-50 text-slate-900' : ''}" onclick={() => (bindingIncorrect = !bindingIncorrect)} aria-pressed={bindingIncorrect}>
 								<span>Некорректная привязка</span>
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {bindingIncorrect ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {bindingIncorrect ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
 							</button>
 						</div>
-						<button class="mt-3 flex h-[52px] w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-base font-semibold text-foreground" onclick={accountContinue}>Продолжить</button>
+						<button class="mt-2 flex h-[52px] w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-base font-semibold text-foreground" onclick={accountContinue}>Продолжить</button>
 					</div>
 				</section>
 			{:else if accountOutcome === 'confirmed'}
-				<div class="mt-3 flex h-14 items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3">
+				<div class="mt-2 flex h-14 items-center gap-2 rounded-lg border border-green-300 bg-green-50 text-slate-900 px-3">
 					<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (accountOutcome = 'none')}><NotebookPen class="size-5" /></button>
 					<span class="flex-1 whitespace-nowrap text-left text-[16px] font-semibold">Подтверждено наличие учёта</span>
 					
 				</div>
 			{:else}
-				<div class="mt-3 flex h-14 items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3">
+				<div class="mt-2 flex h-14 items-center gap-2 rounded-lg border border-red-300 bg-red-50 text-slate-900 px-3">
 					<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (accountOutcome = 'none')}><NotebookPen class="size-5" /></button>
 					<span class="flex-1 whitespace-nowrap text-left text-[16px] font-semibold">Выявлено нарушение учёта</span>
 					
@@ -764,11 +772,11 @@
 			{/if}
 
 			{#if accountOutcome !== 'none' && bankAcknowledged}
-				<section class="mt-3 rounded-xl border bg-card">
+				<section class="mt-2 rounded-xl border bg-card">
 					<div class="border-b px-4 py-3 text-center text-base font-semibold">Показания</div>
 					<div class="p-3">
 						{#if readingsCollapsed}
-							<div class="flex h-[52px] items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-2">
+							<div class="flex h-[52px] items-center gap-2 rounded-lg border border-green-300 bg-green-50 text-slate-900 px-2">
 								<span class="text-[15px] font-semibold">Показания Т1 {readingsValues[0] || '—'}, Т2 {readingsValues[1] || '—'}</span>
 							</div>
 						{:else if readingsCount === 0}
@@ -787,15 +795,16 @@
 									</button>
 								{/each}
 							</div>
-							<button class="mt-3 flex h-[52px] w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-sm font-semibold disabled:opacity-50" disabled={!readingsDone} onclick={() => { readingsConfirmed = true; readingsCollapsed = true; }}>Продолжить</button>
+							<button class="mt-2 flex h-[52px] w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-sm font-semibold disabled:opacity-50" disabled={!readingsDone} onclick={() => { readingsConfirmed = true; readingsCollapsed = true; }}>Продолжить</button>
 						{/if}
 					</div>
 				</section>
 
 				{#if readingsDone && readingsConfirmed}
 					{#if actCollapsed}
-						<div class="mt-2 flex h-[52px] items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3">
-							<span class="text-[16px] font-semibold">Акт: {actShort || '—'}</span>
+						<div class="mt-2 flex h-[52px] items-center gap-2 rounded-lg border border-green-300 bg-green-50 text-slate-900 px-3 text-slate-900">
+							<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => { actCollapsed = false; actSkipped = false; actTypeDialog = true; }}><NotebookPen class="size-5" /></button>
+							<span class="flex-1 whitespace-nowrap text-[16px] font-semibold">Акт: {actTitle || '—'}</span>
 						</div>
 					{:else}
 					<section class="mt-2 rounded-xl border bg-card">
@@ -833,7 +842,7 @@
 
 					<div class="mt-2 flex h-12 items-center justify-between rounded-lg border bg-muted px-3 text-sm">
 						<span class="font-semibold">Норматив</span>
-						<span class="text-muted-foreground">{task?.norm ?? 0}</span>
+						<span class="text-muted-foreground">{(task?.norm ?? 0) + alcor}</span>
 					</div>
 
 					<button class="mt-2 flex h-[52px] w-full items-center justify-center rounded-lg border border-primary bg-primary px-3 text-base font-semibold text-primary-foreground" onclick={submitReport}>Утвердить отчёт</button>
@@ -849,19 +858,19 @@
 		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
 			<p class="text-lg font-semibold leading-tight">Осмотр ПУ невозможен</p>
 			<div class="mt-3 space-y-1">
-				<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {noAccess ? 'border-red-300 bg-red-50' : ''}" onclick={() => chooseOffReason('noAccess')} aria-pressed={noAccess}>
+				<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {noAccess ? 'border-red-300 bg-red-50 text-slate-900' : ''}" onclick={() => chooseOffReason('noAccess')} aria-pressed={noAccess}>
 					<span>Нет доступа</span>
 					<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {noAccess ? 'bg-[#85956e]' : 'bg-slate-300'}">
 						<span class="inline-block size-4 rounded-full bg-white shadow {noAccess ? 'translate-x-4' : 'translate-x-0.5'}"></span>
 					</span>
 				</button>
-				<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {highPu ? 'border-red-300 bg-red-50' : ''}" onclick={() => chooseOffReason('highPu')} aria-pressed={highPu}>
+				<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {highPu ? 'border-red-300 bg-red-50 text-slate-900' : ''}" onclick={() => chooseOffReason('highPu')} aria-pressed={highPu}>
 					<span>ПУ на высоте</span>
 					<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {highPu ? 'bg-[#85956e]' : 'bg-slate-300'}">
 						<span class="inline-block size-4 rounded-full bg-white shadow {highPu ? 'translate-x-4' : 'translate-x-0.5'}"></span>
 					</span>
 				</button>
-				<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {vpuNoRemote ? 'border-red-300 bg-red-50' : ''}" onclick={() => chooseOffReason('vpu')} aria-pressed={vpuNoRemote}>
+				<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {vpuNoRemote ? 'border-red-300 bg-red-50 text-slate-900' : ''}" onclick={() => chooseOffReason('vpu')} aria-pressed={vpuNoRemote}>
 					<span>ВПУ без пульта</span>
 					<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {vpuNoRemote ? 'bg-[#85956e]' : 'bg-slate-300'}">
 						<span class="inline-block size-4 rounded-full bg-white shadow {vpuNoRemote ? 'translate-x-4' : 'translate-x-0.5'}"></span>
@@ -879,7 +888,7 @@
 			<p class="text-lg font-semibold leading-tight">ПУ не соответствует</p>
 			<div class="mt-3 space-y-1">
 				{#each METER_OFF_OPTIONS as r (r)}
-					<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {meterOffReason === r ? 'border-red-300 bg-red-50' : ''}" onclick={() => chooseMeterReason(r)} aria-pressed={meterOffReason === r}>
+					<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {meterOffReason === r ? 'border-red-300 bg-red-50 text-slate-900' : ''}" onclick={() => chooseMeterReason(r)} aria-pressed={meterOffReason === r}>
 						<span>{r}</span>
 						<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {meterOffReason === r ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {meterOffReason === r ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
 					</button>
@@ -896,7 +905,7 @@
 			<p class="text-lg font-semibold leading-tight">ПУ с повреждениями — отметьте все</p>
 			<div class="mt-3 space-y-1">
 				{#each DAMAGE_OPTIONS as r (r)}
-					<button class="w-full rounded-lg border px-3 py-2 text-left text-sm {damageReasons.includes(r) ? 'border-red-300 bg-red-50' : ''}" onclick={() => toggleDamageReason(r)}>{r}</button>
+					<button class="w-full rounded-lg border px-3 py-2 text-left text-sm {damageReasons.includes(r) ? 'border-red-300 bg-red-50 text-slate-900' : ''}" onclick={() => toggleDamageReason(r)}>{r}</button>
 				{/each}
 			</div>
 			<button class="mt-3 w-full rounded-lg border px-3 py-2 text-sm" onclick={() => { damageDialog = false; if (damageReasons.length === 0) noDamage = true; }}>Готово</button>
@@ -1020,7 +1029,7 @@
 			<p class="text-lg font-semibold leading-tight">Причина недопуска</p>
 			<div class="mt-3 space-y-1">
 				{#each DENY_REASONS as r (r)}
-					<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {denyReasons.includes(r) ? 'border-red-300 bg-red-50' : ''}" onclick={() => (denyReasons = denyReasons.includes(r) ? denyReasons.filter((x) => x !== r) : [...denyReasons, r])} aria-pressed={denyReasons.includes(r)}>
+					<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {denyReasons.includes(r) ? 'border-red-300 bg-red-50 text-slate-900' : ''}" onclick={() => (denyReasons = denyReasons.includes(r) ? denyReasons.filter((x) => x !== r) : [...denyReasons, r])} aria-pressed={denyReasons.includes(r)}>
 						<span>{r}</span>
 						<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {denyReasons.includes(r) ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {denyReasons.includes(r) ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
 					</button>
@@ -1100,6 +1109,19 @@
 			<div class="mt-3 space-y-2">
 				<button class="h-12 w-full rounded-lg border text-base" onclick={addSealRow}>Ещё пломба</button>
 				<button class="h-12 w-full rounded-lg border border-primary bg-primary text-base font-semibold text-primary-foreground" onclick={installSeal}>Готово</button>
+			</div>
+		</div>
+	</div>
+{/if}
+
+{#if actTypeDialog}
+	<div class="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-4">
+		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
+			<p class="text-lg font-semibold leading-tight">Тип акта</p>
+			<div class="mt-3 max-h-72 space-y-1 overflow-y-auto">
+				{#each dicts?.act_type ?? [] as a (a.code)}
+					<button class="w-full rounded-lg border px-3 py-2 text-left text-sm" onclick={() => { actTypeManual = a.title; actTypeDialog = false; }}>{a.title}</button>
+				{/each}
 			</div>
 		</div>
 	</div>
