@@ -430,11 +430,18 @@
 			clearPhoto('Наличие учёта подтверждено');
 			meterOffDialog = true;
 		} else {
+			if (!photosByTag['Наличие учёта подтверждено']) void takeTagPhoto('Наличие учёта подтверждено');
 			clearAccountFailurePhotos();
+			for (const r of DENY_REASONS) clearPhoto(r);
+			for (const r of METER_OFF_OPTIONS) clearPhoto(r);
+			clearPhoto('допущен новый пу');
+			clearPhoto('Новый ПУ');
 			if (meterOffReason) clearPhoto(meterOffReason);
 			meterOffReason = '';
 			newVpuAdmitted = false;
 			newVpuStep = null;
+			newVpuSerial = '';
+			vpuType = '';
 		}
 	}
 	function setBypass(v: boolean) {
@@ -776,10 +783,13 @@
 					<div class="border-b px-4 py-3 text-center text-base font-semibold">Статус учёта</div>
 					<div class="p-3">
 						<div class="space-y-1">
-							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {meterMatches ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50 text-slate-900'}" onclick={() => setMeterMatches(!meterMatches)} aria-pressed={meterMatches}>
+							<div class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {meterMatches ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50 text-slate-900'}">
 								<span>ПУ соответствует</span>
-								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {meterMatches ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {meterMatches ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
-							</button>
+								<span class="flex gap-1">
+									<button class="h-9 rounded-md border px-3 text-sm font-semibold {meterMatches ? 'border-[#85956e] bg-[#85956e] text-white' : 'bg-white'}" onclick={() => setMeterMatches(true)}>Да</button>
+									<button class="h-9 rounded-md border px-3 text-sm font-semibold {!meterMatches ? 'border-red-500 bg-red-500 text-white' : 'bg-white'}" onclick={() => setMeterMatches(false)}>Нет</button>
+								</span>
+							</div>
 							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {bypass ? 'border-red-300 bg-red-50 text-slate-900' : 'border-[#85956e]/40 bg-[#85956e]/10'}" onclick={() => setBypass(!bypass)} aria-pressed={bypass}>
 								<span>Подключение в обход ПУ</span>
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {bypass ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {bypass ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
@@ -833,7 +843,7 @@
 				{:else if readingsCollapsed}
 					<div class="mt-2 flex h-[52px] items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3 text-slate-900" transition:slide={{ duration: 180 }}>
 						<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => { readingsCollapsed = false; readingsConfirmed = false; }}><NotebookPen class="size-5" /></button>
-						<span class="flex-1 whitespace-nowrap text-[16px] font-semibold">Показания Т1 {readingsValues[0] || '—'}, Т2 {readingsValues[1] || '—'}</span>
+						<span class="flex-1 whitespace-nowrap text-[16px] font-semibold">Показания Т1 · {readingsValues[0] || '—'}, Т2 · {readingsValues[1] || '—'}</span>
 					</div>
 				{:else}
 					<section class="mt-2 rounded-xl border bg-card" transition:slide={{ duration: 180 }}>
@@ -869,12 +879,8 @@
 						</div>
 					{:else}
 					<section class="mt-2 rounded-xl border bg-card" transition:slide={{ duration: 180 }}>
-						<div class="border-b px-4 py-3 text-center text-base font-semibold">Акт</div>
+						<div class="border-b px-4 py-3 text-center text-base font-semibold">Акт {actTitle || '—'}</div>
 						<div class="p-3">
-							<div class="flex h-[52px] items-center justify-between gap-2 rounded-lg border bg-muted px-2 text-base leading-tight">
-								<span>Тип акта</span>
-								<span class="text-sm text-muted-foreground">{actValue || '—'}</span>
-							</div>
 							<div class="mt-2 flex gap-2">
 								<button class="h-[52px] flex-1 rounded-lg border border-input bg-muted px-3 text-sm font-semibold disabled:opacity-50" disabled={!actValue} onclick={takeActPhoto}>
 									{photosByTag['Акт'] ? 'Фото акта ✓' : 'Фото акта'}
