@@ -360,10 +360,22 @@
 	}
 
 	// --- Этап «Состояние учёта» ---
+	function clearAccountFailurePhotos() {
+		for (const r of [...METER_OFF_OPTIONS, ...DENY_REASONS]) clearPhoto(r);
+		clearPhoto('допущен новый пу');
+	}
 	function setMeterMatches(v: boolean) {
 		meterMatches = v;
-		if (!v) meterOffDialog = true;
-		else { if (meterOffReason) clearPhoto(meterOffReason); meterOffReason = ''; }
+		if (!v) {
+			clearPhoto('Наличие учёта подтверждено');
+			meterOffDialog = true;
+		} else {
+			clearAccountFailurePhotos();
+			if (meterOffReason) clearPhoto(meterOffReason);
+			meterOffReason = '';
+			newVpuAdmitted = false;
+			newVpuStep = null;
+		}
 	}
 	function setBypass(v: boolean) {
 		bypass = v;
@@ -386,6 +398,9 @@
 	function chooseMeterReason(r: string) {
 		meterOffReason = r;
 		meterOffDialog = false;
+		clearPhoto('Наличие учёта подтверждено');
+		for (const o of METER_OFF_OPTIONS) { if (o !== r) clearPhoto(o); }
+		clearAccountFailurePhotos();
 		if (r === 'Установлен новый ПУ') {
 			newVpuStep = 'ask';
 			return;
