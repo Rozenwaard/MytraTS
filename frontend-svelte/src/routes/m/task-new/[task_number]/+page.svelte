@@ -796,7 +796,7 @@
 				<span class="text-muted-foreground">▾</span>
 			</button>
 			{#if workers.length === 0}
-				<div class="mt-1 text-xs text-muted-foreground">Нет доступных инженеров/контролёров вашего отделения</div>
+				<div class="mt-1 text-xs text-muted-foreground">Нет доступных линейных работников</div>
 			{/if}
 		</div>
 	{/if}
@@ -1236,12 +1236,12 @@
 					<button class="flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-sm {coExecutor === w.full_name ? 'border-[#85956e] bg-[#85956e]/10' : ''}" onclick={() => { coExecutor = w.full_name; coDialog = false; }}>
 						<span>
 							<span class="block">{w.full_name}</span>
-							<span class="block text-xs text-muted-foreground">{w.position}</span>
+							<span class="block text-xs text-muted-foreground">{w.position} · {w.dept}</span>
 						</span>
 						{#if coExecutor === w.full_name}<span class="text-[#85956e]">✓</span>{/if}
 					</button>
 				{:else}
-					<div class="text-sm text-muted-foreground">Нет доступных сотрудников вашего отделения</div>
+					<div class="text-sm text-muted-foreground">Нет доступных линейных работников</div>
 				{/each}
 			</div>
 			<button class="mt-3 w-full rounded-lg border px-3 py-3 text-base" onclick={() => (coDialog = false)}>Отмена</button>

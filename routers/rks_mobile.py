@@ -448,15 +448,14 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
         })
 
     workers = []
-    if dept:
-        position_sql = ", ".join(f":wp{i}" for i in range(len(FIELD_WORKER_POSITIONS)))
-        position_params = {f"wp{i}": p for i, p in enumerate(FIELD_WORKER_POSITIONS)}
-        worker_rows = (await db_session.execute(text(
-            f"SELECT id, full_name, staff_id, position, dept FROM users "
-            f"WHERE dept = :dept AND id != :uid AND position IN ({position_sql}) "
-            f"ORDER BY full_name"),
-            {"dept": dept, "uid": auth["user"]["id"], **position_params})).mappings().all()
-        workers = [dict(r) for r in worker_rows]
+    position_sql = ", ".join(f":wp{i}" for i in range(len(FIELD_WORKER_POSITIONS)))
+    position_params = {f"wp{i}": p for i, p in enumerate(FIELD_WORKER_POSITIONS)}
+    worker_rows = (await db_session.execute(text(
+        f"SELECT id, full_name, staff_id, position, dept FROM users "
+        f"WHERE id != :uid AND position IN ({position_sql}) "
+        f"ORDER BY full_name"),
+        {"uid": auth["user"]["id"], **position_params})).mappings().all()
+    workers = [dict(r) for r in worker_rows]
 
     return Response(content=json.dumps(
         {"tasks": tasks, "dicts": dicts, "alcor": alcor,
