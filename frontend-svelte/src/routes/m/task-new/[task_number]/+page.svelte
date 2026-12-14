@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
+	import { slide } from 'svelte/transition';
 	import { getToken, loadMobileAuth } from '$lib/mobile/auth.svelte';
 	import { mobileApi, MobileApiError } from '$lib/mobile/client';
 	import type { MobileTask, SyncResponse } from '$lib/mobile/types';
@@ -50,6 +51,7 @@
 	let dicts = $state<SyncResponse['dicts'] | null>(null);
 	let models = $state<{ model: string; phase: string }[]>([]);
 	let alcor = $state(0);
+	let baseWorks = $state<{ short: string; norm: number }[]>([]);
 	let galleryOpen = $state(false);
 	let galleryTitle = $state('');
 	let galleryIdx = $state<number | null>(null);
@@ -246,9 +248,13 @@
 				dicts = data.dicts ?? null;
 			models = data.models ?? [];
 			alcor = data.alcor ?? 0;
+			baseWorks = data.base_works ?? [];
 				models = data.models ?? [];
 			alcor = data.alcor ?? 0;
+			baseWorks = data.base_works ?? [];
 				alcor = data.alcor ?? 0;
+			baseWorks = data.base_works ?? [];
+				baseWorks = data.base_works ?? [];
 				task = data.tasks.find((t) => t.task_number === taskNumber) ?? null;
 				puLat = task?.lat ?? null;
 				puLng = task?.lng ?? null;
@@ -265,6 +271,7 @@
 			dicts = data.dicts ?? null;
 			models = data.models ?? [];
 			alcor = data.alcor ?? 0;
+			baseWorks = data.base_works ?? [];
 			const t = data.tasks.find((x) => x.task_number === taskNumber) ?? null;
 			if (t) {
 				task = t;
@@ -321,8 +328,12 @@
 		if (!v) {
 			offDialog = true;
 		} else {
+			clearPhoto('Нет доступа');
+			clearPhoto('ПУ на высоте');
+			clearPhoto('ВПУ без пульта');
 			noAccess = false;
 			highPu = false;
+			vpuNoRemote = false;
 		}
 	}
 	function setInOperation(v: boolean) {
@@ -331,7 +342,11 @@
 	}
 	function setDomestic(v: boolean) {
 		domestic = v;
-		if (!v && isFl) void takeTagPhoto('Небытовое назначение');
+		if (!v) {
+			if (isFl && !photosByTag['Коммерческое назначение']) void takeTagPhoto('Коммерческое назначение');
+		} else {
+			clearPhoto('Коммерческое назначение');
+		}
 	}
 	function chooseOffReason(kind: 'noAccess' | 'highPu' | 'vpu') {
 		noAccess = kind === 'noAccess';
@@ -347,9 +362,7 @@
 	async function saveSealReasons() {
 		const reasons = [...sealReasons];
 		sealDialog = false;
-		for (const r of reasons) {
-			if (!photosByTag[r]) await takeTagPhoto(r);
-		}
+		if (reasons.length > 0 && !photosByTag[reasons[0]]) await takeTagPhoto(reasons[0]);
 		sealReason = reasons[0] ?? '';
 		sealsOk = reasons.length === 0;
 	}
@@ -665,7 +678,7 @@
 								</span>
 							</button>
 							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight" onclick={() => setDomestic(!domestic)} aria-pressed={domestic}>
-								<span>{domestic ? 'Бытовое назначение' : 'Коммерческое назначение'}</span>
+								<span>Бытовое назначение</span>
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {domestic ? 'bg-[#85956e]' : 'bg-slate-300'}">
 									<span class="inline-block size-4 rounded-full bg-white shadow {domestic ? 'translate-x-4' : 'translate-x-0.5'}"></span>
 								</span>
@@ -723,7 +736,7 @@
 			{/if}
 			<div class="mt-2 flex h-12 items-center justify-between rounded-lg border bg-muted px-3 text-sm">
 				<span class="font-semibold">Норматив</span>
-				<span class="text-muted-foreground">{(task?.norm ?? 0) + alcor}</span>
+				<span class="text-muted-foreground">{(baseWorks.find((b) => b.short === task?.work_type)?.norm ?? task?.norm ?? 0) + alcor}</span>
 			</div>
 
 			<button class="mt-2 flex h-[52px] w-full items-center justify-center rounded-lg border border-primary bg-primary px-3 text-base font-semibold text-primary-foreground" onclick={submitReport}>Утвердить отчёт</button>
@@ -732,7 +745,7 @@
 		<!-- Этап: Состояние учёта -->
 		{#if outcome === 'ready'}
 			{#if accountOutcome === 'none'}
-				<section class="mt-2 rounded-xl border bg-card">
+				<section class="mt-2 rounded-xl border bg-card" transition:slide={{ duration: 180 }}>
 					<div class="border-b px-4 py-3 text-center text-base font-semibold">Статус учёта</div>
 					<div class="p-3">
 						<div class="space-y-1">
@@ -785,10 +798,15 @@
 			{/if}
 
 			{#if accountOutcome !== 'none' && bankAcknowledged}
-				<section class="mt-2 rounded-xl border bg-card">
+				<section class="mt-2 rounded-xl border bg-card" transition:slide={{ duration: 180 }}>
 					<div class="border-b px-4 py-3 text-center text-base font-semibold">Показания</div>
 					<div class="p-3">
-						{#if readingsCollapsed}
+						{#if meterOffReason === 'ПУ отсутствует'}
+							<div class="flex h-[52px] items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3 text-slate-900">
+								<button class="rounded p-1 text-muted-foreground" disabled aria-label="Изменить"><NotebookPen class="size-5" /></button>
+								<span class="flex-1 text-[16px] font-semibold">Невозможно снять показания</span>
+							</div>
+						{:else if readingsCollapsed}
 							<div class="flex h-[52px] items-center gap-2 rounded-lg border border-green-300 bg-green-50 text-slate-900 px-2">
 								<span class="text-[15px] font-semibold">Показания Т1 {readingsValues[0] || '—'}, Т2 {readingsValues[1] || '—'}</span>
 							</div>
@@ -820,7 +838,7 @@
 							<span class="flex-1 whitespace-nowrap text-[16px] font-semibold">Акт: {actTitle || '—'}</span>
 						</div>
 					{:else}
-					<section class="mt-2 rounded-xl border bg-card">
+					<section class="mt-2 rounded-xl border bg-card" transition:slide={{ duration: 180 }}>
 						<div class="border-b px-4 py-3 text-center text-base font-semibold">Акт</div>
 						<div class="p-3">
 							<div class="flex h-[52px] items-center justify-between gap-2 rounded-lg border bg-muted px-2 text-base leading-tight">
@@ -855,7 +873,7 @@
 
 					<div class="mt-2 flex h-12 items-center justify-between rounded-lg border bg-muted px-3 text-sm">
 						<span class="font-semibold">Норматив</span>
-						<span class="text-muted-foreground">{(task?.norm ?? 0) + alcor}</span>
+						<span class="text-muted-foreground">{(baseWorks.find((b) => b.short === task?.work_type)?.norm ?? task?.norm ?? 0) + alcor}</span>
 					</div>
 
 					<button class="mt-2 flex h-[52px] w-full items-center justify-center rounded-lg border border-primary bg-primary px-3 text-base font-semibold text-primary-foreground" onclick={submitReport}>Утвердить отчёт</button>
