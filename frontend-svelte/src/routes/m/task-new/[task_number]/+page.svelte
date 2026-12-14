@@ -185,7 +185,7 @@
 		'Не работает табло',
 		'Не работает импульсный индикатор',
 		'Счётчик сгорел',
-		'Нет связи с ВПУ', 'Несанкционированное подключение'
+		'Нет связи с ВПУ'
 	];
 	const SEAL_OPTIONS = ['Нарушена пломба госповерки', 'Нарушена пломба ЭСО'];
 
@@ -314,6 +314,15 @@
 		domestic = v;
 		if (!v && isFl) void takeTagPhoto('Небытовое назначение');
 	}
+	function chooseOffReason(kind: 'noAccess' | 'highPu' | 'vpu') {
+		noAccess = kind === 'noAccess';
+		highPu = kind === 'highPu';
+		vpuNoRemote = kind === 'vpu';
+		offDialog = false;
+		const tag = kind === 'noAccess' ? 'Нет доступа' : kind === 'highPu' ? 'ПУ на высоте' : 'ВПУ без пульта';
+		if (!photosByTag[tag]) void takeTagPhoto(tag);
+	}
+
 	function closeDialog() {
 		offDialog = false;
 		if (noAccess || highPu || vpuNoRemote) {
@@ -782,28 +791,26 @@
 		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
 			<p class="text-lg font-semibold leading-tight">Осмотр ПУ невозможен</p>
 			<div class="mt-3 space-y-1">
-				<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {noAccess ? 'border-red-300 bg-red-50' : ''}" onclick={() => (noAccess = !noAccess)} aria-pressed={noAccess}>
+				<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {noAccess ? 'border-red-300 bg-red-50' : ''}" onclick={() => chooseOffReason('noAccess')} aria-pressed={noAccess}>
 					<span>Нет доступа</span>
 					<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {noAccess ? 'bg-[#85956e]' : 'bg-slate-300'}">
 						<span class="inline-block size-4 rounded-full bg-white shadow {noAccess ? 'translate-x-4' : 'translate-x-0.5'}"></span>
 					</span>
 				</button>
-				<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {highPu ? 'border-red-300 bg-red-50' : ''}" onclick={() => (highPu = !highPu)} aria-pressed={highPu}>
+				<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {highPu ? 'border-red-300 bg-red-50' : ''}" onclick={() => chooseOffReason('highPu')} aria-pressed={highPu}>
 					<span>ПУ на высоте</span>
 					<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {highPu ? 'bg-[#85956e]' : 'bg-slate-300'}">
 						<span class="inline-block size-4 rounded-full bg-white shadow {highPu ? 'translate-x-4' : 'translate-x-0.5'}"></span>
 					</span>
 				</button>
-				<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {vpuNoRemote ? 'border-red-300 bg-red-50' : ''}" onclick={() => (vpuNoRemote = !vpuNoRemote)} aria-pressed={vpuNoRemote}>
+				<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {vpuNoRemote ? 'border-red-300 bg-red-50' : ''}" onclick={() => chooseOffReason('vpu')} aria-pressed={vpuNoRemote}>
 					<span>ВПУ без пульта</span>
 					<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {vpuNoRemote ? 'bg-[#85956e]' : 'bg-slate-300'}">
 						<span class="inline-block size-4 rounded-full bg-white shadow {vpuNoRemote ? 'translate-x-4' : 'translate-x-0.5'}"></span>
 					</span>
 				</button>
 			</div>
-			<div class="mt-3 flex justify-end gap-2">
-				<button class="rounded-lg border px-4 py-2 text-sm font-semibold" onclick={closeDialog}>Готово</button>
-			</div>
+
 		</div>
 	</div>
 {/if}
@@ -814,7 +821,10 @@
 			<p class="text-lg font-semibold leading-tight">ПУ не соответствует</p>
 			<div class="mt-3 space-y-1">
 				{#each METER_OFF_OPTIONS as r (r)}
-					<button class="w-full rounded-lg border px-3 py-2 text-left text-sm" onclick={() => chooseMeterReason(r)}>{r}</button>
+					<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {meterOffReason === r ? 'border-red-300 bg-red-50' : ''}" onclick={() => chooseMeterReason(r)} aria-pressed={meterOffReason === r}>
+						<span>{r}</span>
+						<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {meterOffReason === r ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {meterOffReason === r ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
+					</button>
 				{/each}
 			</div>
 			<button class="mt-3 w-full rounded-lg border px-3 py-2 text-sm" onclick={() => { meterOffDialog = false; meterMatches = true; }}>Отмена</button>
