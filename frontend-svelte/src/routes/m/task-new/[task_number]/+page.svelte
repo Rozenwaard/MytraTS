@@ -82,6 +82,7 @@
 	let damageReasons = $state<string[]>([]);
 	let sealDialog = $state(false);
 	let sealReason = $state('');
+	let sealReasons = $state<string[]>([]);
 	let accountOutcome = $state<'none' | 'confirmed' | 'violation'>('none');
 	let bindingIncorrect = $state(false);
 	let restoreAccount = $state(false);
@@ -103,7 +104,7 @@
 				addrFound, present, connected, inspection, mkd, inOperation, domestic,
 				noAccess, highPu, outcome, meterMatches, bypass, noDamage, sealsOk, freeAccess,
 				meterOffReason, damageReasons, sealReason, accountOutcome,
-				bankAcknowledged, readingsCount, readingsValues, readingIdx, readingVal, readingsConfirmed
+				bankAcknowledged, readingsCount, readingsValues, readingIdx, readingVal, readingsConfirmed, photosByTag
 			}));
 		} catch {
 			/* ignore */
@@ -139,6 +140,7 @@
 			if (typeof p.readingIdx === 'number') readingIdx = p.readingIdx;
 			if (typeof p.readingVal === 'string') readingVal = p.readingVal;
 			if (typeof p.readingsConfirmed === 'boolean') readingsConfirmed = p.readingsConfirmed;
+			if (p.photosByTag && typeof p.photosByTag === 'object') photosByTag = p.photosByTag;
 		} catch {
 			localStorage.removeItem(progressKey());
 		}
@@ -342,6 +344,16 @@
 		if (!photosByTag[tag]) void takeTagPhoto(tag);
 	}
 
+	async function saveSealReasons() {
+		const reasons = [...sealReasons];
+		sealDialog = false;
+		for (const r of reasons) {
+			if (!photosByTag[r]) await takeTagPhoto(r);
+		}
+		sealReason = reasons[0] ?? '';
+		sealsOk = reasons.length === 0;
+	}
+
 	function closeDialog() {
 		offDialog = false;
 		if (noAccess || highPu || vpuNoRemote) {
@@ -487,13 +499,14 @@
 		newVpuStep = null;
 		sealInstallDialog = true;
 	}
-	function saveDeny() {
-		if (denyReasons.includes('ПУ неисправен')) damageDialog = true;
-		for (const r of denyReasons) {
-			if (r === 'ПУ неисправен') continue;
-			if (!photosByTag[r]) void takeTagPhoto(r);
-		}
+	async function saveDeny() {
+		const reasons = [...denyReasons];
 		newVpuStep = null;
+		if (reasons.includes('ПУ неисправен')) damageDialog = true;
+		for (const r of reasons) {
+			if (r === 'ПУ неисправен') continue;
+			if (!photosByTag[r]) await takeTagPhoto(r);
+		}
 	}
 	function denyNewVpu(reason: string) {
 		if (reason === 'ПУ неисправен') {
@@ -568,7 +581,7 @@
 		};
 		try {
 			await mobileApi('/api/m/1/reports', { method: 'POST', body: JSON.stringify(payload) });
-			addDoneTask(task, task.norm ?? 0, !photosByTag['Акт'] && !actSkipped);
+			addDoneTask(task, task.norm ?? 0, actSkipped && !photosByTag['Акт']);
 			goto('/m/tasks');
 		} catch (e) {
 			error = e instanceof Error ? e.message : 'Ошибка отправки отчёта';
@@ -652,7 +665,7 @@
 								</span>
 							</button>
 							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight" onclick={() => setDomestic(!domestic)} aria-pressed={domestic}>
-								<span>Бытовое назначение</span>
+								<span>{domestic ? 'Бытовое назначение' : 'Коммерческое назначение'}</span>
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {domestic ? 'bg-[#85956e]' : 'bg-slate-300'}">
 									<span class="inline-block size-4 rounded-full bg-white shadow {domestic ? 'translate-x-4' : 'translate-x-0.5'}"></span>
 								</span>
@@ -919,10 +932,13 @@
 			<p class="text-lg font-semibold leading-tight">Пломбы повреждены</p>
 			<div class="mt-3 space-y-1">
 				{#each SEAL_OPTIONS as r (r)}
-					<button class="w-full rounded-lg border px-3 py-2 text-left text-sm" onclick={() => chooseSealReason(r)}>{r}</button>
+					<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {sealReasons.includes(r) ? 'border-red-300 bg-red-50' : ''}" onclick={() => (sealReasons = sealReasons.includes(r) ? sealReasons.filter((x) => x !== r) : [...sealReasons, r])} aria-pressed={sealReasons.includes(r)}>
+						<span>{r}</span>
+						<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {sealReasons.includes(r) ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {sealReasons.includes(r) ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
+					</button>
 				{/each}
 			</div>
-			<button class="mt-3 w-full rounded-lg border px-3 py-2 text-sm" onclick={() => { sealDialog = false; sealsOk = true; }}>Отмена</button>
+			<button class="mt-3 w-full rounded-lg border border-primary bg-primary px-3 py-3 text-base font-semibold text-primary-foreground" onclick={saveSealReasons}>Готово</button>
 		</div>
 	</div>
 {/if}
@@ -1106,9 +1122,9 @@
 					</div>
 				{/each}
 			</div>
-			<div class="mt-3 space-y-2">
-				<button class="h-12 w-full rounded-lg border text-base" onclick={addSealRow}>Ещё пломба</button>
-				<button class="h-12 w-full rounded-lg border border-primary bg-primary text-base font-semibold text-primary-foreground" onclick={installSeal}>Готово</button>
+			<div class="mt-3 flex gap-2">
+				<button class="h-12 flex-1 rounded-lg border text-base" onclick={addSealRow}>Ещё пломба</button>
+				<button class="h-12 flex-1 rounded-lg border border-primary bg-primary text-base font-semibold text-primary-foreground" onclick={installSeal}>Готово</button>
 			</div>
 		</div>
 	</div>
