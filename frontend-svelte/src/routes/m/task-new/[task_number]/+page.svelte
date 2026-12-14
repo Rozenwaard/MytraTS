@@ -87,6 +87,7 @@
 	let sealPlace = $state('');
 	let sealType = $state('');
 	let sealNumber = $state('');
+	let sealPick = $state<{ field: 'place' | 'type' } | null>(null);
 
 	const progressKey = () => `mytra.progress.${taskNumber}`;
 	function saveProgress() {
@@ -190,7 +191,7 @@
 	const accountReasons = $derived.by(() => {
 		const r: string[] = [];
 		if (!meterMatches && meterOffReason) r.push(meterOffReason);
-		if (bypass) r.push('Несанкционированное присоединение');
+		if (bypass) r.push('Подключение в обход ПУ');
 		if (bindingIncorrect) r.push('Некорректная привязка');
 		if (!noDamage) r.push(...damageReasons);
 		if (!sealsOk && sealReason) r.push(sealReason);
@@ -277,17 +278,23 @@
 		}
 	}
 
+	function clearPhoto(tag: string) {
+		if (!photosByTag[tag]) return;
+		const next = { ...photosByTag };
+		delete next[tag];
+		photosByTag = next;
+	}
 	function setAddr(v: boolean) {
 		addrFound = v;
-		if (!v) void takeTagPhoto('Адрес не найден');
+		if (!v) { if (!photosByTag['Адрес не найден']) void takeTagPhoto('Адрес не найден'); } else clearPhoto('Адрес не найден');
 	}
 	function setPresent(v: boolean) {
 		present = v;
-		if (!v) void takeTagPhoto('Объект отсутствует');
+		if (!v) { if (!photosByTag['Объект отсутствует']) void takeTagPhoto('Объект отсутствует'); } else clearPhoto('Объект отсутствует');
 	}
 	function setConnected(v: boolean) {
 		connected = v;
-		if (!v) void takeTagPhoto('Объект отключен');
+		if (!v) { if (!photosByTag['Объект отключен']) void takeTagPhoto('Объект отключен'); } else clearPhoto('Объект отключен');
 	}
 	function setInspection(v: boolean) {
 		inspection = v;
@@ -339,8 +346,8 @@
 	}
 	function setBypass(v: boolean) {
 		bypass = v;
-		if (v && !photosByTag['Несанкционированное присоединение']) {
-			void takeTagPhoto('Несанкционированное присоединение');
+		if (v && !photosByTag['Подключение в обход ПУ']) {
+			void takeTagPhoto('Подключение в обход ПУ');
 		}
 	}
 	function setNoDamage(v: boolean) {
@@ -387,6 +394,7 @@
 	let readingVal = $state('');
 	let readingsConfirmed = $state(false);
 	let readingsCollapsed = $state(false);
+	let actSkipped = $state(false);
 	const knownTariffs = $derived(Number(task?.tariff_count || 0));
 	const readingsDone = $derived(readingsCount > 0 && readingsValues.slice(0, readingsCount).every((v) => !!v));
 
@@ -407,8 +415,8 @@
 
 	async function installSeal() {
 		if (!sealNumber.trim()) return;
-		await takeTagPhoto('Пломба');
-		if (!photosByTag['Пломба']) return;
+		await takeTagPhoto(`Пломба ${sealPlace}`.trim());
+		if (!photosByTag[`Пломба ${sealPlace}`.trim()]) return;
 		sealInstallDialog = false;
 		restoreAccount = true;
 		bindingIncorrect = false;
@@ -561,14 +569,14 @@
 		{:else if outcome === 'ready'}
 			<div class="flex h-14 items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3">
 				<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (outcome = 'none')}><NotebookPen class="size-5" /></button>
-				<span class="flex-1 whitespace-nowrap text-center text-[16px] font-semibold">Объект готов к проверке</span>
+				<span class="flex-1 whitespace-nowrap text-left text-[16px] font-semibold">Объект готов к проверке</span>
 				
 			</div>
 		{:else}
 			<div class="flex min-h-14 items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3 py-1.5">
 				<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (outcome = 'none')}><NotebookPen class="size-5" /></button>
 				<div class="flex min-w-0 flex-1 flex-col">
-					<span class="whitespace-nowrap text-center text-[16px] font-semibold">Невозможно провести проверку</span>
+					<span class="whitespace-nowrap text-left text-[16px] font-semibold">Невозможно провести проверку</span>
 					<span class="truncate text-center text-xs text-muted-foreground">{primaryReason}</span>
 				</div>
 				
@@ -596,10 +604,12 @@
 				</div>
 			</div>
 
-			<div class="mt-2 flex h-12 items-center justify-between rounded-lg border bg-muted px-3 text-sm">
-				<span class="font-semibold">Акт</span>
-				<span class="text-muted-foreground">недопуска</span>
-			</div>
+			{#if actValue}
+				<div class="mt-2 flex h-12 items-center justify-between rounded-lg border bg-muted px-3 text-sm">
+					<span class="font-semibold">Акт</span>
+					<span class="text-muted-foreground">{actValue}</span>
+				</div>
+			{/if}
 			<div class="mt-2 flex h-12 items-center justify-between rounded-lg border bg-muted px-3 text-sm">
 				<span class="font-semibold">Норматив</span>
 				<span class="text-muted-foreground">{task?.norm ?? 0}</span>
@@ -652,13 +662,13 @@
 			{:else if accountOutcome === 'confirmed'}
 				<div class="mt-3 flex h-14 items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3">
 					<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (accountOutcome = 'none')}><NotebookPen class="size-5" /></button>
-					<span class="flex-1 whitespace-nowrap text-center text-[16px] font-semibold">Подтверждено наличие учёта</span>
+					<span class="flex-1 whitespace-nowrap text-left text-[16px] font-semibold">Подтверждено наличие учёта</span>
 					
 				</div>
 			{:else}
 				<div class="mt-3 flex h-14 items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3">
 					<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (accountOutcome = 'none')}><NotebookPen class="size-5" /></button>
-					<span class="flex-1 whitespace-nowrap text-center text-[16px] font-semibold">Выявлено нарушение учёта</span>
+					<span class="flex-1 whitespace-nowrap text-left text-[16px] font-semibold">Выявлено нарушение учёта</span>
 					
 				</div>
 			{/if}
@@ -669,7 +679,7 @@
 					<div class="p-3">
 						{#if readingsCollapsed}
 							<div class="flex h-[52px] items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-2">
-								<span class="text-[15px] font-semibold">Т1: {readingsValues[0] || '—'}, Т2: {readingsValues[1] || '—'}</span>
+								<span class="text-[15px] font-semibold">Показания Т1 {readingsValues[0] || '—'}, Т2 {readingsValues[1] || '—'}</span>
 							</div>
 						{:else if readingsCount === 0}
 							<div class="text-sm text-muted-foreground">Выберите число тарифов ПУ:</div>
@@ -709,10 +719,22 @@
 						</div>
 					</div>
 
-					<div class="mt-2 flex h-12 items-center justify-between rounded-lg border bg-muted px-3 text-sm">
-						<span class="font-semibold">Акт</span>
-						<span class="text-muted-foreground">проверки</span>
-					</div>
+					<section class="mt-2 rounded-xl border bg-card">
+						<div class="border-b px-4 py-3 text-center text-base font-semibold">Акт</div>
+						<div class="p-3">
+							<div class="flex h-[52px] items-center justify-between gap-2 rounded-lg border bg-muted px-2 text-base leading-tight">
+								<span>Тип акта</span>
+								<span class="text-sm text-muted-foreground">{actValue || '—'}</span>
+							</div>
+							<div class="mt-2 flex gap-2">
+								<button class="h-[52px] flex-1 rounded-lg border border-input bg-muted px-3 text-sm font-semibold disabled:opacity-50" disabled={!actValue} onclick={() => takeTagPhoto('Акт')}>
+									{photosByTag['Акт'] ? 'Фото акта ✓' : 'Фото акта'}
+								</button>
+								<button class="h-[52px] rounded-lg border border-input px-3 text-sm" onclick={() => (actSkipped = true)}>Пропустить</button>
+							</div>
+							{#if actSkipped}<div class="mt-1 text-xs text-muted-foreground">Фото акта пропущено</div>{/if}
+						</div>
+					</section>
 					<div class="mt-2 flex h-12 items-center justify-between rounded-lg border bg-muted px-3 text-sm">
 						<span class="font-semibold">Норматив</span>
 						<span class="text-muted-foreground">{task?.norm ?? 0}</span>
@@ -870,23 +892,33 @@
 	</div>
 {/if}
 
+{#if sealPick}
+	<div class="fixed inset-0 z-[95] flex items-center justify-center bg-black/40 p-4">
+		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
+			<p class="text-lg font-semibold leading-tight">{sealPick.field === 'place' ? 'Место пломбы' : 'Тип пломбы'}</p>
+			<div class="mt-3 max-h-64 space-y-1 overflow-y-auto">
+				{#each (sealPick.field === 'place' ? dicts?.seal_place : dicts?.seal_type) ?? [] as o (o.code)}
+					<button class="w-full rounded-lg border px-3 py-2 text-left text-sm" onclick={() => { if (sealPick && sealPick.field === 'place') sealPlace = o.title; else sealType = o.title; sealPick = null; }}>{o.title}</button>
+				{/each}
+			</div>
+			<button class="mt-3 w-full rounded-lg border px-3 py-2 text-sm" onclick={() => (sealPick = null)}>Отмена</button>
+		</div>
+	</div>
+{/if}
+
 {#if sealInstallDialog}
 	<div class="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-4">
 		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
-			<p class="text-lg font-semibold leading-tight">Восстановить учёт — установка пломбы</p>
+			<p class="text-lg font-semibold leading-tight">Опломбировка</p>
 			<div class="mt-3 space-y-2">
-				<select bind:value={sealPlace} class="h-11 w-full rounded-md border px-3 text-sm">
-					<option value="">Место пломбы</option>
-					{#each dicts?.seal_place ?? [] as o (o.code)}
-						<option value={o.title}>{o.title}</option>
-					{/each}
-				</select>
-				<select bind:value={sealType} class="h-11 w-full rounded-md border px-3 text-sm">
-					<option value="">Тип пломбы</option>
-					{#each dicts?.seal_type ?? [] as o (o.code)}
-						<option value={o.title}>{o.title}</option>
-					{/each}
-				</select>
+				<button type="button" class="flex h-11 w-full items-center justify-between rounded-md border px-3 text-left text-sm" onclick={() => (sealPick = { field: 'place' })}>
+					<span class={sealPlace ? '' : 'text-muted-foreground'}>{sealPlace || 'Место пломбы'}</span>
+					<span class="text-muted-foreground">▾</span>
+				</button>
+				<button type="button" class="flex h-11 w-full items-center justify-between rounded-md border px-3 text-left text-sm" onclick={() => (sealPick = { field: 'type' })}>
+					<span class={sealType ? '' : 'text-muted-foreground'}>{sealType || 'Тип пломбы'}</span>
+					<span class="text-muted-foreground">▾</span>
+				</button>
 				<input bind:value={sealNumber} placeholder="Номер пломбы" class="h-11 w-full rounded-md border px-3 text-sm" />
 			</div>
 			<div class="mt-3 flex gap-2">
