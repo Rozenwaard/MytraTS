@@ -84,11 +84,9 @@
 	let bindingIncorrect = $state(false);
 	let restoreAccount = $state(false);
 	let sealInstallDialog = $state(false);
-	let sealPlace = $state('');
-	let sealType = $state('');
-	let sealNumber = $state('');
-	let sealPick = $state<{ field: 'place' | 'type' } | null>(null);
-	let sealPhase = $state<{ short: string } | null>(null);
+	let sealRows = $state<{ place: string; type: string; number: string }[]>([{ place: '', type: '', number: '' }]);
+	let sealPick = $state<{ row: number; field: 'place' | 'type' } | null>(null);
+	let sealPhase = $state<{ short: string; row: number } | null>(null);
 	let newVpuDialog = $state(false);
 	let newVpuSerial = $state('');
 
@@ -434,12 +432,13 @@
 	}
 
 	async function installSeal() {
-		if (!sealNumber.trim()) return;
-		await takeTagPhoto(`Пломба ${sealPlace}`.trim());
-		if (!photosByTag[`Пломба ${sealPlace}`.trim()]) return;
+		const rows = sealRows.filter((r) => r.place);
+		for (const r of rows) {
+			const tag = `Пломба ${r.place}`.trim();
+			if (!photosByTag[tag]) await takeTagPhoto(tag);
+		}
 		sealInstallDialog = false;
-		restoreAccount = true;
-		bindingIncorrect = false;
+		restoreAccount = rows.length > 0;
 	}
 
 	async function saveReading() {
@@ -482,9 +481,10 @@
 			t1: readingsValues[0] ?? '',
 			t2: readingsValues[1] ?? '',
 			tariff_count: readingsCount,
-			seal_place: sealPlace || undefined,
-			seal_type: sealType || undefined,
-			seal_number: sealNumber || undefined,
+			seals_json: JSON.stringify(sealRows.filter((r) => r.place || r.number || r.type)),
+			seal_place: sealRows[0]?.place || undefined,
+			seal_type: sealRows[0]?.type || undefined,
+			seal_number: sealRows[0]?.number || undefined,
 			new_vpu_installed: newVpuDialog ? 'да' : undefined,
 			meter_serial_number: newVpuSerial || undefined,
 			new_vpu_reading: newVpuReading || undefined,
@@ -927,7 +927,7 @@
 			<p class="text-lg font-semibold leading-tight">{sealPhase.short} — фаза</p>
 			<div class="mt-3 space-y-1">
 				{#each ['А', 'В', 'С'] as ph (ph)}
-					<button class="w-full rounded-lg border px-3 py-2 text-left text-sm" onclick={() => { sealPlace = `${sealPhase ? sealPhase.short : ''} фаза ${ph}`; sealPhase = null; }}>Фаза {ph}</button>
+					<button class="w-full rounded-lg border px-3 py-2 text-left text-sm" onclick={() => { if (sealPhase) sealRows[sealPhase.row] = { ...sealRows[sealPhase.row], place: `${sealPhase.short} фаза ${ph}` }; sealPhase = null; }}>Фаза {ph}</button>
 				{/each}
 			</div>
 		</div>
@@ -959,13 +959,13 @@
 					<button class="w-full rounded-lg border px-3 py-2 text-left text-sm" onclick={() => {
 						if (sealPick && sealPick.field === 'place') {
 							if (o.title.startsWith('Трансформатор')) {
-								sealPhase = { short: o.title.includes('тока') ? 'ТТ' : 'ТН' };
+								sealPhase = { short: o.title.includes('тока') ? 'ТТ' : 'ТН', row: sealPick ? sealPick.row : 0 };
 								sealPick = null;
 								return;
 							}
-							sealPlace = o.title;
+							if (sealPick) sealRows[sealPick.row] = { ...sealRows[sealPick.row], place: o.title };
 						} else {
-							sealType = o.title;
+							if (sealPick) sealRows[sealPick.row] = { ...sealRows[sealPick.row], type: o.title };
 						}
 						sealPick = null;
 					}}>{o.title.startsWith('Трансформатор') ? (o.title.includes('тока') ? 'ТТ' : 'ТН') : o.title}</button>
@@ -977,22 +977,28 @@
 
 {#if sealInstallDialog}
 	<div class="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-4">
-		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
+		<div class="max-h-[85vh] w-full max-w-[364px] overflow-y-auto rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
 			<p class="text-lg font-semibold leading-tight">Опломбировка</p>
 			<div class="mt-3 space-y-2">
-				<button type="button" class="flex h-11 w-full items-center justify-between rounded-md border px-3 text-left text-sm" onclick={() => (sealPick = { field: 'place' })}>
-					<span class={sealPlace ? '' : 'text-muted-foreground'}>{sealPlace || 'Место пломбы'}</span>
-					<span class="text-muted-foreground">▾</span>
-				</button>
-				<button type="button" class="flex h-11 w-full items-center justify-between rounded-md border px-3 text-left text-sm" onclick={() => (sealPick = { field: 'type' })}>
-					<span class={sealType ? '' : 'text-muted-foreground'}>{sealType || 'Тип пломбы'}</span>
-					<span class="text-muted-foreground">▾</span>
-				</button>
-				<input bind:value={sealNumber} placeholder="Номер пломбы" class="h-11 w-full rounded-md border px-3 text-sm" />
+				{#each sealRows as row, i (i)}
+					<div class="rounded-lg border p-2">
+						<div class="flex gap-1">
+							<button type="button" class="flex h-10 flex-1 items-center justify-between rounded-md border px-2 text-left text-sm" onclick={() => (sealPick = { row: i, field: 'place' })}>
+								<span class={row.place ? '' : 'text-muted-foreground'}>{row.place || 'Место'}</span><span class="text-muted-foreground">▾</span>
+							</button>
+							<button type="button" class="flex h-10 flex-1 items-center justify-between rounded-md border px-2 text-left text-sm" onclick={() => (sealPick = { row: i, field: 'type' })}>
+								<span class={row.type ? '' : 'text-muted-foreground'}>{row.type || 'Тип'}</span><span class="text-muted-foreground">▾</span>
+							</button>
+						</div>
+						<input value={row.number} oninput={(e) => (sealRows[i] = { ...sealRows[i], number: e.currentTarget.value })} placeholder="Номер пломбы" class="mt-1 h-10 w-full rounded-md border px-2 text-sm" />
+						<button class="mt-1 text-xs text-red-600" onclick={() => (sealRows = sealRows.filter((_, idx) => idx !== i))}>Удалить</button>
+					</div>
+				{/each}
+				<button class="h-10 w-full rounded-lg border text-sm" onclick={() => (sealRows = [...sealRows, { place: '', type: '', number: '' }])}>Добавить пломбу</button>
 			</div>
 			<div class="mt-3 flex gap-2">
-				<button class="h-12 flex-1 rounded-lg border" onclick={() => (sealDialog = false)}>Отмена</button>
-				<button class="h-12 flex-1 rounded-lg border border-primary bg-primary text-base font-semibold text-primary-foreground" onclick={installSeal}>Установить</button>
+				<button class="h-12 flex-1 rounded-lg border" onclick={() => (sealInstallDialog = false)}>Отмена</button>
+				<button class="h-12 flex-1 rounded-lg border border-primary bg-primary text-base font-semibold text-primary-foreground" onclick={installSeal}>Готово</button>
 			</div>
 		</div>
 	</div>
