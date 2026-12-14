@@ -230,12 +230,26 @@
 		if (newVpuAdmitted) return task?.phase === '3' ? 'Допуск ПУ 3ф' : 'Допуск ПУ 1ф';
 		return '';
 	});
+	const NORM_BY_ID: Record<number, number> = { 1: 20, 2: 30, 10: 40, 11: 110, 12: 25, 32: 60, 33: 120, 34: 40, 36: 15, 37: 20, 45: 5, 47: 20, 48: 5 };
+	const isMkdObj = $derived(Boolean(mkd));
+	const bezuchet = $derived(isMkdObj && isFl ? 34 : isFl ? 32 : 33);
 	const normTotal = $derived.by(() => {
-		if (workShort) {
-			const found = baseWorks.find((b) => b.short === workShort);
-			if (found) return found.norm + alcor;
-		}
-		return (task?.norm ?? 0) + alcor;
+		const base = task?.norm ?? 0;
+		let repl = 0;
+		if (!addrFound) repl = Math.max(repl, 5);
+		if (!present) repl = Math.max(repl, 20);
+		if (!connected) repl = Math.max(repl, 20);
+		if (!inspection) repl = Math.max(repl, 5);
+		if (meterOffReason === 'ПУ отсутствует') repl = Math.max(repl, NORM_BY_ID[bezuchet]);
+		if (newVpuAdmitted || meterOffReason === 'Установлен новый ПУ') repl = Math.max(repl, task?.phase === '3' ? 110 : 40);
+		if (bypass) repl = Math.max(repl, NORM_BY_ID[bezuchet]);
+		if (!noDamage && damageReasons.some((r) => /(целостность|крышка|пломба)/i.test(r))) repl = Math.max(repl, NORM_BY_ID[bezuchet]);
+		if (!sealsOk) repl = Math.max(repl, NORM_BY_ID[bezuchet]);
+		let extra = alcor;
+		if (freeAccess) extra += 1;
+		if (restoreAccount) extra += 1;
+		if (bindingIncorrect) extra += 0;
+		return Math.max(base, repl) + extra;
 	});
 	const actTitle = $derived(actTypeManual || actShort);
 	const accountConfirmedPhoto = $derived(Boolean(photosByTag['Наличие учёта подтверждено']));
@@ -1105,6 +1119,7 @@
 				{/if}
 				<input bind:value={newVpuSerial} type="tel" inputmode="numeric" enterkeyhint="done" onkeydown={(e) => { if (e.key === 'Enter') void saveNewVpu(); }} placeholder="Номер ПУ" class="h-11 w-full rounded-md border px-3 text-sm" />
 			</div>
+			<button class="mt-3 flex h-12 w-full items-center justify-center rounded-lg border border-primary bg-primary text-base font-semibold text-primary-foreground" onclick={() => { (document.activeElement as HTMLElement | null)?.blur(); void saveNewVpu(); }}>Готово</button>
 
 		</div>
 	</div>
@@ -1139,20 +1154,24 @@
 
 {#if sealInstallDialog}
 	<div class="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-4">
-		<div class="max-h-[85vh] w-full max-w-[364px] overflow-y-auto rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
+		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
 			<p class="text-lg font-semibold leading-tight">Опломбировка</p>
 			<div class="mt-3 space-y-2">
 				{#each sealRows as row, i (i)}
 					<div class="rounded-lg border p-2">
-						<div class="space-y-2">
+						{#if i < sealRows.length - 1}
+							<div class="text-sm"><span class="text-muted-foreground">Пломба:</span> {row.place || '—'} · {row.type || '—'} · {row.number || '—'}</div>
+						{:else}
+							<div class="space-y-2">
 							<button type="button" class="flex h-10 w-full items-center justify-between rounded-md border px-2 text-left text-sm" onclick={() => (sealPick = { row: i, field: 'place' })}>
 								<span class={row.place ? '' : 'text-muted-foreground'}>{row.place || 'Место'}</span><span class="text-muted-foreground">▾</span>
 							</button>
 							<button type="button" class="flex h-10 w-full items-center justify-between rounded-md border px-2 text-left text-sm" onclick={() => (sealPick = { row: i, field: 'type' })}>
 								<span class={row.type ? '' : 'text-muted-foreground'}>{row.type || 'Тип'}</span><span class="text-muted-foreground">▾</span>
 							</button>
-						</div>
-						<input value={row.number} oninput={(e) => (sealRows[i] = { ...sealRows[i], number: e.currentTarget.value })} placeholder="Номер пломбы" class="mt-1 h-10 w-full rounded-md border px-2 text-sm" />
+							<input value={row.number} oninput={(e) => (sealRows[i] = { ...sealRows[i], number: e.currentTarget.value })} placeholder="Номер пломбы" class="h-10 w-full rounded-md border px-2 text-sm" />
+							</div>
+						{/if}
 					</div>
 				{/each}
 			</div>
