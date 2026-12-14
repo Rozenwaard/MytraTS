@@ -88,6 +88,8 @@
 	let sealType = $state('');
 	let sealNumber = $state('');
 	let sealPick = $state<{ field: 'place' | 'type' } | null>(null);
+	let newVpuDialog = $state(false);
+	let newVpuSerial = $state('');
 
 	const progressKey = () => `mytra.progress.${taskNumber}`;
 	function saveProgress() {
@@ -342,7 +344,7 @@
 	function setMeterMatches(v: boolean) {
 		meterMatches = v;
 		if (!v) meterOffDialog = true;
-		else meterOffReason = '';
+		else { if (meterOffReason) clearPhoto(meterOffReason); meterOffReason = ''; }
 	}
 	function setBypass(v: boolean) {
 		bypass = v;
@@ -353,16 +355,20 @@
 	function setNoDamage(v: boolean) {
 		noDamage = v;
 		if (!v) damageDialog = true;
-		else damageReasons = [];
+		else { damageReasons.forEach((r) => clearPhoto(r)); damageReasons = []; }
 	}
 	function setSealsOk(v: boolean) {
 		sealsOk = v;
 		if (!v) sealDialog = true;
-		else sealReason = '';
+		else { if (sealReason) clearPhoto(sealReason); sealReason = ''; }
 	}
 	function chooseMeterReason(r: string) {
 		meterOffReason = r;
 		meterOffDialog = false;
+		if (r === 'Установлен новый ПУ') {
+			newVpuDialog = true;
+			return;
+		}
 		if (!photosByTag[r]) void takeTagPhoto(r);
 	}
 	function toggleDamageReason(r: string) {
@@ -411,6 +417,12 @@
 	function setRestoreAccount(v: boolean) {
 		restoreAccount = v;
 		if (v) sealInstallDialog = true;
+	}
+
+	async function saveNewVpu() {
+		await takeTagPhoto('Новый ПУ');
+		if (!photosByTag['Новый ПУ']) return;
+		newVpuDialog = false;
 	}
 
 	async function installSeal() {
@@ -465,6 +477,8 @@
 			seal_place: sealPlace || undefined,
 			seal_type: sealType || undefined,
 			seal_number: sealNumber || undefined,
+			new_vpu_installed: newVpuDialog ? 'да' : undefined,
+			meter_serial_number: newVpuSerial || undefined,
 			...(geo ? { lat: geo.lat, lng: geo.lng, h3_res12: geo.h3_res12, satellites: geo.satellites, is_mock: geo.is_mock } : {}),
 			...(!addrFound || !present || !connected ? { pu_lat: puLat, pu_lng: puLng, pu_source: 'report' } : {})
 		};
@@ -577,7 +591,7 @@
 				<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (outcome = 'none')}><NotebookPen class="size-5" /></button>
 				<div class="flex min-w-0 flex-1 flex-col">
 					<span class="whitespace-nowrap text-left text-[16px] font-semibold">Невозможно провести проверку</span>
-					<span class="truncate text-center text-xs text-muted-foreground">{primaryReason}</span>
+					<span class="truncate text-left text-xs text-muted-foreground">{primaryReason}</span>
 				</div>
 				
 			</div>
@@ -703,22 +717,6 @@
 				</section>
 
 				{#if readingsDone && readingsConfirmed}
-					<div class="mt-2 rounded-xl border bg-card p-3">
-						<div class="relative z-0 rounded-lg border p-3">
-							<div class="mb-1 flex items-center justify-between">
-								<span class="text-sm font-semibold">Место ПУ</span>
-								{#if puLat != null && puLng != null}
-									<button class="text-sm text-primary" onclick={() => (pickerOpen = true)}>Уточнить</button>
-								{/if}
-							</div>
-							{#if puLat != null && puLng != null}
-								<PointMap lat={puLat} lng={puLng} color={puAdjusted ? '#FEA201' : '#22c55e'} />
-							{:else}
-								<div class="text-xs text-muted-foreground">Нет координат</div>
-							{/if}
-						</div>
-					</div>
-
 					<section class="mt-2 rounded-xl border bg-card">
 						<div class="border-b px-4 py-3 text-center text-base font-semibold">Акт</div>
 						<div class="p-3">
@@ -735,6 +733,22 @@
 							{#if actSkipped}<div class="mt-1 text-xs text-muted-foreground">Фото акта пропущено</div>{/if}
 						</div>
 					</section>
+					<div class="mt-2 rounded-xl border bg-card p-3">
+						<div class="relative z-0 rounded-lg border p-3">
+							<div class="mb-1 flex items-center justify-between">
+								<span class="text-sm font-semibold">Место ПУ</span>
+								{#if puLat != null && puLng != null}
+									<button class="text-sm text-primary" onclick={() => (pickerOpen = true)}>Уточнить</button>
+								{/if}
+							</div>
+							{#if puLat != null && puLng != null}
+								<PointMap lat={puLat} lng={puLng} color={puAdjusted ? '#FEA201' : '#22c55e'} />
+							{:else}
+								<div class="text-xs text-muted-foreground">Нет координат</div>
+							{/if}
+						</div>
+					</div>
+
 					<div class="mt-2 flex h-12 items-center justify-between rounded-lg border bg-muted px-3 text-sm">
 						<span class="font-semibold">Норматив</span>
 						<span class="text-muted-foreground">{task?.norm ?? 0}</span>
@@ -888,6 +902,21 @@
 		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
 			<p class="text-lg font-semibold leading-tight">Используйте бланк {task?.customer || 'РЛЭ'}</p>
 			<button class="mt-3 w-full rounded-lg border border-primary bg-primary px-3 py-3 text-base font-semibold text-primary-foreground" onclick={() => (bankAcknowledged = true)}>ОК</button>
+		</div>
+	</div>
+{/if}
+
+{#if newVpuDialog}
+	<div class="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-4">
+		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
+			<p class="text-lg font-semibold leading-tight">Установлен новый ПУ</p>
+			<div class="mt-3 space-y-2">
+				<input bind:value={newVpuSerial} placeholder="Номер нового ПУ" class="h-11 w-full rounded-md border px-3 text-sm" />
+			</div>
+			<div class="mt-3 flex gap-2">
+				<button class="h-12 flex-1 rounded-lg border" onclick={() => (newVpuDialog = false)}>Отмена</button>
+				<button class="h-12 flex-1 rounded-lg border border-primary bg-primary text-base font-semibold text-primary-foreground" onclick={saveNewVpu}>Фото и сохранить</button>
+			</div>
 		</div>
 	</div>
 {/if}
