@@ -91,6 +91,8 @@
 	let newVpuStep = $state<'ask' | 'deny' | 'admit' | null>(null);
 	let vpuType = $state('');
 	let newVpuAdmitted = $state(false);
+	let denyReasons = $state<string[]>([]);
+	let vpuTypeChosen = $state(false);
 	let newVpuSerial = $state('');
 
 	const progressKey = () => `mytra.progress.${taskNumber}`;
@@ -214,6 +216,7 @@
 		if (meterOffReason === 'Установлен новый ПУ') return 'допуска ПУ';
 		return 'проверки';
 	});
+	const actShort = $derived(actValue === 'несанкционированного вмешательства/подключения' ? 'НП/НВ' : actValue);
 	const accountConfirmedPhoto = $derived(Boolean(photosByTag['Наличие учёта подтверждено']));
 	const accountPhotos = $derived(
 		['Наличие учёта подтверждено', ...accountReasons].filter((t) => photosByTag[t])
@@ -364,8 +367,10 @@
 	}
 	function setBypass(v: boolean) {
 		bypass = v;
-		if (v && !photosByTag['Подключение в обход ПУ']) {
-			void takeTagPhoto('Подключение в обход ПУ');
+		if (v) {
+			if (!photosByTag['Подключение в обход ПУ']) void takeTagPhoto('Подключение в обход ПУ');
+		} else {
+			clearPhoto('Подключение в обход ПУ');
 		}
 	}
 	function setNoDamage(v: boolean) {
@@ -443,12 +448,29 @@
 	}
 
 	const DENY_REASONS = ['ПУ неисправен', 'Не соответствует ПП890', 'Истёк срок эксплуатации', 'Класс точности хуже 2.0', 'Не в реестре СИ'];
+	async function addSealRow() {
+		const row = sealRows[sealRows.length - 1];
+		if (row?.place) {
+			const tag = `Пломба ${row.place}`.trim();
+			if (!photosByTag[tag]) await takeTagPhoto(tag);
+		}
+		sealRows = [...sealRows, { place: '', type: '', number: '' }];
+	}
+
 	async function saveNewVpu() {
 		await takeTagPhoto('допущен новый пу');
 		if (!photosByTag['допущен новый пу']) return;
 		newVpuAdmitted = true;
 		newVpuStep = null;
 		sealInstallDialog = true;
+	}
+	function saveDeny() {
+		if (denyReasons.includes('ПУ неисправен')) damageDialog = true;
+		for (const r of denyReasons) {
+			if (r === 'ПУ неисправен') continue;
+			if (!photosByTag[r]) void takeTagPhoto(r);
+		}
+		newVpuStep = null;
 	}
 	function denyNewVpu(reason: string) {
 		if (reason === 'ПУ неисправен') {
@@ -758,7 +780,7 @@
 				{#if readingsDone && readingsConfirmed}
 					{#if actCollapsed}
 						<div class="mt-2 flex h-[52px] items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3">
-							<span class="text-[16px] font-semibold">Акт: {actValue || '—'}</span>
+							<span class="text-[16px] font-semibold">Акт: {actShort || '—'}</span>
 						</div>
 					{:else}
 					<section class="mt-2 rounded-xl border bg-card">
@@ -848,7 +870,7 @@
 					</button>
 				{/each}
 			</div>
-			<button class="mt-3 w-full rounded-lg border px-3 py-2 text-sm" onclick={() => { meterOffDialog = false; meterMatches = true; }}>Отмена</button>
+
 		</div>
 	</div>
 {/if}
@@ -983,9 +1005,13 @@
 			<p class="text-lg font-semibold leading-tight">Причина недопуска</p>
 			<div class="mt-3 space-y-1">
 				{#each DENY_REASONS as r (r)}
-					<button class="w-full rounded-lg border px-3 py-3 text-left text-sm" onclick={() => denyNewVpu(r)}>{r}</button>
+					<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {denyReasons.includes(r) ? 'border-red-300 bg-red-50' : ''}" onclick={() => (denyReasons = denyReasons.includes(r) ? denyReasons.filter((x) => x !== r) : [...denyReasons, r])} aria-pressed={denyReasons.includes(r)}>
+						<span>{r}</span>
+						<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {denyReasons.includes(r) ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {denyReasons.includes(r) ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
+					</button>
 				{/each}
 			</div>
+			<button class="mt-3 flex h-12 w-full items-center justify-center rounded-lg border border-primary bg-primary text-base font-semibold text-primary-foreground" onclick={saveDeny}>Готово</button>
 		</div>
 	</div>
 {/if}
@@ -995,20 +1021,17 @@
 		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
 			<p class="text-lg font-semibold leading-tight">Допуск нового ПУ</p>
 			<div class="mt-3 space-y-2">
-				<input bind:value={vpuType} placeholder="Тип ПУ" class="h-11 w-full rounded-md border px-3 text-sm" />
-				{#if vpuType.trim().length >= 2}
+				<input bind:value={vpuType} oninput={() => (vpuTypeChosen = false)} placeholder="Тип ПУ" class="h-11 w-full rounded-md border px-3 text-sm" />
+				{#if !vpuTypeChosen && vpuType.trim().length >= 2}
 					<div class="max-h-32 overflow-y-auto rounded-md border">
 						{#each models.filter((m) => m.model.toLowerCase().includes(vpuType.trim().toLowerCase())).slice(0, 5) as m (m.model)}
-							<button class="w-full border-b px-3 py-2 text-left text-sm last:border-b-0" onclick={() => (vpuType = m.model)}>{m.model}</button>
+							<button class="w-full border-b px-3 py-2 text-left text-sm last:border-b-0" onclick={() => { vpuType = m.model; vpuTypeChosen = true; }}>{m.model}</button>
 						{/each}
 					</div>
 				{/if}
-				<input bind:value={newVpuSerial} type="tel" inputmode="numeric" placeholder="Номер ПУ" class="h-11 w-full rounded-md border px-3 text-sm" />
+				<input bind:value={newVpuSerial} type="tel" inputmode="numeric" enterkeyhint="done" onkeydown={(e) => { if (e.key === 'Enter') void saveNewVpu(); }} placeholder="Номер ПУ" class="h-11 w-full rounded-md border px-3 text-sm" />
 			</div>
-			<div class="mt-3 flex gap-2">
-				<button class="h-12 flex-1 rounded-lg border" onclick={() => (newVpuStep = null)}>Отмена</button>
-				<button class="h-12 flex-1 rounded-lg border border-primary bg-primary text-base font-semibold text-primary-foreground" onclick={saveNewVpu}>Готово</button>
-			</div>
+
 		</div>
 	</div>
 {/if}
@@ -1047,23 +1070,21 @@
 			<div class="mt-3 space-y-2">
 				{#each sealRows as row, i (i)}
 					<div class="rounded-lg border p-2">
-						<div class="flex gap-1">
-							<button type="button" class="flex h-10 flex-1 items-center justify-between rounded-md border px-2 text-left text-sm" onclick={() => (sealPick = { row: i, field: 'place' })}>
+						<div class="space-y-2">
+							<button type="button" class="flex h-10 w-full items-center justify-between rounded-md border px-2 text-left text-sm" onclick={() => (sealPick = { row: i, field: 'place' })}>
 								<span class={row.place ? '' : 'text-muted-foreground'}>{row.place || 'Место'}</span><span class="text-muted-foreground">▾</span>
 							</button>
-							<button type="button" class="flex h-10 flex-1 items-center justify-between rounded-md border px-2 text-left text-sm" onclick={() => (sealPick = { row: i, field: 'type' })}>
+							<button type="button" class="flex h-10 w-full items-center justify-between rounded-md border px-2 text-left text-sm" onclick={() => (sealPick = { row: i, field: 'type' })}>
 								<span class={row.type ? '' : 'text-muted-foreground'}>{row.type || 'Тип'}</span><span class="text-muted-foreground">▾</span>
 							</button>
 						</div>
 						<input value={row.number} oninput={(e) => (sealRows[i] = { ...sealRows[i], number: e.currentTarget.value })} placeholder="Номер пломбы" class="mt-1 h-10 w-full rounded-md border px-2 text-sm" />
-						<button class="mt-1 text-xs text-red-600" onclick={() => (sealRows = sealRows.filter((_, idx) => idx !== i))}>Удалить</button>
 					</div>
 				{/each}
-				<button class="h-10 w-full rounded-lg border text-sm" onclick={() => (sealRows = [...sealRows, { place: '', type: '', number: '' }])}>Добавить пломбу</button>
 			</div>
-			<div class="mt-3 flex gap-2">
-				<button class="h-12 flex-1 rounded-lg border" onclick={() => (sealInstallDialog = false)}>Отмена</button>
-				<button class="h-12 flex-1 rounded-lg border border-primary bg-primary text-base font-semibold text-primary-foreground" onclick={installSeal}>Готово</button>
+			<div class="mt-3 space-y-2">
+				<button class="h-12 w-full rounded-lg border text-base" onclick={addSealRow}>Ещё пломба</button>
+				<button class="h-12 w-full rounded-lg border border-primary bg-primary text-base font-semibold text-primary-foreground" onclick={installSeal}>Готово</button>
 			</div>
 		</div>
 	</div>
