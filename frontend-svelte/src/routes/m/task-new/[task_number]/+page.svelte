@@ -88,6 +88,7 @@
 	let sealType = $state('');
 	let sealNumber = $state('');
 	let sealPick = $state<{ field: 'place' | 'type' } | null>(null);
+	let sealPhase = $state<{ short: string } | null>(null);
 	let newVpuDialog = $state(false);
 	let newVpuSerial = $state('');
 
@@ -906,6 +907,19 @@
 	</div>
 {/if}
 
+{#if sealPhase}
+	<div class="fixed inset-0 z-[95] flex items-center justify-center bg-black/40 p-4">
+		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
+			<p class="text-lg font-semibold leading-tight">{sealPhase.short} — фаза</p>
+			<div class="mt-3 space-y-1">
+				{#each ['А', 'В', 'С'] as ph (ph)}
+					<button class="w-full rounded-lg border px-3 py-2 text-left text-sm" onclick={() => { sealPlace = `${sealPhase ? sealPhase.short : ''} фаза ${ph}`; sealPhase = null; }}>Фаза {ph}</button>
+				{/each}
+			</div>
+		</div>
+	</div>
+{/if}
+
 {#if newVpuDialog}
 	<div class="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-4">
 		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
@@ -927,10 +941,21 @@
 			<p class="text-lg font-semibold leading-tight">{sealPick.field === 'place' ? 'Место пломбы' : 'Тип пломбы'}</p>
 			<div class="mt-3 max-h-64 space-y-1 overflow-y-auto">
 				{#each (sealPick.field === 'place' ? dicts?.seal_place : dicts?.seal_type) ?? [] as o (o.code)}
-					<button class="w-full rounded-lg border px-3 py-2 text-left text-sm" onclick={() => { if (sealPick && sealPick.field === 'place') sealPlace = o.title; else sealType = o.title; sealPick = null; }}>{o.title}</button>
+					<button class="w-full rounded-lg border px-3 py-2 text-left text-sm" onclick={() => {
+						if (sealPick && sealPick.field === 'place') {
+							if (o.title.startsWith('Трансформатор')) {
+								sealPhase = { short: o.title.includes('тока') ? 'ТТ' : 'ТН' };
+								sealPick = null;
+								return;
+							}
+							sealPlace = o.title;
+						} else {
+							sealType = o.title;
+						}
+						sealPick = null;
+					}}>{o.title.startsWith('Трансформатор') ? (o.title.includes('тока') ? 'ТТ' : 'ТН') : o.title}</button>
 				{/each}
 			</div>
-			<button class="mt-3 w-full rounded-lg border px-3 py-2 text-sm" onclick={() => (sealPick = null)}>Отмена</button>
 		</div>
 	</div>
 {/if}
