@@ -725,13 +725,13 @@
 				</div>
 			</section>
 		{:else if outcome === 'ready'}
-			<div class="flex h-14 items-center gap-2 rounded-lg border border-green-300 bg-green-50 text-slate-900 px-3">
+			<div class="flex h-14 items-center gap-2 rounded-lg border border-green-300 bg-green-50 text-slate-900 px-3" transition:slide={{ duration: 180 }}>
 				<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (outcome = 'none')}><NotebookPen class="size-5" /></button>
 				<span class="flex-1 whitespace-nowrap text-left text-[16px] font-semibold">Объект готов к проверке</span>
 				
 			</div>
 		{:else}
-			<div class="flex min-h-14 items-center gap-2 rounded-lg border border-red-300 bg-red-50 text-slate-900 px-3 py-1.5">
+			<div class="flex min-h-14 items-center gap-2 rounded-lg border border-red-300 bg-red-50 text-slate-900 px-3 py-1.5" transition:slide={{ duration: 180 }}>
 				<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (outcome = 'none')}><NotebookPen class="size-5" /></button>
 				<div class="flex min-w-0 flex-1 flex-col">
 					<span class="whitespace-nowrap text-left text-[16px] font-semibold">Невозможно провести проверку</span>
