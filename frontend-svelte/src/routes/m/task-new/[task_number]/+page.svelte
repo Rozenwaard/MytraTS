@@ -12,7 +12,7 @@
 	import { fetchPhotoBlobUrl } from '$lib/mobile/photo-upload';
 	import { CameraStream } from '$lib/mobile/camera';
 	import { getPosition, warmPosition } from '$lib/mobile/geo';
-	import { addDoneTask } from '$lib/mobile/doneCache';
+	import { addDoneTask, removeDoneTask } from '$lib/mobile/doneCache';
 	import {
 		cacheLocalPhoto,
 		clearLocalPhotosForTask,
@@ -48,6 +48,9 @@
 	let mkd = $state(false);
 	let inOperation = $state(true);
 	let domestic = $state(true);
+	let inOperationTouched = $state(false);
+	let domesticTouched = $state(false);
+	let normOpen = $state(false);
 
 	// Диалог для «Осмотр ПУ возможен» офф.
 	let offDialog = $state(false);
@@ -149,12 +152,13 @@
 			localStorage.setItem(progressKey(), JSON.stringify({
 				clientOpId,
 				addrFound, present, connected, inspection, mkd, inOperation, domestic,
+				inOperationTouched, domesticTouched,
 				noAccess, highPu, outcome, meterMatches, bypass, noDamage, sealsOk, freeAccess,
 				bindingIncorrect, restoreAccount, sealReasons, denyReasons, newVpuAdmitted,
 				meterOffReason, damageReasons, sealReason, accountOutcome,
 				instrViolation, instrType, instrPhase, instrCoeff, instrCollapsed, instrSealDone,
 				coExecutor,
-				bankAcknowledged, readingsCount, readingsValues, readingIdx, readingVal, readingsConfirmed,
+				bankAcknowledged, readingsCount, readingsValues, readingIdx, readingVal, readingOpen, readingsConfirmed,
 				photosByTag: persistedPhotos()
 			}));
 		} catch {
@@ -174,6 +178,8 @@
 			if (typeof p.mkd === 'boolean') mkd = p.mkd;
 			if (typeof p.inOperation === 'boolean') inOperation = p.inOperation;
 			if (typeof p.domestic === 'boolean') domestic = p.domestic;
+			if (typeof p.inOperationTouched === 'boolean') inOperationTouched = p.inOperationTouched;
+			if (typeof p.domesticTouched === 'boolean') domesticTouched = p.domesticTouched;
 			if (typeof p.noAccess === 'boolean') noAccess = p.noAccess;
 			if (typeof p.highPu === 'boolean') highPu = p.highPu;
 			if (p.outcome === 'ready' || p.outcome === 'impossible') outcome = p.outcome;
@@ -204,6 +210,7 @@
 			if (Array.isArray(p.readingsValues)) readingsValues = p.readingsValues;
 			if (typeof p.readingIdx === 'number') readingIdx = p.readingIdx;
 			if (typeof p.readingVal === 'string') readingVal = p.readingVal;
+			if (typeof p.readingOpen === 'boolean') readingOpen = p.readingOpen;
 			if (typeof p.readingsConfirmed === 'boolean') readingsConfirmed = p.readingsConfirmed;
 			if (p.photosByTag && typeof p.photosByTag === 'object') {
 				const restored: Record<string, TakenPhoto> = {};
@@ -266,7 +273,10 @@
 	const baseNorm = $derived(
 		baseWorks.find((b) => b.short === resolvedShort)?.norm ?? task?.norm ?? 0
 	);
-	const needCoExecutor = $derived(resolvedPhase === '3ф');
+	const needCoExecutor = $derived(
+		resolvedPhase === '3ф' &&
+			(isInstrumental || /^Допуск ПУ/i.test(task?.work_type ?? '') || newPuSelected || newVpuAdmitted)
+	);
 	const coExecutorReady = $derived(!needCoExecutor || !!coExecutor);
 
 	// Причины (для БД — все; для резюме — первая).
@@ -390,37 +400,101 @@
 	const NORM_BY_ID: Record<number, number> = { 1: 20, 2: 30, 10: 40, 11: 110, 12: 25, 32: 60, 33: 120, 34: 40, 36: 15, 37: 20, 45: 5, 47: 20, 48: 5 };
 	const isMkdObj = $derived(Boolean(mkd));
 	const bezuchet = $derived(isMkdObj && isFl ? 34 : isFl ? 32 : 33);
-	const normTotal = $derived.by(() => {
+	const normCalc = $derived.by(() => {
+		const parts: { label: string; value: number }[] = [];
 		const base = baseNorm;
+		parts.push({ label: `База: ${resolvedShort || task?.work_type || '—'}`, value: base });
 		let repl = 0;
-		if (!addrFound) repl = Math.max(repl, NORM_BY_ID[48]);
-		if (!present) repl = Math.max(repl, NORM_BY_ID[47]);
-		if (!connected) repl = Math.max(repl, NORM_BY_ID[isRo ? 12 : 37]);
-		if (!inspection) repl = Math.max(repl, NORM_BY_ID[45]);
-		if (meterOffReason === 'ПУ отсутствует') repl = Math.max(repl, NORM_BY_ID[bezuchet]);
-		if (newVpuAdmitted || newPuSelected) {
-			repl = Math.max(repl, resolvedPhase === '3ф' ? NORM_BY_ID[11] : NORM_BY_ID[10]);
+		const addRepl = (label: string, value: number) => {
+			if (value > 0) parts.push({ label: `Замена: ${label}`, value });
+			repl = Math.max(repl, value);
+		};
+		if (!addrFound) addRepl('Адрес не найден', NORM_BY_ID[48]);
+		if (!present) addRepl('Объект отсутствует', NORM_BY_ID[47]);
+		if (!connected) addRepl(isRo ? 'Объект отключен (Проверка РО)' : 'Объект отключен', NORM_BY_ID[isRo ? 12 : 37]);
+		if (!inspection) {
+			const label = noAccess
+				? 'Нет доступа'
+				: highPu
+					? 'ПУ на высоте'
+					: vpuNoRemote
+						? 'ВПУ без пульта'
+						: 'Осмотр ПУ невозможен';
+			addRepl(label, NORM_BY_ID[45]);
 		}
-		if (bypass) repl = Math.max(repl, NORM_BY_ID[bezuchet]);
+		if (meterOffReason === 'ПУ отсутствует') addRepl('ПУ отсутствует', NORM_BY_ID[bezuchet]);
+		if (newVpuAdmitted || newPuSelected) {
+			addRepl('Установлен новый ПУ', resolvedPhase === '3ф' ? NORM_BY_ID[11] : NORM_BY_ID[10]);
+		}
+		if (bypass) addRepl('Подключение в обход ПУ', NORM_BY_ID[bezuchet]);
 		if (!noDamage) {
 			if (damageReasons.some((r) => INTERVENTION_DAMAGE.has(r))) {
-				repl = Math.max(repl, NORM_BY_ID[bezuchet]);
+				addRepl('Повреждение ПУ', NORM_BY_ID[bezuchet]);
 			}
 			if (damageReasons.some((r) => FAULT_DAMAGE.has(r))) {
 				const faultShort = task?.task_type === 'Плановый' ? 'Массовое КСП' : 'Штучное КСП';
-				repl = Math.max(repl, baseWorks.find((b) => b.short === faultShort)?.norm ?? NORM_BY_ID[faultShort === 'Массовое КСП' ? 1 : 2]);
+				addRepl(
+					'Неисправность ПУ',
+					baseWorks.find((b) => b.short === faultShort)?.norm ??
+						NORM_BY_ID[faultShort === 'Массовое КСП' ? 1 : 2]
+				);
 			}
 		}
-		if (!sealsOk) repl = Math.max(repl, NORM_BY_ID[bezuchet]);
-		let extra = alcor;
-		if (mkd) extra += barNorm('mkd');
-		if (inOperation) extra += barNorm('in_operation');
-		if (domestic) extra += barNorm('domestic');
-		if (!freeAccess) extra += barNorm('perimeter');
-		if (!isInstrumental && meterMatches && restoreAccount) extra += barNorm('restore_account');
-		if (bindingIncorrect) extra += barNorm('binding_incorrect');
-		return Math.max(base, repl) + extra;
+		if (!sealsOk) addRepl('Повреждения пломб', NORM_BY_ID[bezuchet]);
+
+		let extra = 0;
+		if (alcor) {
+			parts.push({ label: 'Алькор', value: alcor });
+			extra += alcor;
+		}
+		if (mkd) {
+			const v = barNorm('mkd');
+			if (v) {
+				parts.push({ label: 'Сети МКД', value: v });
+				extra += v;
+			}
+		}
+		// Дефолтные «он» сами по себе норматив не дают: считаем только ручное
+		// переключение, которое не отменили обратно.
+		if (inOperation && inOperationTouched) {
+			const v = barNorm('in_operation');
+			if (v) {
+				parts.push({ label: 'Эксплуатируется', value: v });
+				extra += v;
+			}
+		}
+		if (isFl && domestic && domesticTouched) {
+			const v = barNorm('domestic');
+			if (v) {
+				parts.push({ label: 'Бытовое назначение', value: v });
+				extra += v;
+			}
+		}
+		if (!freeAccess) {
+			const v = barNorm('perimeter');
+			if (v) {
+				parts.push({ label: 'ПУ в периметре потребителя', value: v });
+				extra += v;
+			}
+		}
+		if (!isInstrumental && meterMatches && restoreAccount) {
+			const v = barNorm('restore_account');
+			if (v) {
+				parts.push({ label: 'Восстановить учёт', value: v });
+				extra += v;
+			}
+		}
+		if (bindingIncorrect) {
+			const v = barNorm('binding_incorrect');
+			if (v) {
+				parts.push({ label: 'Некорректная привязка', value: v });
+				extra += v;
+			}
+		}
+		return { total: Math.max(base, repl) + extra, parts };
 	});
+	const normTotal = $derived(normCalc.total);
+	const normBreakdown = $derived(normCalc.parts);
 	const actTitle = $derived.by(() => {
 		if (actTypeManual) {
 			if (isInstrumental && instrViolation && !/неучтённого потребления/i.test(actTypeManual)) {
@@ -509,6 +583,9 @@
 	}
 
 	function photoStillNeeded(tag: string): boolean {
+		// Эти два тега есть и в повреждениях ПУ, и в «Пломбы повреждены» —
+		// проверяем оба списка, иначе выбор опции пломбы молча пропускает камеру.
+		if (SEAL_OPTIONS.includes(tag)) return sealReasons.includes(tag) || damageReasons.includes(tag);
 		if (DAMAGE_OPTIONS.includes(tag)) return damageReasons.includes(tag);
 		if (tag === 'Подключение в обход ПУ') return bypass;
 		if (tag === 'Наличие учёта подтверждено') return false;
@@ -631,10 +708,12 @@
 	}
 	function setInOperation(v: boolean) {
 		inOperation = v;
+		inOperationTouched = true;
 		if (!v) { if (!photosByTag['Не эксплуатируется']) void takeTagPhoto('Не эксплуатируется'); } else clearPhoto('Не эксплуатируется');
 	}
 	function setDomestic(v: boolean) {
 		domestic = v;
+		domesticTouched = true;
 		if (!v) {
 			if (isFl && !photosByTag['Коммерческое назначение']) void takeTagPhoto('Коммерческое назначение');
 		} else {
@@ -653,11 +732,9 @@
 	}
 
 	async function saveSealReasons() {
-		const reasons = [...sealReasons];
 		sealDialog = false;
-		if (reasons.length > 0 && !photosByTag[reasons[0]]) await takeTagPhoto(reasons[0]);
-		sealReason = reasons[0] ?? '';
-		sealsOk = reasons.length === 0;
+		sealReason = sealReasons[0] ?? '';
+		sealsOk = sealReasons.length === 0;
 	}
 
 	function closeDialog() {
@@ -708,6 +785,17 @@
 			newVpuStep = null;
 			newVpuSerial = '';
 			vpuType = '';
+			// При возврате в «ПУ соответствует» ветка нового ПУ/пломб должна полностью исчезнуть.
+			for (const tag of Object.keys(photosByTag)) {
+				if (tag === 'Пломба' || tag.startsWith('Пломба ') || SEAL_OPTIONS.includes(tag)) clearPhoto(tag);
+			}
+			sealRows = [{ place: '', type: '', number: '' }];
+			sealReasons = [];
+			sealReason = '';
+			sealsOk = true;
+			sealDialog = false;
+			sealInstallDialog = false;
+			clearAccountFailurePhotos();
 		}
 	}
 	function setBypass(v: boolean) {
@@ -755,6 +843,12 @@
 		sealReason = r;
 		sealDialog = false;
 		if (!photosByTag[r]) void takeTagPhoto(r);
+	}
+	function toggleSealReason(r: string) {
+		const selecting = !sealReasons.includes(r);
+		sealReasons = selecting ? [...sealReasons, r] : sealReasons.filter((x) => x !== r);
+		if (selecting) void takeTagPhoto(r);
+		else clearPhoto(r);
 	}
 	async function accountContinue() {
 		if (accountViolation) {
@@ -887,16 +981,27 @@
 	}
 
 	async function saveReading() {
-		if (!readingVal.trim()) return;
-		const tag = `Показания тариф ${readingIdx + 1}`;
+		const idx = readingIdx;
+		const val = readingVal.trim();
+		if (!val) return;
+		// Сначала фиксируем черновик: если WebView переживёт камеру/перезапуск,
+		// введённое значение и открытый диалог не потеряются.
+		saveProgress();
+		const tag = `Показания тариф ${idx + 1}`;
 		await takeTagPhoto(tag);
 		if (!photosByTag[tag]) return;
 		const v = [...readingsValues];
-		v[readingIdx] = readingVal.trim();
+		v[idx] = val;
 		readingsValues = v;
+		saveProgress();
 		readingOpen = false;
 		readingIdx = 0;
 		readingVal = '';
+	}
+	function cancelReading() {
+		readingOpen = false;
+		readingVal = '';
+		saveProgress();
 	}
 
 	async function submitReport() {
@@ -924,7 +1029,7 @@
 			object_detected: addrFound ? 'да' : 'нет',
 			object_present: present ? 'да' : 'нет',
 			object_in_operation: inOperation ? 'да' : 'нет',
-			object_purpose: domestic ? 'Бытовое' : 'Небытовое',
+			...(isFl ? { object_purpose: domestic ? 'Бытовое' : 'Небытовое' } : {}),
 			is_connected: connected ? 'да' : 'нет',
 			connected_to_mkd: mkd ? 'да' : 'нет',
 			inspection_admitted: inspection ? 'да' : 'нет',
@@ -938,9 +1043,7 @@
 			seals_ok: sealsOk ? 'да' : 'нет',
 			...(damageReasons.length ? { damage_reasons: damageReasons.join('; ') } : {}),
 			...(sealReasons.length ? { seal_reasons: sealReasons.join('; ') } : {}),
-			...(!isInstrumental
-				? { restore_account: meterMatches && restoreAccount ? 'да' : 'нет' }
-				: {}),
+			...(!isInstrumental && meterMatches && restoreAccount ? { restore_account: 'да' } : {}),
 			binding_incorrect: bindingIncorrect ? 'да' : 'нет',
 			...(meterOffReason === 'ПУ отсутствует' ? { meter_absent: 'да' } : {}),
 			...(newPuSelected || newVpuAdmitted ? { new_vpu_installed: 'да' } : {}),
@@ -972,7 +1075,9 @@
 						instrumental_coefficient: instrCoeff || undefined
 					}
 				: {}),
-			seals_json: JSON.stringify(sealRows.filter((r) => r.place || r.number || r.type)),
+			...(sealRows.some((r) => r.place || r.number || r.type)
+				? { seals_json: JSON.stringify(sealRows.filter((r) => r.place || r.number || r.type)) }
+				: {}),
 			seal_place: sealRows[0]?.place || undefined,
 			seal_type: sealRows[0]?.type || undefined,
 			seal_number: sealRows[0]?.number || undefined,
@@ -986,14 +1091,14 @@
 		if (typeof navigator !== 'undefined' && navigator.onLine === false) {
 			// Офлайн: отчёт в очередь; фото уже в своей очереди и уйдут раньше отчёта.
 			await enqueueReport(payload);
-			addDoneTask(task, normTotal, actPhotoMissing);
+			if (outcome === 'ready') addDoneTask(task, normTotal, actPhotoMissing); else removeDoneTask(taskNumber);
 			clearProgress();
 			await goto('/m/tasks');
 			return;
 		}
 		try {
 			await mobileApi('/api/m/1/reports', { method: 'POST', body: JSON.stringify(payload) });
-			addDoneTask(task, normTotal, actPhotoMissing);
+			if (outcome === 'ready') addDoneTask(task, normTotal, actPhotoMissing); else removeDoneTask(taskNumber);
 			clearProgress();
 			await goto('/m/tasks');
 		} catch (e) {
@@ -1004,7 +1109,7 @@
 			} else {
 				// Сетевая ошибка — не теряем отчёт: кладём в офлайн-очередь.
 				await enqueueReport(payload);
-				addDoneTask(task, normTotal, actPhotoMissing);
+				if (outcome === 'ready') addDoneTask(task, normTotal, actPhotoMissing); else removeDoneTask(taskNumber);
 				clearProgress();
 				await goto('/m/tasks');
 			}
@@ -1036,6 +1141,30 @@
 	{/if}
 {/snippet}
 
+{#snippet normBar()}
+	<button
+		type="button"
+		class="mt-2 flex h-12 w-full items-center justify-between rounded-lg border bg-muted px-3 text-sm"
+		onclick={() => (normOpen = !normOpen)}
+		aria-expanded={normOpen}
+	>
+		<span class="font-semibold">Норматив</span>
+		<span class="text-muted-foreground">{normTotal}</span>
+	</button>
+	{#if normOpen}
+		<div class="rounded-b-lg border border-t-0 bg-muted/50 px-3 py-2 text-xs" transition:slide={{ duration: 180 }}>
+			<div class="space-y-1">
+				{#each normBreakdown as part}
+					<div class="flex items-center justify-between gap-3">
+						<span>{part.label}</span>
+						<span class="font-medium">{part.value}</span>
+					</div>
+				{/each}
+			</div>
+		</div>
+	{/if}
+{/snippet}
+
 <div class="p-4 pb-28">
 	{#if !task}
 		<div class="text-sm text-muted-foreground">{error || 'Загрузка…'}</div>
@@ -1060,7 +1189,7 @@
 
 		<!-- Этап: Состояние объекта -->
 		{#if outcome === 'none'}
-			<section class="rounded-xl border bg-card">
+			<section class="rounded-xl border bg-card" transition:slide={{ duration: 180 }}>
 				<div class="border-b px-4 py-3 text-center text-base font-semibold">Статус объекта</div>
 				<div class="p-3">
 					<div class="space-y-2">
@@ -1106,12 +1235,14 @@
 									<span class="inline-block size-4 rounded-full bg-white shadow {inOperation ? 'translate-x-4' : 'translate-x-0.5'}"></span>
 								</span>
 							</button>
-							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight" onclick={() => setDomestic(!domestic)} aria-pressed={domestic}>
-								<span>Бытовое назначение</span>
-								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {domestic ? 'bg-[#85956e]' : 'bg-slate-300'}">
-									<span class="inline-block size-4 rounded-full bg-white shadow {domestic ? 'translate-x-4' : 'translate-x-0.5'}"></span>
-								</span>
-							</button>
+							{#if isFl}
+								<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight" onclick={() => setDomestic(!domestic)} aria-pressed={domestic}>
+									<span>Бытовое назначение</span>
+									<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {domestic ? 'bg-[#85956e]' : 'bg-slate-300'}">
+										<span class="inline-block size-4 rounded-full bg-white shadow {domestic ? 'translate-x-4' : 'translate-x-0.5'}"></span>
+									</span>
+								</button>
+							{/if}
 						</div>
 					</div>
 
@@ -1163,10 +1294,7 @@
 					<span class="text-muted-foreground">{actValue}</span>
 				</div>
 			{/if}
-			<div class="mt-2 flex h-12 items-center justify-between rounded-lg border bg-muted px-3 text-sm">
-				<span class="font-semibold">Норматив</span>
-				<span class="text-muted-foreground">{normTotal}</span>
-			</div>
+			{@render normBar()}
 
 			{@render coExecutorForm()}
 
@@ -1372,10 +1500,7 @@
 						</div>
 					</div>
 
-					<div class="mt-2 flex h-12 items-center justify-between rounded-lg border bg-muted px-3 text-sm">
-						<span class="font-semibold">Норматив</span>
-						<span class="text-muted-foreground">{normTotal}</span>
-					</div>
+					{@render normBar()}
 
 					{@render coExecutorForm()}
 
@@ -1428,6 +1553,7 @@
 					</button>
 				{/each}
 			</div>
+			<button class="mt-3 w-full rounded-lg border px-3 py-3 text-base" onclick={() => { meterOffDialog = false; setMeterMatches(true); }}>Отмена</button>
 
 		</div>
 	</div>
@@ -1453,7 +1579,7 @@
 			<p class="text-lg font-semibold leading-tight">Пломбы повреждены</p>
 			<div class="mt-3 space-y-1">
 				{#each SEAL_OPTIONS as r (r)}
-					<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {sealReasons.includes(r) ? 'border-red-300 bg-red-50' : ''}" onclick={() => (sealReasons = sealReasons.includes(r) ? sealReasons.filter((x) => x !== r) : [...sealReasons, r])} aria-pressed={sealReasons.includes(r)}>
+					<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {sealReasons.includes(r) ? 'border-red-300 bg-red-50' : ''}" onclick={() => toggleSealReason(r)} aria-pressed={sealReasons.includes(r)}>
 						<span>{r}</span>
 						<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {sealReasons.includes(r) ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {sealReasons.includes(r) ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
 					</button>
@@ -1520,7 +1646,7 @@
 	<div class="fixed inset-0 z-[3000] flex flex-col bg-black/95">
 		{#if galleryIdx == null}
 			{#if galleryTags.length === 0}
-				<p class="px-4 text-sm text-white/70">Фото пока нет.</p>
+				<p class="fixed top-8 left-1/2 -translate-x-1/2 text-[17px] text-white/70">Фото пока нет.</p>
 			{:else}
 				<div class="flex-1 overflow-y-auto px-4 pb-24">
 					<div class="grid grid-cols-2 gap-4">
@@ -1728,7 +1854,7 @@
 			<p class="text-lg font-semibold leading-tight">Показания · тариф {readingIdx + 1}</p>
 			<input bind:value={readingVal} type="tel" inputmode="numeric" pattern="[0-9]*" class="mt-3 h-12 w-full rounded-md border px-3 text-lg" placeholder="Введите показание" />
 			<div class="mt-3 flex gap-2">
-				<button class="h-12 flex-1 rounded-lg border" onclick={() => (readingOpen = false)}>Отмена</button>
+				<button class="h-12 flex-1 rounded-lg border" onclick={cancelReading}>Отмена</button>
 				<button class="h-12 flex-1 rounded-lg border border-primary bg-primary text-base font-semibold text-primary-foreground" onclick={saveReading}>Далее</button>
 			</div>
 		</div>

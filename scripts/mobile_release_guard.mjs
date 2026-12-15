@@ -19,6 +19,9 @@ const mapPack = read('frontend-svelte/src/lib/mobile/map-pack.ts');
 const newCard = read('frontend-svelte/src/routes/m/task-new/[task_number]/+page.svelte');
 const oldCard = read('frontend-svelte/src/routes/m/task/[task_number]/+page.svelte');
 const reportPage = read('frontend-svelte/src/routes/m/report/[task_number]/+page.svelte');
+const calendarPage = read('frontend-svelte/src/routes/m/calendar/+page.svelte');
+const doneCache = read('frontend-svelte/src/lib/mobile/doneCache.ts');
+const cameraKt = read('frontend-svelte/android/app/src/main/java/ru/mytra/rks/CameraStreamPlugin.kt');
 
 check(
 	'Фото в APK: нативный multipart через CapacitorHttp',
@@ -98,6 +101,72 @@ check(
 		newCard.includes('hydratePhotosFromCache') &&
 		newCard.includes('cacheLocalPhoto'),
 	'фото должны кэшироваться в IndexedDB и восстанавливаться в галерее без сети'
+);
+check(
+	'Соисполнитель: только 3ф-Допуск/ИП и сценарий нового ПУ',
+	newCard.includes('resolvedPhase === \'3ф\' &&') &&
+		newCard.includes('/^Допуск ПУ/i') &&
+		newCard.includes('newPuSelected || newVpuAdmitted') &&
+		!newCard.includes('const needCoExecutor = $derived(resolvedPhase === \'3ф\');'),
+	'обычная 3ф-Проверка не должна показывать форму соисполнителя'
+);
+check(
+	'restore_account: NULL при неактивном свиче, ЮЛ без бытового назначения',
+	newCard.includes("!isInstrumental && meterMatches && restoreAccount ? { restore_account: 'да' }") &&
+		!newCard.includes("restore_account: meterMatches && restoreAccount ? 'да' : 'нет'") &&
+		newCard.includes('...(isFl ? { object_purpose:') &&
+		newCard.includes('{#if isFl}'),
+	'неактивный restore_account не должен уходить как «нет»; object_purpose не нужен для ЮЛ'
+);
+check(
+	'Галерея/статус объекта: позиция пустой галереи и анимация',
+	newCard.includes('fixed top-8 left-1/2 -translate-x-1/2 text-[17px]') &&
+		newCard.includes('<!-- Этап: Состояние объекта -->') &&
+		newCard.includes('transition:slide={{ duration: 180 }}'),
+	'пустая галерея должна быть по центру сверху; статус объекта должен сворачиваться с анимацией'
+);
+check(
+	'Ватермарка: MYTRA во всех углах, шрифт -10%',
+	(cameraKt.match(/"MYTRA"/g) || []).length >= 4 && !cameraKt.includes('"GO"') && cameraKt.includes('* 0.9f'),
+	'в водяном знаке не должно остаться GO; размер шрифта уменьшен на 10%'
+);
+check(
+	'Пломбы: фото по опциям, сброс при возврате ПУ в соответствие, «Отмена» в ПУ',
+	newCard.includes('toggleSealReason') &&
+		newCard.includes('if (SEAL_OPTIONS.includes(tag)) return sealReasons.includes(tag) || damageReasons.includes(tag);') &&
+		newCard.includes('tag.startsWith(\'Пломба \')') &&
+		newCard.includes('sealRows = [{ place: \'\', type: \'\', number: \'\' }]') &&
+		newCard.includes('meterOffDialog = false; setMeterMatches(true);'),
+	'опции пломб должны вызывать фото; возврат ПУ в он должен сбрасывать пломбы; в диалоге ПУ нужна отмена'
+);
+check(
+	'Норматив: раскрытие с расшифровкой и только ручные переключения',
+	newCard.includes('{#snippet normBar()}') &&
+		newCard.includes('normBreakdown') &&
+		newCard.includes('inOperationTouched') &&
+		newCard.includes('domesticTouched'),
+	'бар норматива должен раскрываться; дефолтные синие свичи не должны добавлять норматив без переключения'
+);
+check(
+	'Возврат из карточки отчёта в список работ дня',
+	reportPage.includes('backToDayReports') &&
+		reportPage.includes('/m/calendar?day=') &&
+		calendarPage.includes("searchParams.get('day')") &&
+		calendarPage.includes('id="day-reports"'),
+	'кнопка «Назад» внизу должна открывать календарь с днём и списком отчётов'
+);
+check(
+	'Фото в отчёте: кружки загрузки вместо пустых иконок',
+	reportPage.includes('animate-spin') && reportPage.includes('Загрузка фото'),
+	'пока photoSrc не загружен, в плитке должен быть анимированный кружок'
+);
+check(
+	'Недопуски не попадают в выполненные; показания сохраняются до камеры',
+	newCard.includes('if (outcome === \'ready\') addDoneTask') &&
+		newCard.includes('removeDoneTask') &&
+		newCard.includes('const idx = readingIdx;') &&
+		/async function saveReading\(\)[\s\S]*?saveProgress\(\)/.test(newCard),
+	'недопуск не должен добавляться в doneCache; saveReading должен фиксировать индекс и черновик'
 );
 
 let failed = 0;

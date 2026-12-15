@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { onMount, tick } from 'svelte';
 	import { getToken } from '$lib/mobile/auth.svelte';
 	import { getDoneTasks, getStats } from '$lib/mobile/doneCache';
 	import { displayWorkType } from '$lib/mobile/worktype';
@@ -94,6 +96,24 @@
 	function isToday(k: string): boolean {
 		return k === dayKey(now.getFullYear(), now.getMonth(), now.getDate());
 	}
+
+	onMount(async () => {
+		const day = page.url.searchParams.get('day');
+		const reports = page.url.searchParams.get('reports') === '1';
+		if (day) {
+			const parts = day.split('-').map(Number);
+			if (parts.length === 3 && parts.every((n) => Number.isFinite(n))) {
+				viewYear = parts[0];
+				viewMonth = parts[1] - 1;
+				selectedDay = day;
+				showDayList = reports;
+			}
+		}
+		if (reports) {
+			await tick();
+			setTimeout(() => document.getElementById('day-reports')?.scrollIntoView({ block: 'start' }), 100);
+		}
+	});
 </script>
 
 <div class="p-4 pb-24">
@@ -158,29 +178,31 @@
 			</button>
 		{/if}
 		{#if showDayList}
-			{#if dayTasks.length === 0}
-				<p class="mt-2 text-xs text-muted-foreground">Нет выполненных за этот день.</p>
-			{:else}
-				<div class="mt-2 space-y-2">
-					{#each dayTasks as d (d.task_number)}
-						<button
-							class="w-full cursor-pointer rounded-lg border bg-card p-3 text-left"
-							onclick={() => goto(`/m/report/${encodeURIComponent(d.task_number)}`)}
-						>
-							<div class="flex items-center gap-1.5">
-								<span class="rounded-full bg-muted px-2 py-0.5 text-[12px] text-muted-foreground">{d.task_number}</span>
-								<span class="rounded-full border border-[#85956e] bg-[#85956e] px-2 py-0.5 text-[12px] font-semibold text-white">{d.task.customer || 'РЛЭ'}</span>
-								{#if d.actPhotoMissing}
-									<span class="rounded-full bg-orange-500 px-2 py-0.5 text-[12px] font-bold text-white">А</span>
-								{/if}
-							</div>
-							<div class="mt-1 text-sm font-semibold">{displayWorkType(d.task.work_type)}</div>
-							<div class="text-xs text-muted-foreground">{d.task.subscriber_name || '—'}</div>
-							<div class="text-xs text-muted-foreground">{d.task.address || '—'}</div>
-						</button>
-					{/each}
-				</div>
-			{/if}
+			<div id="day-reports">
+				{#if dayTasks.length === 0}
+					<p class="mt-2 text-xs text-muted-foreground">Нет выполненных за этот день.</p>
+				{:else}
+					<div class="mt-2 space-y-2">
+						{#each dayTasks as d (d.task_number)}
+							<button
+								class="w-full cursor-pointer rounded-lg border bg-card p-3 text-left"
+								onclick={() => goto(`/m/report/${encodeURIComponent(d.task_number)}`)}
+							>
+								<div class="flex items-center gap-1.5">
+									<span class="rounded-full bg-muted px-2 py-0.5 text-[12px] text-muted-foreground">{d.task_number}</span>
+									<span class="rounded-full border border-[#85956e] bg-[#85956e] px-2 py-0.5 text-[12px] font-semibold text-white">{d.task.customer || 'РЛЭ'}</span>
+									{#if d.actPhotoMissing}
+										<span class="rounded-full bg-orange-500 px-2 py-0.5 text-[12px] font-bold text-white">А</span>
+									{/if}
+								</div>
+								<div class="mt-1 text-sm font-semibold">{displayWorkType(d.task.work_type)}</div>
+								<div class="text-xs text-muted-foreground">{d.task.subscriber_name || '—'}</div>
+								<div class="text-xs text-muted-foreground">{d.task.address || '—'}</div>
+							</button>
+						{/each}
+					</div>
+				{/if}
+			</div>
 		{/if}
 	{/if}
 </div>

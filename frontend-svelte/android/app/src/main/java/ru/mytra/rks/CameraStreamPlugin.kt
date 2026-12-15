@@ -497,12 +497,12 @@ class CameraStreamPlugin : Plugin() {
                     alpha = 77
                     textAlign = android.graphics.Paint.Align.CENTER
                     typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
-                    textSize = size * 0.25f * 2f / 3f
+                    textSize = size * 0.25f * 2f / 3f * 0.9f
                 }
                 val labels = listOf(
                     Triple(out.width * 3 / 16, out.height * 3 / 16, "MYTRA"),
-                    Triple(out.width * 13 / 16, out.height * 3 / 16, "GO"),
-                    Triple(out.width * 3 / 16, out.height * 13 / 16, "GO"),
+                    Triple(out.width * 13 / 16, out.height * 3 / 16, "MYTRA"),
+                    Triple(out.width * 3 / 16, out.height * 13 / 16, "MYTRA"),
                     Triple(out.width * 13 / 16, out.height * 13 / 16, "MYTRA")
                 )
                 for ((lx, ly, label) in labels) canvas.drawText(label, lx.toFloat(), ly + tp.textSize / 3f, tp)

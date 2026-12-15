@@ -9,6 +9,7 @@ export interface DoneTask {
 	completed_at: string; // ISO
 	task: MobileTask;
 	actPhotoMissing?: boolean;
+	minutes?: number;
 }
 
 const KEY = 'rks.cache.done';
@@ -71,13 +72,29 @@ function persistStats(stats: Record<string, DayStats>) {
 export function addDoneTask(task: MobileTask, minutes = 0, actPhotoMissing = false) {
 	if (!task?.task_number) return;
 	const items = loadDoneTasks().filter((e) => e.task_number !== task.task_number);
-	items.push({ task_number: task.task_number, completed_at: new Date().toISOString(), task, actPhotoMissing });
+	items.push({ task_number: task.task_number, completed_at: new Date().toISOString(), task, actPhotoMissing, minutes });
 	persist(items);
 
 	const stats = loadStats();
 	const k = dayKey(new Date());
 	const prev = stats[k] ?? { count: 0, minutes: 0 };
 	stats[k] = { count: prev.count + 1, minutes: Math.round((prev.minutes + (minutes || 0)) * 100) / 100 };
+	persistStats(stats);
+}
+
+export function removeDoneTask(taskNumber: string) {
+	const items = loadDoneTasks();
+	const removed = items.filter((e) => e.task_number === taskNumber);
+	if (removed.length === 0) return;
+	persist(items.filter((e) => e.task_number !== taskNumber));
+	const stats = loadStats();
+	for (const e of removed) {
+		const k = dayKey(new Date(e.completed_at));
+		const prev = stats[k];
+		if (!prev) continue;
+		prev.count = Math.max(0, prev.count - 1);
+		prev.minutes = Math.max(0, Math.round((prev.minutes - (e.minutes || 0)) * 100) / 100);
+	}
 	persistStats(stats);
 }
 

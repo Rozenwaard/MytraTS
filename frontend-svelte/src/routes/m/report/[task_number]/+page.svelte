@@ -40,6 +40,12 @@
 
 	const doneEntry = $derived(getDoneTasks().find((d) => d.task_number === taskNumber));
 
+	function backToDayReports() {
+		const day = doneEntry?.completed_at?.slice(0, 10);
+		if (day) goto(`/m/calendar?day=${encodeURIComponent(day)}&reports=1`);
+		else goto('/m/calendar');
+	}
+
 	const BARS: [string, string][] = [
 		['done_day', 'Дата работ'],
 		['object_detected', 'Объект найден'],
@@ -281,9 +287,6 @@
 
 <div class="p-4 pb-24">
 	<div class="mb-4 flex items-center gap-2">
-		<button class="rounded-full border border-slate-300 bg-white/95 p-2" onclick={() => goto('/m/tasks#done')} aria-label="Назад">
-			<ChevronLeft class="size-5" />
-		</button>
 		<h1 class="text-lg font-semibold">Отчёт · {taskNumber}</h1>
 	</div>
 
@@ -313,7 +316,13 @@
 			<div class="grid grid-cols-3 gap-2">
 				{#each visiblePhotos as photo, i (photo.id)}
 					<button class="overflow-hidden rounded-lg border bg-muted/30" onclick={() => (photoIndex = i)}>
-						<img src={photoSrc[photo.id]} alt={photo.caption || photoLabel(photo.photo_type)} class="h-28 w-full object-cover" loading="lazy" />
+						{#if photoSrc[photo.id]}
+							<img src={photoSrc[photo.id]} alt={photo.caption || photoLabel(photo.photo_type)} class="h-28 w-full object-cover" loading="lazy" />
+						{:else}
+							<div class="flex h-28 w-full items-center justify-center bg-muted/40">
+								<span class="size-7 animate-spin rounded-full border-2 border-muted-foreground/25 border-t-primary" aria-label="Загрузка фото"></span>
+							</div>
+						{/if}
 						<div class="truncate px-1 py-1 text-center text-xs text-muted-foreground">
 							{photo.caption || photoLabel(photo.photo_type)}
 						</div>
@@ -323,6 +332,13 @@
 		{/if}
 	{/if}
 </div>
+
+<button
+	class="fixed bottom-4 left-4 z-50 inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white/95 px-5 py-3 text-sm font-semibold text-slate-900 shadow-lg"
+	onclick={backToDayReports}
+>
+	<ChevronLeft class="size-4" /> Назад
+</button>
 
 {#if photoIndex != null && visiblePhotos[photoIndex]}
 	<div class="fixed inset-0 z-[80] flex flex-col bg-black/95">
