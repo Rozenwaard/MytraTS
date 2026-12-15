@@ -1,7 +1,7 @@
 import { Capacitor } from '@capacitor/core';
-import { getToken, mobileAuth } from './auth.svelte';
-import { mobileApiUrl } from './client';
+import { mobileAuth } from './auth.svelte';
 import { enqueuePhoto } from './queue';
+import { uploadPhotoBlob } from './photo-upload';
 import { CameraStream, dataUrlToBlob } from './camera';
 import type { GeoResult } from './geo';
 
@@ -44,10 +44,16 @@ export async function takePhoto(
 
 	const url = URL.createObjectURL(blob);
 	try {
-		const uploaded = await uploadPhoto(clientOpId, taskNumber, blob, photoType, caption);
+		const uploaded = await uploadPhotoBlob(clientOpId, taskNumber, blob, photoType, caption);
 		return { sha256: uploaded.sha256, url, id: uploaded.id, serverUrl: uploaded.url };
 	} catch {
-		await enqueuePhoto({ client_op_id: clientOpId, task_number: taskNumber, blob, photo_type: photoType });
+		await enqueuePhoto({
+			client_op_id: clientOpId,
+			task_number: taskNumber,
+			blob,
+			photo_type: photoType,
+			caption
+		});
 		return { sha256: 'pending', url };
 	}
 }
@@ -130,23 +136,4 @@ function compressToWebp(blob: Blob, maxW = 1600, maxH = 1200, quality = 0.75): P
 	});
 }
 
-async function uploadPhoto(clientOpId: string, taskNumber: string, blob: Blob, photoType: string, caption = ''): Promise<{ sha256: string; id?: number; url?: string }> {
-	const form = new FormData();
-	form.append('client_op_id', clientOpId);
-	form.append('task_number', taskNumber);
-	form.append('photo_type', photoType);
-	if (caption) form.append('caption', caption);
-	const ext = blob.type === 'image/webp' ? 'webp' : 'jpg';
-	form.append('file', blob, `photo.${ext}`);
-	const token = getToken();
-	const res = await fetch(mobileApiUrl('/api/m/1/photos'), {
-		method: 'POST',
-		headers: token ? { Authorization: `Bearer ${token}` } : {},
-		body: form
-	});
-	if (!res.ok) {
-		const body = (await res.json().catch(() => ({}))) as { error?: string };
-		throw new Error(body.error ?? 'Ошибка загрузки фото');
-	}
-	return res.json();
-}
+

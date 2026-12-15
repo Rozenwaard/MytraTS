@@ -4,11 +4,12 @@
 	import { onMount } from 'svelte';
 	import { slide } from 'svelte/transition';
 	import { getToken, loadMobileAuth } from '$lib/mobile/auth.svelte';
-	import { mobileApi, mobileApiUrl, MobileApiError } from '$lib/mobile/client';
+	import { mobileApi, MobileApiError } from '$lib/mobile/client';
 	import type { MobileTask, MobileWorker, SyncResponse } from '$lib/mobile/types';
 	import PointMap from '$lib/components/mobile/point-map.svelte';
 	import PointPicker from '$lib/components/mobile/point-picker.svelte';
 	import { takePhoto, type TakenPhoto } from '$lib/mobile/photo';
+	import { fetchPhotoBlobUrl } from '$lib/mobile/photo-upload';
 	import { CameraStream } from '$lib/mobile/camera';
 	import { getPosition, warmPosition } from '$lib/mobile/geo';
 	import { addDoneTask } from '$lib/mobile/doneCache';
@@ -500,9 +501,7 @@
 			if (!p.serverUrl) continue;
 			if (p.url && !p.url.startsWith('blob:')) continue;
 			try {
-				const res = await fetch(`${mobileApiUrl(p.serverUrl)}?token=${encodeURIComponent(token)}`);
-				if (!res.ok) continue;
-				next[tag] = { ...p, url: URL.createObjectURL(await res.blob()) };
+				next[tag] = { ...p, url: await fetchPhotoBlobUrl(p.serverUrl) };
 				changed = true;
 			} catch {
 				/* фото недоступно — оставляем без превью */

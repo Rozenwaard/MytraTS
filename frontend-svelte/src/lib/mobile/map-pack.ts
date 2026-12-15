@@ -8,8 +8,102 @@ export type MapPackMeta = {
 	url: string;
 };
 
-const CACHE = 'mytra-map-packs';
 const SELECTED = 'mytra.map.pack';
+const IDB_NAME = 'mytra-map-packs';
+const IDB_STORE = 'packs';
+
+type StoredMapPack = {
+	slug: string;
+	blob: Blob;
+	size: number;
+	updatedAt: number;
+};
+
+function openPackDb(): Promise<IDBDatabase> {
+	return new Promise((resolve, reject) => {
+		const req = indexedDB.open(IDB_NAME, 1);
+		req.onupgradeneeded = () => {
+			const db = req.result;
+			if (!db.objectStoreNames.contains(IDB_STORE)) {
+				db.createObjectStore(IDB_STORE, { keyPath: 'slug' });
+			}
+		};
+		req.onsuccess = () => resolve(req.result);
+		req.onerror = () => reject(req.error);
+	});
+}
+
+function idbGet(slug: string): Promise<StoredMapPack | null> {
+	return openPackDb().then(
+		(db) =>
+			new Promise<StoredMapPack | null>((resolve, reject) => {
+				const tx = db.transaction(IDB_STORE, 'readonly');
+				const req = tx.objectStore(IDB_STORE).get(slug);
+				req.onsuccess = () => {
+					db.close();
+					resolve((req.result as StoredMapPack | undefined) ?? null);
+				};
+				req.onerror = () => {
+					db.close();
+					reject(req.error);
+				};
+			})
+	);
+}
+
+function idbPut(pack: StoredMapPack): Promise<void> {
+	return openPackDb().then(
+		(db) =>
+			new Promise<void>((resolve, reject) => {
+				const tx = db.transaction(IDB_STORE, 'readwrite');
+				tx.objectStore(IDB_STORE).put(pack);
+				tx.oncomplete = () => {
+					db.close();
+					resolve();
+				};
+				tx.onerror = () => {
+					db.close();
+					reject(tx.error);
+				};
+			})
+	);
+}
+
+function idbDelete(slug: string): Promise<void> {
+	return openPackDb().then(
+		(db) =>
+			new Promise<void>((resolve, reject) => {
+				const tx = db.transaction(IDB_STORE, 'readwrite');
+				tx.objectStore(IDB_STORE).delete(slug);
+				tx.oncomplete = () => {
+					db.close();
+					resolve();
+				};
+				tx.onerror = () => {
+					db.close();
+					reject(tx.error);
+				};
+			})
+	);
+}
+
+function idbKeys(): Promise<string[]> {
+	return openPackDb().then(
+		(db) =>
+			new Promise<string[]>((resolve, reject) => {
+				const tx = db.transaction(IDB_STORE, 'readonly');
+				const req = tx.objectStore(IDB_STORE).getAllKeys();
+				req.onsuccess = () => {
+					db.close();
+					resolve((req.result as string[]) ?? []);
+				};
+				req.onerror = () => {
+					db.close();
+					reject(req.error);
+				};
+			})
+	);
+}
 
 export function selectedMapPack(): string {
 	return localStorage.getItem(SELECTED) || 'vsevolozhsk';
@@ -27,24 +121,20 @@ export async function fetchMapPacks(): Promise<MapPackMeta[]> {
 }
 
 export async function cachedMapPackSize(slug: string): Promise<number | null> {
-	if (typeof caches === 'undefined') return null;
-	const cache = await caches.open(CACHE);
-	const resp = await cache.match(mobileApiUrl(`/api/maps/${slug}.pmtiles`));
-	if (!resp) return null;
-	const n = Number(resp.headers.get('content-length') || 0);
-	return Number.isFinite(n) && n > 0 ? n : null;
+	try {
+		const pack = await idbGet(slug);
+		return pack?.size && pack.size > 0 ? pack.size : null;
+	} catch {
+		return null;
+	}
 }
 
 export async function installedMapPacks(): Promise<Set<string>> {
-	if (typeof caches === 'undefined') return new Set();
-	const cache = await caches.open(CACHE);
-	const keys = await cache.keys();
-	const out = new Set<string>();
-	for (const key of keys) {
-		const m = /\/api\/maps\/([^/]+)\.pmtiles$/.exec(key.url);
-		if (m) out.add(m[1]);
+	try {
+		return new Set(await idbKeys());
+	} catch {
+		return new Set();
 	}
-	return out;
 }
 
 export async function downloadMapPack(pack: MapPackMeta, onProgress?: (ratio: number) => void): Promise<void> {
@@ -67,16 +157,14 @@ export async function downloadMapPack(pack: MapPackMeta, onProgress?: (ratio: nu
 	const blob = reader
 		? new Blob(chunks as BlobPart[], { type: 'application/octet-stream' })
 		: await res.blob();
-	const cache = await caches.open(CACHE);
-	await cache.put(url, new Response(blob, {
-		headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': String(blob.size) }
-	}));
+	await idbPut({ slug: pack.slug, blob, size: blob.size, updatedAt: Date.now() });
+	instances.delete(pack.slug);
 	onProgress?.(1);
 }
 
 export async function deleteMapPack(slug: string): Promise<void> {
-	const cache = await caches.open(CACHE);
-	await cache.delete(mobileApiUrl(`/api/maps/${slug}.pmtiles`));
+	instances.delete(slug);
+	await idbDelete(slug);
 }
 
 let manifestSizes: { at: number; sizes: Map<string, number> } | null = null;
@@ -176,10 +264,8 @@ export function loadMapPack(slug = selectedMapPack()): Promise<PMTiles> {
 	const promise = (async () => {
 		let blob: Blob | null = null;
 		try {
-			if (typeof caches !== 'undefined') {
-				const resp = await caches.match(mobileApiUrl(`/api/maps/${slug}.pmtiles`));
-				if (resp) blob = await resp.blob();
-			}
+			const stored = await idbGet(slug);
+			if (stored?.blob) blob = stored.blob;
 		} catch {
 			blob = null;
 		}

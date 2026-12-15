@@ -3,7 +3,8 @@
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import { getToken } from '$lib/mobile/auth.svelte';
-	import { mobileApi, mobileApiUrl, MobileApiError } from '$lib/mobile/client';
+	import { mobileApi, MobileApiError } from '$lib/mobile/client';
+	import { fetchPhotoBlobUrl } from '$lib/mobile/photo-upload';
 	import { getDoneTasks, markActPhotoUploaded } from '$lib/mobile/doneCache';
 	import { takePhoto } from '$lib/mobile/photo';
 	import { getPosition } from '$lib/mobile/geo';
@@ -128,19 +129,13 @@
 		return PHOTO_LABELS[type ?? ''] ?? type ?? 'Фото';
 	}
 
-	function photoUrl(p: Photo): string {
-		return `${mobileApiUrl(p.url)}?token=${encodeURIComponent(getToken() ?? '')}`;
-	}
-
 	// Прямой <img src="http://..."> в WebView блокируется (mixed content),
-	// поэтому тянем фото через fetch и показываем как blob-URL.
+	// поэтому тянем фото через нативный HTTP и показываем как blob-URL.
 	async function loadPhotoBlobs() {
 		const next: Record<number, string> = {};
 		for (const p of photos) {
 			try {
-				const res = await fetch(photoUrl(p));
-				if (!res.ok) continue;
-				next[p.id] = URL.createObjectURL(await res.blob());
+				next[p.id] = await fetchPhotoBlobUrl(p.url);
 			} catch {
 				/* пропускаем битое фото */
 			}

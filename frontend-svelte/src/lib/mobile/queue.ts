@@ -1,5 +1,5 @@
-import { getToken } from './auth.svelte';
-import { mobileApi, mobileApiUrl, MobileApiError } from './client';
+import { mobileApi, MobileApiError } from './client';
+import { uploadPhotoBlob } from './photo-upload';
 
 // Офлайн-очередь (IndexedDB): неотправленные отчёты и фото, повтор при reconnect.
 
@@ -83,6 +83,7 @@ interface QueuedPhoto {
 	client_op_id: string;
 	task_number: string;
 	photo_type?: string;
+	caption?: string;
 	blob: Blob;
 	queuedAt: string;
 }
@@ -91,18 +92,19 @@ export async function enqueueReport(payload: Record<string, unknown>): Promise<v
 	await txPut('reports', { payload, queuedAt: new Date().toISOString() });
 }
 
-export async function enqueuePhoto(op: { client_op_id: string; task_number: string; blob: Blob; photo_type?: string }): Promise<void> {
+export async function enqueuePhoto(op: {
+	client_op_id: string;
+	task_number: string;
+	blob: Blob;
+	photo_type?: string;
+	caption?: string;
+}): Promise<void> {
 	await txPut('photos', { ...op, queuedAt: new Date().toISOString() });
 }
 
 export async function queueCount(): Promise<{ reports: number; photos: number }> {
 	const [r, p] = await Promise.all([txAll<QueuedReport>('reports'), txAll<QueuedPhoto>('photos')]);
 	return { reports: r.length, photos: p.length };
-}
-
-async function authHeaders(): Promise<Record<string, string>> {
-	const token = getToken();
-	return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
 // Пытается отправить всё накопленное. Возвращает число успешно отправленных.
@@ -140,20 +142,9 @@ async function flushQueueInner(): Promise<{ reports: number; photos: number }> {
 	for (const p of photos) {
 		if (p.id == null) continue;
 		try {
-			const form = new FormData();
-			form.append('client_op_id', p.client_op_id);
-			form.append('task_number', p.task_number);
-			form.append('photo_type', p.photo_type ?? 'general');
-			form.append('file', p.blob, 'photo.webp');
-			const res = await fetch(mobileApiUrl('/api/m/1/photos'), {
-				method: 'POST',
-				headers: await authHeaders(),
-				body: form
-			});
-			if (res.ok) {
-				await txDelete('photos', p.id);
-				ps++;
-			}
+			await uploadPhotoBlob(p.client_op_id, p.task_number, p.blob, p.photo_type ?? 'general', p.caption ?? '');
+			await txDelete('photos', p.id);
+			ps++;
 		} catch {
 			/* офлайн — оставляем */
 		}
