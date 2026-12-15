@@ -110,6 +110,8 @@
 	let districtFilter = $state('');
 	let tagFilter = $state('');
 	let flYulFilter = $state('');
+	let doneFrom = $state('');
+	let doneTo = $state('');
 	let sortKey = $state<keyof RksTask | null>(null);
 	let sortDesc = $state(false);
 	let page = $state(1);
@@ -123,6 +125,7 @@
 		page_size: number;
 		my_dept?: string;
 		executor_details?: { full_name: string; dept: string }[];
+		reassign_departments?: string[];
 		filter_options?: {
 			work_types: string[];
 			statuses: string[];
@@ -133,7 +136,7 @@
 		};
 	}>(
 		toStore(() => ({
-			queryKey: ['owntask-execution', page, searchQuery, workTypeFilter, statusFilter, executorFilter, departmentFilter, districtFilter, tagFilter, flYulFilter, sortKey, sortDesc],
+			queryKey: ['owntask-execution', page, searchQuery, workTypeFilter, statusFilter, executorFilter, departmentFilter, districtFilter, tagFilter, flYulFilter, doneFrom, doneTo, sortKey, sortDesc],
 			queryFn: () => fetchRksExecution({
 				page,
 				page_size: perPage,
@@ -145,6 +148,8 @@
 				district: districtFilter,
 				tag: tagFilter,
 				fl_yul: flYulFilter,
+				done_from: doneFrom,
+				done_to: doneTo,
 				sort: (sortKey as string | null) ?? 'id',
 				dir: sortDesc ? 'desc' : 'asc'
 			})
@@ -212,6 +217,8 @@
 		districtFilter = '';
 		tagFilter = '';
 		flYulFilter = '';
+		doneFrom = '';
+		doneTo = '';
 		selected = new Set();
 	}
 
@@ -237,6 +244,10 @@
 		)
 	);
 	const departmentOptions = $derived(filterOptions?.departments ?? []);
+	const reassignOptions = $derived(
+		result.current.data?.reassign_departments ??
+			departmentOptions.filter((d) => d !== auth.user?.dept)
+	);
 	const tagFilterOptions = $derived(
 		filterOptions?.tags ?? [...new Set(rows.flatMap((r) => r.tags ?? (r.tag ? [r.tag] : [])).filter((v): v is string => !!v))].sort((a, b) =>
 			a.localeCompare(b, 'ru')
@@ -439,6 +450,9 @@
 		void departmentFilter;
 		void districtFilter;
 		void tagFilter;
+		void flYulFilter;
+		void doneFrom;
+		void doneTo;
 		selected = new Set();
 		page = 1;
 	});
@@ -885,13 +899,17 @@
 				<option value="ЮЛ">ЮЛ</option>
 				<option value="ФЛ">ФЛ</option>
 			</select>
+			<span class="text-xs text-muted-foreground">Дата работ с</span>
+			<Input type="date" bind:value={doneFrom} aria-label="Дата работ с" class="h-8 w-[145px] bg-background" />
+			<span class="text-xs text-muted-foreground">по</span>
+			<Input type="date" bind:value={doneTo} aria-label="Дата работ по" class="h-8 w-[145px] bg-background" />
 		</div>
 		<div class="order-first flex flex-wrap items-center gap-2">
 			<div class="relative w-[300px]">
 				<Search class="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
 				<Input bind:value={searchQuery} placeholder="Основание, Потребитель, Адрес, №ЭО" class="bg-background pl-8" />
 			</div>
-			<Button variant="outline" size="sm" disabled={!searchQuery && !workTypeFilter && !statusFilter && !executorFilter && !departmentFilter && !districtFilter && !tagFilter && !flYulFilter && selected.size === 0} onclick={resetFilters}>
+			<Button variant="outline" size="sm" disabled={!searchQuery && !workTypeFilter && !statusFilter && !executorFilter && !departmentFilter && !districtFilter && !tagFilter && !flYulFilter && !doneFrom && !doneTo && selected.size === 0} onclick={resetFilters}>
 				Сбросить
 			</Button>
 			<div class="ml-auto flex flex-wrap items-center gap-2">
@@ -1021,7 +1039,7 @@
 				<div class="mb-2 text-xs text-muted-foreground">Кому передать выбранные задания:</div>
 				<select class="h-9 w-full rounded-md border border-input bg-transparent px-2 text-sm" bind:value={reassignDept}>
 					<option value="">— выберите отделение —</option>
-					{#each departmentOptions.filter((d) => d !== auth.user?.dept) as d}
+					{#each reassignOptions as d}
 						<option value={d}>{d}</option>
 					{/each}
 				</select>

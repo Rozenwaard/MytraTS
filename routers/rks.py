@@ -168,7 +168,11 @@ async def api_rks_execution(request: Request, db_session: AsyncSession) -> Respo
     async with sand_session_factory() as sand_session:
         result = await sand_session.execute(text(
             "SELECT t.*, p.address, p.admin_district, p.meter_serial, p.meter_model, p.h3_res12, p.lat, p.lng, "
-            "c.contract_number, c.energy_object_code, c.consumer_name, c.fl_yul, c.department "
+            "c.contract_number, c.energy_object_code, c.consumer_name, c.fl_yul, c.department, "
+            "(SELECT r.done_day FROM rks_mobile_reports r WHERE r.task_number = t.task_number "
+            " ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1) AS last_done_day, "
+            "(SELECT r.norm FROM rks_mobile_reports r WHERE r.task_number = t.task_number "
+            " ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1) AS last_norm "
             "FROM rks_task t "
             "JOIN rks_consumer_point p ON p.id = t.point_id "
             "JOIN rks_consumer c ON c.id = p.consumer_id ORDER BY t.id"))
@@ -194,8 +198,8 @@ async def api_rks_execution(request: Request, db_session: AsyncSession) -> Respo
                 "executor": r["assignee"], "assignees": assignees_map.get(r["task_number"], []),
                 "executor_organization": r["executor_organization"],
                 "co_executor": r["co_executor"], "task_report": r["work_type"] if r["status"] in (STATUS_DONE, STATUS_SENT) else None,
-                "done_day": r["work_date"], "reestr_number": r["reestr_number"],
-                "status": r["status"], "contract_status": None, "norm": None,
+                "done_day": r["work_date"] or r["last_done_day"], "reestr_number": r["reestr_number"],
+                "status": r["status"], "contract_status": None, "norm": r["last_norm"],
                 "work_type_options": work_type_options,
                 "executor_options": executor_options,
                 "co_executor_required": False,

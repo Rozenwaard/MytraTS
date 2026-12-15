@@ -143,6 +143,8 @@
 	let statusFilter = $state('');
 	let executorFilter = $state('');
 	let districtFilter = $state('');
+	let doneFrom = $state('');
+	let doneTo = $state('');
 	let nearbyOpen = $state(false);
 	let nearbyZoom = $state(5);
 	let nearbyRef = $state<string | null>(null);
@@ -164,6 +166,8 @@
 		executorFilter = '';
 		districtFilter = '';
 		flYulFilter = '';
+		doneFrom = '';
+		doneTo = '';
 		selected = new Set();
 	}
 
@@ -268,12 +272,16 @@
 		const ef = executorFilter;
 		const df = districtFilter;
 		const fy = flYulFilter;
+		const dFrom = doneFrom;
+		const dTo = doneTo;
 		return rows.filter((r) => {
 			if (wf && r.work_type_in_task !== wf) return false;
 			if (sf && r.status !== sf) return false;
 			if (ef && !(r.assignees ?? []).includes(ef)) return false;
 			if (df && r.admin_district !== df) return false;
 			if (fy && r.subscriber_type !== fy) return false;
+			if (dFrom && (!r.done_day || r.done_day < dFrom)) return false;
+			if (dTo && (!r.done_day || r.done_day > dTo)) return false;
 			if (!q) return true;
 			const reason = (r.visit_reason ?? '').toLowerCase();
 			const name = (r.subscriber_name ?? '').toLowerCase();
@@ -320,6 +328,11 @@
 		void workTypeFilter;
 		void statusFilter;
 		void executorFilter;
+		void districtFilter;
+		void flYulFilter;
+		void doneFrom;
+		void doneTo;
+		selected = new Set();
 		page = 1;
 	});
 
@@ -598,7 +611,7 @@
 	}
 
 	async function createReestrs() {
-		const tns = rows.filter((r) => selected.has(r.task_number ?? '')).map((r) => r.task_number ?? '');
+		const tns = [...selected];
 		if (tns.length === 0) return;
 		try {
 			const res = await createRksReestr(tns);
@@ -788,13 +801,17 @@
 				<option value="ЮЛ">ЮЛ</option>
 				<option value="ФЛ">ФЛ</option>
 			</select>
+			<span class="text-xs text-muted-foreground">Дата работ с</span>
+			<Input type="date" bind:value={doneFrom} aria-label="Дата работ с" class="h-8 w-[145px] bg-background" />
+			<span class="text-xs text-muted-foreground">по</span>
+			<Input type="date" bind:value={doneTo} aria-label="Дата работ по" class="h-8 w-[145px] bg-background" />
 		</div>
 		<div class="order-first flex flex-wrap items-center gap-2">
 			<div class="relative w-[300px]">
 				<Search class="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
 				<Input bind:value={searchQuery} placeholder="Основание, Потребитель, Адрес, №ЭО" class="bg-background pl-8" />
 			</div>
-			<Button variant="outline" size="sm" disabled={!searchQuery && !workTypeFilter && !statusFilter && !executorFilter && !districtFilter && !flYulFilter && selected.size === 0} onclick={resetFilters}>
+			<Button variant="outline" size="sm" disabled={!searchQuery && !workTypeFilter && !statusFilter && !executorFilter && !districtFilter && !flYulFilter && !doneFrom && !doneTo && selected.size === 0} onclick={resetFilters}>
 				Сбросить
 			</Button>
 			<div class="ml-auto flex flex-wrap items-center gap-2">

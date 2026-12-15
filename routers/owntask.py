@@ -117,6 +117,8 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
     district = (qp.get("district") or "").strip()
     tag = (qp.get("tag") or "").strip()
     fl_yul = (qp.get("fl_yul") or "").strip()
+    done_from = (qp.get("done_from") or "").strip()
+    done_to = (qp.get("done_to") or "").strip()
     sort = (qp.get("sort") or "id").strip()
     desc = (qp.get("dir") or "asc").lower() == "desc"
 
@@ -159,6 +161,22 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
     if fl_yul:
         where.append("fl_yul = :fl_yul")
         params["fl_yul"] = fl_yul
+    latest_done_sql = (
+        "(SELECT r.done_day FROM rks_mobile_reports r "
+        "WHERE r.task_number = owntask.task_number "
+        "ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1)"
+    )
+    latest_norm_sql = (
+        "(SELECT r.norm FROM rks_mobile_reports r "
+        "WHERE r.task_number = owntask.task_number "
+        "ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1)"
+    )
+    if done_from:
+        where.append(f"NULLIF({latest_done_sql}, '') IS NOT NULL AND {latest_done_sql} >= :done_from")
+        params["done_from"] = done_from
+    if done_to:
+        where.append(f"NULLIF({latest_done_sql}, '') IS NOT NULL AND {latest_done_sql} <= :done_to")
+        params["done_to"] = done_to
 
     where_sql = (" WHERE " + " AND ".join(where)) if where else ""
     sort_columns = {
@@ -177,7 +195,8 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
         matching_ids = [r[0] for r in (await sand_session.execute(text(
             f"SELECT task_number FROM owntask{where_sql} ORDER BY id"), params)).all()]
         rows = (await sand_session.execute(text(
-            f"SELECT * FROM owntask{where_sql} {order_sql} LIMIT :limit OFFSET :offset"),
+            f"SELECT *, {latest_done_sql} AS last_done_day, {latest_norm_sql} AS last_norm "
+            f"FROM owntask{where_sql} {order_sql} LIMIT :limit OFFSET :offset"),
             {**params, "limit": page_size, "offset": (page - 1) * page_size})).mappings().all()
 
         row_tns = [r["task_number"] for r in rows]
@@ -262,8 +281,9 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
             "assignees": executor_list,
             "executor_organization": "РЛЭ", "co_executor": None,
             "task_report": r["work_type"] if r["status"] in ("Выполнено", "Отправлено") else None,
-            "done_day": None, "reestr_number": None, "status": r["status"],
-            "contract_status": None, "norm": None,
+            "done_day": r.get("last_done_day"), "reestr_number": r.get("reestr_number"),
+            "reestr_date": r.get("reestr_date"), "status": r["status"],
+            "contract_status": None, "norm": r.get("last_norm"),
             "work_type_options": [{"id": None, "short": "Проверка", "needs_co": False}],
             "executor_options": executors,
             "co_executor_required": False,
@@ -276,6 +296,9 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
         "page_size": page_size,
         "my_dept": user.dept,
         "executor_details": executor_details,
+        "reassign_departments": sorted(
+            d for d in FULL_DEPT.values() if d != (user.dept or "")
+        ),
         "filter_options": {
             "work_types": work_types,
             "statuses": statuses,
@@ -522,6 +545,9 @@ async def api_own_reassign(request: Request, db_session: AsyncSession,
     if not task_numbers or not department:
         return Response(content=json.dumps({"error": "task_numbers и department обязательны"}, ensure_ascii=False),
                         media_type="application/json", status_code=400)
+    if user.dept and department == user.dept:
+        return Response(content=json.dumps({"error": "Нельзя перепривязать в своё отделение"}, ensure_ascii=False),
+                        media_type="application/json", status_code=400)
     reverse = {v: k for k, v in FULL_DEPT.items()}
     short = reverse.get(department)
     if not short:
@@ -588,7 +614,8 @@ async def api_own_reestr(request: Request, db_session: AsyncSession,
             tn_names = ", ".join(f":rn{i}" for i in range(len(tns)))
             tn_params = {f"rn{i}": tn for i, tn in enumerate(tns)}
             await sand_session.execute(text(
-                f"UPDATE owntask SET reestr_number = :rn, reestr_date = :rd "
+                f"UPDATE owntask SET reestr_number = :rn, reestr_date = :rd, "
+                f"status = 'Отправлено', updated_at = datetime('now') "
                 f"WHERE task_number IN ({tn_names})"),
                 {"rn": rn, "rd": reestr_date, **tn_params})
             reestrs.append({"name": f"{dept or '-'} / {grid or '-'} / {work_type or 'Без категории'}",
@@ -597,6 +624,29 @@ async def api_own_reestr(request: Request, db_session: AsyncSession,
     return Response(content=json.dumps(
         {"success": True, "reestrs": reestrs, "skipped": skipped, "reestr_date": reestr_date},
         ensure_ascii=False), media_type="application/json")
+
+
+@post("/owntask/execution/reestr/reset", guards=[require_auth])
+async def api_own_reestr_reset(request: Request, db_session: AsyncSession,
+                                data: dict = Body(media_type=RequestEncodingType.JSON)) -> Response:
+    user = await _require_admin(request, db_session)
+    task_numbers = [str(t).strip() for t in data.get("task_numbers", []) if t]
+    if not task_numbers:
+        return Response(content=json.dumps({"error": "Не выбраны строки"}, ensure_ascii=False),
+                        media_type="application/json", status_code=400)
+    async with sand_session_factory() as sand_session:
+        allowed = await _visible_numbers(sand_session, user, task_numbers)
+        if len(allowed) != len(task_numbers):
+            raise NotAuthorizedException()
+        names = ", ".join(f":r{i}" for i in range(len(allowed)))
+        params = {f"r{i}": tn for i, tn in enumerate(allowed)}
+        result = await sand_session.execute(text(
+            f"UPDATE owntask SET reestr_number = NULL, reestr_date = NULL, "
+            f"status = 'Выполнено', updated_at = datetime('now') "
+            f"WHERE task_number IN ({names})"), params)
+        await sand_session.commit()
+    return Response(content=json.dumps({"success": True, "cleared": result.rowcount}, ensure_ascii=False),
+                    media_type="application/json")
 
 
 @get("/owntask/inbound/status", guards=[require_auth])
@@ -637,5 +687,6 @@ async def api_inbound_sync(request: Request, db_session: AsyncSession) -> Respon
 own_task_router = Router("/api", route_handlers=[
     api_own_execution, api_own_options, api_own_update, api_own_bulk_assign,
     api_own_tags, api_own_add_tag, api_own_tag_tasks, api_own_recall,
+    api_own_reassign, api_own_reestr, api_own_reestr_reset,
     api_inbound_status, api_inbound_import, api_inbound_sync,
 ])

@@ -87,3 +87,11 @@
 
 Адреса без координат геокодируются через Nominatim (1 запрос/сек),
 результат пишется в `lat`/`lng`, `coord_source = 'nominatim'`.
+
+## Веб-исполнение: норматив, реестр и принадлежность
+
+- `GET /api/owntask/execution` отдаёт `norm` и `done_day` из **последнего мобильного отчёта** задания (по `submitted_at`, затем `rowid`); дата и норматив не хранятся в `owntask`, а читаются из `rks_mobile_reports`.
+- Фильтр периода даты выполнения: query-параметры `done_from` / `done_to` (даты `YYYY-MM-DD`, границы включительно); задания без даты выполнения в период не попадают.
+- `POST /api/owntask/execution/reestr` — выбранные задания в статусе `Выполнено` получают `reestr_number`/`reestr_date`, статус меняется на `Отправлено`. `POST /api/owntask/execution/reestr/reset` снимает реестр и возвращает `Выполнено`.
+- `GET /api/owntask/execution` отдаёт `reassign_departments` — все 13 отделений, кроме отделения держателя сессии. `POST /api/owntask/execution/department` меняет `department`/`zone_dept`/`zone_source='manual'`; перепривязка в собственное отделение запрещена.
+- Те же пункты «В реестр» и фильтр даты есть в РКС; РКС берёт `norm` из последнего мобильного отчёта, а `done_day` — из `work_date` с fallback на дату отчёта.

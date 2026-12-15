@@ -17,6 +17,8 @@ export type OwnExecutionQuery = {
 	district?: string;
 	tag?: string;
 	fl_yul?: string;
+	done_from?: string;
+	done_to?: string;
 	sort?: string;
 	dir?: 'asc' | 'desc';
 };
@@ -38,6 +40,7 @@ export async function fetchOwnExecution(query?: OwnExecutionQuery): Promise<{
 	page_size: number;
 	my_dept?: string;
 	executor_details?: { full_name: string; dept: string }[];
+	reassign_departments?: string[];
 	filter_options?: OwnExecutionFilterOptions;
 }> {
 	const params = new URLSearchParams();
@@ -235,7 +238,7 @@ export async function removeOwnControl(taskNumber: string): Promise<{ success: b
 	return res.json();
 }
 
-export async function createOwnReestr(taskNumbers: string[]): Promise<{ success: boolean; reestrs: { name: string; reestr_number: string; count: number }[]; skipped: number }> {
+export async function createOwnReestr(taskNumbers: string[]): Promise<{ success: boolean; reestrs: { name: string; reestr_number: string; count: number }[]; skipped: number; reestr_date: string }> {
 	const res = await fetch('/api/owntask/execution/reestr', {
 		method: 'POST',
 		credentials: 'include',
@@ -249,8 +252,18 @@ export async function createOwnReestr(taskNumbers: string[]): Promise<{ success:
 	return res.json();
 }
 
-export async function resetOwnReestr(_taskNumbers: string[]): Promise<{ success: boolean; cleared: number }> {
-	throw new Error('Реестр для owntask пока не поддерживается');
+export async function resetOwnReestr(taskNumbers: string[]): Promise<{ success: boolean; cleared: number }> {
+	const res = await fetch('/api/owntask/execution/reestr/reset', {
+		method: 'POST',
+		credentials: 'include',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ task_numbers: taskNumbers })
+	});
+	if (!res.ok) {
+		const body = (await res.json().catch(() => ({}))) as { error?: string };
+		throw new Error(body.error ?? 'Ошибка удаления из реестра');
+	}
+	return res.json();
 }
 
 export async function fetchOwnTaskReport(taskNumber: string): Promise<OwnTaskReport | null> {
