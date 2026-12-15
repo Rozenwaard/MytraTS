@@ -733,6 +733,8 @@
 		}
 		loadMobileAuth();
 		clientOpId = crypto.randomUUID();
+		warmPosition();
+		void CameraStream.prewarm().catch(() => {});
 		// Сначала — кэш (мгновенный офлайн-старт), сеть — в фоне.
 		const cached = localStorage.getItem('rks.cache.sync');
 		if (cached) {

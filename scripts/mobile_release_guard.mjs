@@ -67,6 +67,30 @@ check(
 	reportPage.includes('fetchPhotoBlobUrl'),
 	'report page должен использовать fetchPhotoBlobUrl'
 );
+check(
+	'«ПУ соответствует» — свич, «Восстановить учёт» заблокирован при off',
+	newCard.includes('aria-pressed={meterMatches}') &&
+		newCard.includes('disabled={!meterMatches}') &&
+		!newCard.includes('setMeterMatches(true)}>Да</button>'),
+	'в статусе учёта нужен свич вместо Да/Нет; restoreAccount должен быть disabled при !meterMatches'
+);
+check(
+	'«Продолжить» в статусе учёта не вызывает камеру',
+	!newCard.includes("await takeTagPhoto('Наличие учёта подтверждено')"),
+	'accountContinue не должен требовать фото подтверждения учёта'
+);
+check(
+	'Фото повреждений/обхода — только на выбор и через очередь',
+	newCard.includes('photoStillNeeded') &&
+		newCard.includes('const selecting = !damageReasons.includes(r)') &&
+		newCard.includes('if (selecting)'),
+	'при снятии опции камера не должна открываться; быстрые переключения должны ставиться в очередь'
+);
+check(
+	'Камера/гео прогреваются в карточке отчёта',
+	reportPage.includes('CameraStream.prewarm') && reportPage.includes('warmPosition'),
+	'report page должен прогревать камеру и координаты при открытии'
+);
 
 let failed = 0;
 for (const item of checks) {

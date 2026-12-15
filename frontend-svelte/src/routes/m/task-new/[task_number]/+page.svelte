@@ -49,7 +49,8 @@
 	let vpuNoRemote = $state(false);
 
 	let outcome = $state<'none' | 'ready' | 'impossible'>('none');
-	let acting = $state(false);
+	let photoBusy = false;
+	const photoQueue: { tag: string; resolve: () => void }[] = [];
 	let photosByTag = $state<Record<string, TakenPhoto>>({});
 	let dicts = $state<SyncResponse['dicts'] | null>(null);
 	let models = $state<{ model: string; phase: string }[]>([]);
@@ -177,6 +178,7 @@
 			if (Array.isArray(p.damageReasons)) damageReasons = p.damageReasons;
 			if (typeof p.bindingIncorrect === 'boolean') bindingIncorrect = p.bindingIncorrect;
 			if (typeof p.restoreAccount === 'boolean') restoreAccount = p.restoreAccount;
+			if (!meterMatches) restoreAccount = false;
 			if (Array.isArray(p.sealReasons)) sealReasons = p.sealReasons;
 			if (Array.isArray(p.denyReasons)) denyReasons = p.denyReasons;
 			if (typeof p.newVpuAdmitted === 'boolean') newVpuAdmitted = p.newVpuAdmitted;
@@ -199,6 +201,7 @@
 				const restored: Record<string, TakenPhoto> = {};
 				for (const [tag, value] of Object.entries(p.photosByTag as Record<string, any>)) {
 					if (!value || typeof value !== 'object') continue;
+					if (tag === 'Наличие учёта подтверждено') continue;
 					restored[tag] = {
 						sha256: String(value.sha256 ?? ''),
 						url: typeof value.url === 'string' ? value.url : '',
@@ -406,7 +409,7 @@
 		if (inOperation) extra += barNorm('in_operation');
 		if (domestic) extra += barNorm('domestic');
 		if (!freeAccess) extra += barNorm('perimeter');
-		if (!isInstrumental && restoreAccount) extra += barNorm('restore_account');
+		if (!isInstrumental && meterMatches && restoreAccount) extra += barNorm('restore_account');
 		if (bindingIncorrect) extra += barNorm('binding_incorrect');
 		return Math.max(base, repl) + extra;
 	});
@@ -423,11 +426,6 @@
 		}
 		return actShort;
 	});
-	const accountConfirmedPhoto = $derived(Boolean(photosByTag['Наличие учёта подтверждено']));
-	const accountPhotos = $derived(
-		['Наличие учёта подтверждено', ...accountReasons].filter((t) => photosByTag[t])
-	);
-
 	onMount(async () => {
 		if (!getToken()) {
 			goto('/m/login');
@@ -436,8 +434,7 @@
 		loadMobileAuth();
 		clientOpId = crypto.randomUUID();
 		// Лайфхак из рабочей мобилки: греем гео и камеру заранее, иначе первый вызов камеры долгий.
-		warmPosition();
-		void CameraStream.prewarm().catch(() => {});
+		warmCamera();
 		// Сначала — кэш (полная автономность), сеть — в фоне.
 		const cached = localStorage.getItem('rks.cache.sync');
 		if (cached) {
@@ -490,15 +487,50 @@
 		return () => document.removeEventListener('visibilitychange', onVis);
 	});
 
-	async function takeTagPhoto(tag: string) {
-		if (!task || acting) return;
-		acting = true;
+	function warmCamera() {
+		warmPosition();
+		void CameraStream.prewarm().catch(() => {});
+	}
+
+	function takeTagPhoto(tag: string): Promise<void> {
+		if (!task) return Promise.resolve();
+		return new Promise((resolve) => {
+			photoQueue.push({ tag, resolve });
+			void processPhotoQueue();
+		});
+	}
+
+	function photoStillNeeded(tag: string): boolean {
+		if (DAMAGE_OPTIONS.includes(tag)) return damageReasons.includes(tag);
+		if (tag === 'Подключение в обход ПУ') return bypass;
+		if (tag === 'Наличие учёта подтверждено') return false;
+		return true;
+	}
+
+	async function processPhotoQueue() {
+		if (photoBusy) return;
+		photoBusy = true;
 		try {
-			const geo = await Promise.race([getPosition(), new Promise<null>((r) => setTimeout(() => r(null), 1500))]);
-			const p = await takePhoto(clientOpId, taskNumber, task, geo, 'object', tag);
-			if (p) photosByTag = { ...photosByTag, [tag]: p };
+			while (photoQueue.length) {
+				const job = photoQueue.shift()!;
+				try {
+					if (photoStillNeeded(job.tag) && !photosByTag[job.tag]) {
+						const geo = await Promise.race([
+							getPosition(),
+							new Promise<null>((r) => setTimeout(() => r(null), 1500))
+						]);
+						const p = await takePhoto(clientOpId, taskNumber, task!, geo, 'object', job.tag);
+						if (p) photosByTag = { ...photosByTag, [job.tag]: p };
+					}
+				} catch {
+					/* камера/сеть не сработали — не блокируем остальные кадры */
+				} finally {
+					job.resolve();
+				}
+			}
 		} finally {
-			acting = false;
+			photoBusy = false;
+			warmCamera();
 		}
 	}
 
@@ -615,10 +647,10 @@
 	function setMeterMatches(v: boolean) {
 		meterMatches = v;
 		if (!v) {
+			restoreAccount = false;
 			clearPhoto('Наличие учёта подтверждено');
 			meterOffDialog = true;
 		} else {
-			if (!photosByTag['Наличие учёта подтверждено']) void takeTagPhoto('Наличие учёта подтверждено');
 			clearAccountFailurePhotos();
 			for (const r of DENY_REASONS) clearPhoto(r);
 			for (const r of METER_OFF_OPTIONS) clearPhoto(r);
@@ -663,10 +695,15 @@
 		if (!photosByTag[r]) void takeTagPhoto(r);
 	}
 	function toggleDamageReason(r: string) {
-		damageReasons = damageReasons.includes(r)
-			? damageReasons.filter((x) => x !== r)
-			: [...damageReasons, r];
-		if (!photosByTag[r]) void takeTagPhoto(r);
+		const selecting = !damageReasons.includes(r);
+		damageReasons = selecting
+			? [...damageReasons, r]
+			: damageReasons.filter((x) => x !== r);
+		if (selecting) {
+			void takeTagPhoto(r);
+		} else {
+			clearPhoto(r);
+		}
 	}
 	function chooseSealReason(r: string) {
 		sealReason = r;
@@ -678,8 +715,6 @@
 			accountOutcome = 'violation';
 			return;
 		}
-		if (!accountConfirmedPhoto) await takeTagPhoto('Наличие учёта подтверждено');
-		if (!photosByTag['Наличие учёта подтверждено']) return; // камеру отменили — блокируем
 		accountOutcome = 'confirmed';
 	}
 
@@ -802,7 +837,7 @@
 		}
 		sealInstallDialog = false;
 		if (isInstrumental && instrCollapsed) instrSealDone = true;
-		if (!isInstrumental) restoreAccount = rows.length > 0;
+		if (!isInstrumental) restoreAccount = meterMatches && rows.length > 0;
 	}
 
 	async function saveReading() {
@@ -857,7 +892,9 @@
 			seals_ok: sealsOk ? 'да' : 'нет',
 			...(damageReasons.length ? { damage_reasons: damageReasons.join('; ') } : {}),
 			...(sealReasons.length ? { seal_reasons: sealReasons.join('; ') } : {}),
-			...(!isInstrumental ? { restore_account: restoreAccount ? 'да' : 'нет' } : {}),
+			...(!isInstrumental
+				? { restore_account: meterMatches && restoreAccount ? 'да' : 'нет' }
+				: {}),
 			binding_incorrect: bindingIncorrect ? 'да' : 'нет',
 			...(meterOffReason === 'ПУ отсутствует' ? { meter_absent: 'да' } : {}),
 			...(newPuSelected || newVpuAdmitted ? { new_vpu_installed: 'да' } : {}),
@@ -1097,13 +1134,10 @@
 					<div class="border-b px-4 py-3 text-center text-base font-semibold">Статус учёта</div>
 					<div class="p-3">
 						<div class="space-y-1">
-							<div class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {meterMatches ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50 text-slate-900'}">
+							<button type="button" class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {meterMatches ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50 text-slate-900'}" onclick={() => setMeterMatches(!meterMatches)} aria-pressed={meterMatches}>
 								<span>ПУ соответствует</span>
-								<span class="flex gap-1">
-									<button class="h-9 rounded-md border px-3 text-sm font-semibold {meterMatches ? 'border-[#85956e] bg-[#85956e] text-white' : 'bg-white'}" onclick={() => setMeterMatches(true)}>Да</button>
-									<button class="h-9 rounded-md border px-3 text-sm font-semibold {!meterMatches ? 'border-red-500 bg-red-500 text-white' : 'bg-white'}" onclick={() => setMeterMatches(false)}>Нет</button>
-								</span>
-							</div>
+								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {meterMatches ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {meterMatches ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
+							</button>
 							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {bypass ? 'border-red-300 bg-red-50 text-slate-900' : 'border-[#85956e]/40 bg-[#85956e]/10'}" onclick={() => setBypass(!bypass)} aria-pressed={bypass}>
 								<span>Подключение в обход ПУ</span>
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {bypass ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {bypass ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
@@ -1123,7 +1157,13 @@
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {freeAccess ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {freeAccess ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
 							</button>
 							{#if !isInstrumental}
-								<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight {restoreAccount ? 'border-[#85956e]/40 bg-[#85956e]/10' : ''}" onclick={() => setRestoreAccount(!restoreAccount)} aria-pressed={restoreAccount}>
+								<button
+									class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight {restoreAccount ? 'border-[#85956e]/40 bg-[#85956e]/10' : ''} {!meterMatches ? 'opacity-50 cursor-not-allowed' : ''}"
+									disabled={!meterMatches}
+									onclick={() => { if (meterMatches) setRestoreAccount(!restoreAccount); }}
+									aria-pressed={restoreAccount}
+									aria-disabled={!meterMatches}
+								>
 									<span>Восстановить учёт</span>
 									<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {restoreAccount ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {restoreAccount ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
 								</button>

@@ -7,7 +7,8 @@
 	import { fetchPhotoBlobUrl } from '$lib/mobile/photo-upload';
 	import { getDoneTasks, markActPhotoUploaded } from '$lib/mobile/doneCache';
 	import { takePhoto } from '$lib/mobile/photo';
-	import { getPosition } from '$lib/mobile/geo';
+	import { getPosition, warmPosition } from '$lib/mobile/geo';
+	import { CameraStream } from '$lib/mobile/camera';
 	import { Button } from '$lib/components/ui/button';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 	import X from '@lucide/svelte/icons/x';
@@ -257,6 +258,9 @@
 			goto('/m/login');
 			return;
 		}
+		// Прогреваем гео и CameraX заранее: фото акта с отчёта должно открываться быстрее.
+		warmPosition();
+		void CameraStream.prewarm().catch(() => {});
 		try {
 			const [rep, ph] = await Promise.all([
 				mobileApi<{ report: Report | null }>(`/api/m/1/tasks/${encodeURIComponent(taskNumber)}/report`),
