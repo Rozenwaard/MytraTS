@@ -66,6 +66,7 @@ export interface SyncResponse {
 	alcor: number;
 	models: { model: string; phase: string }[];
 	workers?: MobileWorker[];
+	bar_norms?: Record<string, number>;
 	base_works: { short: string; norm: number }[];
 }
 

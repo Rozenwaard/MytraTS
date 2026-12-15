@@ -15,6 +15,8 @@ SEED = Path(__file__).with_name('mobile_dict_seed.json')
 COLUMNS = {
     'owntask': {
         'meter_high': 'TEXT',
+        'scenario_failed': 'TEXT',
+        'scenario_fail_reason': 'TEXT',
     },
     'rks_mobile_reports': {
         'tariff_count': 'INTEGER',
@@ -33,6 +35,18 @@ COLUMNS = {
         'instrumental_coefficient': 'TEXT',
         'final_photos': 'TEXT',
         'norm': 'INTEGER',
+        'bypass': 'TEXT',
+        'no_damage': 'TEXT',
+        'seals_ok': 'TEXT',
+        'no_access': 'TEXT',
+        'high_pu': 'TEXT',
+        'vpu_no_remote': 'TEXT',
+        'damage_reasons': 'TEXT',
+        'seal_reasons': 'TEXT',
+        'restore_account': 'TEXT',
+        'binding_incorrect': 'TEXT',
+        'meter_absent': 'TEXT',
+        'scenario_fail_reason': 'TEXT',
     },
 }
 

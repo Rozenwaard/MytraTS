@@ -4,7 +4,7 @@
 	import { onMount } from 'svelte';
 	import { slide } from 'svelte/transition';
 	import { getToken, loadMobileAuth } from '$lib/mobile/auth.svelte';
-	import { mobileApi, MobileApiError } from '$lib/mobile/client';
+	import { mobileApi, mobileApiUrl, MobileApiError } from '$lib/mobile/client';
 	import type { MobileTask, MobileWorker, SyncResponse } from '$lib/mobile/types';
 	import PointMap from '$lib/components/mobile/point-map.svelte';
 	import PointPicker from '$lib/components/mobile/point-picker.svelte';
@@ -52,6 +52,10 @@
 	let dicts = $state<SyncResponse['dicts'] | null>(null);
 	let models = $state<{ model: string; phase: string }[]>([]);
 	let alcor = $state(0);
+	const DEFAULT_BAR_NORMS: Record<string, number> = {
+		mkd: 1, in_operation: 1, domestic: 1, perimeter: 1, restore_account: 1, binding_incorrect: 15
+	};
+	let barNorms = $state<Record<string, number>>({ ...DEFAULT_BAR_NORMS });
 	let baseWorks = $state<{ short: string; norm: number }[]>([]);
 	let galleryOpen = $state(false);
 	let galleryTitle = $state('');
@@ -115,15 +119,24 @@
 	let workers = $state<MobileWorker[]>([]);
 
 	const progressKey = () => `mytra.progress.${taskNumber}`;
+	function persistedPhotos() {
+		const out: Record<string, Pick<TakenPhoto, 'sha256' | 'type' | 'id' | 'serverUrl'>> = {};
+		for (const [tag, p] of Object.entries(photosByTag)) {
+			out[tag] = { sha256: p.sha256, type: p.type, id: p.id, serverUrl: p.serverUrl };
+		}
+		return out;
+	}
 	function saveProgress() {
 		try {
 			localStorage.setItem(progressKey(), JSON.stringify({
 				addrFound, present, connected, inspection, mkd, inOperation, domestic,
 				noAccess, highPu, outcome, meterMatches, bypass, noDamage, sealsOk, freeAccess,
+				bindingIncorrect, restoreAccount, sealReasons, denyReasons, newVpuAdmitted,
 				meterOffReason, damageReasons, sealReason, accountOutcome,
 				instrViolation, instrType, instrPhase, instrCoeff, instrCollapsed, instrSealDone,
 				coExecutor,
-				bankAcknowledged, readingsCount, readingsValues, readingIdx, readingVal, readingsConfirmed, photosByTag
+				bankAcknowledged, readingsCount, readingsValues, readingIdx, readingVal, readingsConfirmed,
+				photosByTag: persistedPhotos()
 			}));
 		} catch {
 			/* ignore */
@@ -151,6 +164,11 @@
 			if (typeof p.freeAccess === 'boolean') freeAccess = p.freeAccess;
 			if (typeof p.meterOffReason === 'string') meterOffReason = p.meterOffReason;
 			if (Array.isArray(p.damageReasons)) damageReasons = p.damageReasons;
+			if (typeof p.bindingIncorrect === 'boolean') bindingIncorrect = p.bindingIncorrect;
+			if (typeof p.restoreAccount === 'boolean') restoreAccount = p.restoreAccount;
+			if (Array.isArray(p.sealReasons)) sealReasons = p.sealReasons;
+			if (Array.isArray(p.denyReasons)) denyReasons = p.denyReasons;
+			if (typeof p.newVpuAdmitted === 'boolean') newVpuAdmitted = p.newVpuAdmitted;
 			if (typeof p.sealReason === 'string') sealReason = p.sealReason;
 			if (p.accountOutcome === 'confirmed' || p.accountOutcome === 'violation') accountOutcome = p.accountOutcome;
 			if (typeof p.instrViolation === 'boolean') instrViolation = p.instrViolation;
@@ -166,7 +184,20 @@
 			if (typeof p.readingIdx === 'number') readingIdx = p.readingIdx;
 			if (typeof p.readingVal === 'string') readingVal = p.readingVal;
 			if (typeof p.readingsConfirmed === 'boolean') readingsConfirmed = p.readingsConfirmed;
-			if (p.photosByTag && typeof p.photosByTag === 'object') photosByTag = p.photosByTag;
+			if (p.photosByTag && typeof p.photosByTag === 'object') {
+				const restored: Record<string, TakenPhoto> = {};
+				for (const [tag, value] of Object.entries(p.photosByTag as Record<string, any>)) {
+					if (!value || typeof value !== 'object') continue;
+					restored[tag] = {
+						sha256: String(value.sha256 ?? ''),
+						url: typeof value.url === 'string' ? value.url : '',
+						id: typeof value.id === 'number' ? value.id : undefined,
+						serverUrl: typeof value.serverUrl === 'string' ? value.serverUrl : undefined,
+						type: typeof value.type === 'string' ? value.type : undefined
+					};
+				}
+				photosByTag = restored;
+			}
 		} catch {
 			localStorage.removeItem(progressKey());
 		}
@@ -184,17 +215,30 @@
 		if (n === 1) return '1ф';
 		return '';
 	}
-	const resolvedPhase = $derived.by(() => {
-		const direct = normalizePhase(task?.phase);
-		if (direct) return direct;
+	const phaseDirect = $derived(normalizePhase(task?.phase));
+	const phaseFromModel = $derived.by(() => {
 		const model = (task?.meter_model ?? '').trim().toLowerCase();
-		if (model) {
-			const found = models.find((m) => m.model.trim().toLowerCase() === model);
-			const byModel = normalizePhase(found?.phase);
-			if (byModel) return byModel;
-		}
-		return '1ф';
+		if (!model) return '';
+		const found = models.find((m) => m.model.trim().toLowerCase() === model);
+		return normalizePhase(found?.phase);
 	});
+	const phaseKnown = $derived(Boolean(phaseDirect || phaseFromModel));
+	const resolvedPhase = $derived(phaseDirect || phaseFromModel || '1ф');
+	const isRo = $derived(/проверк\s*ро/i.test(task?.work_type ?? ''));
+	const newPuSelected = $derived(meterOffReason === 'Установлен новый ПУ');
+	const phaseScenario = $derived(
+		isInstrumental || /^Допуск ПУ/i.test(task?.work_type ?? '') || newPuSelected || newVpuAdmitted
+	);
+	const scenarioFailed = $derived(phaseScenario && !phaseKnown);
+	const scenarioFailReason = $derived(scenarioFailed ? 'Не определена фаза ПУ' : '');
+	const FAULT_DAMAGE = new Set([
+		'Не работает табло', 'Не работает импульсный индикатор', 'Счётчик сгорел', 'Нет связи с ВПУ'
+	]);
+	const INTERVENTION_DAMAGE = new Set([
+		'Нарушена целостность корпуса', 'Отсутствует клеммная крышка',
+		'Нарушена пломба госповерки', 'Нарушена пломба ЭСО'
+	]);
+	const barNorm = (key: string) => barNorms[key] ?? DEFAULT_BAR_NORMS[key] ?? 0;
 	// Конкретная работа и норматив — по work_catalog (base_works из /sync), а не по сырому поручению.
 	const resolvedShort = $derived(task ? resolveShort(task.work_type, task.task_type, resolvedPhase) : '');
 	const baseNorm = $derived(
@@ -283,7 +327,19 @@
 	});
 	const actValue = $derived.by(() => {
 		if (outcome === 'impossible') {
-			if (!inspection) return 'недопуска';
+			if (!inspection) {
+				const proofTag = noAccess
+					? 'Нет доступа'
+					: highPu
+						? 'ПУ на высоте'
+						: vpuNoRemote
+							? 'ВПУ без пульта'
+							: '';
+				return proofTag && photosByTag[proofTag] ? 'недопуска' : '';
+			}
+			if (!connected) {
+				return photosByTag['Объект отключен'] ? (isRo ? 'проверки РО' : 'проверки') : '';
+			}
 			return '';
 		}
 		if (isInstrumental) {
@@ -291,11 +347,15 @@
 				? 'инструментальной проверки + неучтённого потребления'
 				: 'инструментальной проверки';
 		}
+		if (newPuSelected || newVpuAdmitted) return 'допуска ПУ';
 		if (accountViolation) {
-			if (accountReasons.some((r) => /(табло|индикатор|сгорел|ВПУ)/i.test(r))) return 'проверки';
+			const actReasons = accountReasons.filter((r) => r !== 'Некорректная привязка');
+			if (actReasons.length === 0) return 'проверки';
+			if (actReasons.some((r) => FAULT_DAMAGE.has(r) || /(табло|индикатор|сгорел|ВПУ)/i.test(r))) {
+				return 'проверки';
+			}
 			return 'несанкционированного вмешательства/подключения';
 		}
-		if (meterOffReason === 'Установлен новый ПУ') return 'допуска ПУ';
 		return 'проверки';
 	});
 	const actShort = $derived(actValue === 'несанкционированного вмешательства/подключения' ? 'НП/НВ' : actValue);
@@ -311,19 +371,32 @@
 	const normTotal = $derived.by(() => {
 		const base = baseNorm;
 		let repl = 0;
-		if (!addrFound) repl = Math.max(repl, 5);
-		if (!present) repl = Math.max(repl, 20);
-		if (!connected) repl = Math.max(repl, 20);
-		if (!inspection) repl = Math.max(repl, 5);
+		if (!addrFound) repl = Math.max(repl, NORM_BY_ID[48]);
+		if (!present) repl = Math.max(repl, NORM_BY_ID[47]);
+		if (!connected) repl = Math.max(repl, NORM_BY_ID[isRo ? 12 : 37]);
+		if (!inspection) repl = Math.max(repl, NORM_BY_ID[45]);
 		if (meterOffReason === 'ПУ отсутствует') repl = Math.max(repl, NORM_BY_ID[bezuchet]);
-		if (newVpuAdmitted || meterOffReason === 'Установлен новый ПУ') repl = Math.max(repl, resolvedPhase === '3ф' ? 110 : 40);
+		if (newVpuAdmitted || newPuSelected) {
+			repl = Math.max(repl, resolvedPhase === '3ф' ? NORM_BY_ID[11] : NORM_BY_ID[10]);
+		}
 		if (bypass) repl = Math.max(repl, NORM_BY_ID[bezuchet]);
-		if (!noDamage && damageReasons.some((r) => /(целостность|крышка|пломба)/i.test(r))) repl = Math.max(repl, NORM_BY_ID[bezuchet]);
+		if (!noDamage) {
+			if (damageReasons.some((r) => INTERVENTION_DAMAGE.has(r))) {
+				repl = Math.max(repl, NORM_BY_ID[bezuchet]);
+			}
+			if (damageReasons.some((r) => FAULT_DAMAGE.has(r))) {
+				const faultShort = task?.task_type === 'Плановый' ? 'Массовое КСП' : 'Штучное КСП';
+				repl = Math.max(repl, baseWorks.find((b) => b.short === faultShort)?.norm ?? NORM_BY_ID[faultShort === 'Массовое КСП' ? 1 : 2]);
+			}
+		}
 		if (!sealsOk) repl = Math.max(repl, NORM_BY_ID[bezuchet]);
 		let extra = alcor;
-		if (freeAccess) extra += 1;
-		if (!isInstrumental && restoreAccount) extra += 1;
-		if (bindingIncorrect) extra += 0;
+		if (mkd) extra += barNorm('mkd');
+		if (inOperation) extra += barNorm('in_operation');
+		if (domestic) extra += barNorm('domestic');
+		if (!freeAccess) extra += barNorm('perimeter');
+		if (!isInstrumental && restoreAccount) extra += barNorm('restore_account');
+		if (bindingIncorrect) extra += barNorm('binding_incorrect');
 		return Math.max(base, repl) + extra;
 	});
 	const actTitle = $derived.by(() => {
@@ -362,6 +435,7 @@
 				dicts = data.dicts ?? null;
 				models = data.models ?? [];
 				alcor = data.alcor ?? 0;
+				barNorms = { ...DEFAULT_BAR_NORMS, ...(data.bar_norms ?? {}) };
 				baseWorks = data.base_works ?? [];
 				workers = data.workers ?? [];
 				task = data.tasks.find((t) => t.task_number === taskNumber) ?? null;
@@ -373,6 +447,7 @@
 			}
 		}
 		restoreProgress();
+		void rehydratePhotos();
 		if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 		try {
 			const data = await mobileApi<SyncResponse>('/api/m/1/sync');
@@ -380,6 +455,7 @@
 			dicts = data.dicts ?? null;
 			models = data.models ?? [];
 			alcor = data.alcor ?? 0;
+			barNorms = { ...DEFAULT_BAR_NORMS, ...(data.bar_norms ?? {}) };
 			baseWorks = data.base_works ?? [];
 			workers = data.workers ?? [];
 			const t = data.tasks.find((x) => x.task_number === taskNumber) ?? null;
@@ -413,6 +489,26 @@
 		} finally {
 			acting = false;
 		}
+	}
+
+	async function rehydratePhotos() {
+		const token = getToken();
+		if (!token) return;
+		const next = { ...photosByTag };
+		let changed = false;
+		for (const [tag, p] of Object.entries(next)) {
+			if (!p.serverUrl) continue;
+			if (p.url && !p.url.startsWith('blob:')) continue;
+			try {
+				const res = await fetch(`${mobileApiUrl(p.serverUrl)}?token=${encodeURIComponent(token)}`);
+				if (!res.ok) continue;
+				next[tag] = { ...p, url: URL.createObjectURL(await res.blob()) };
+				changed = true;
+			} catch {
+				/* фото недоступно — оставляем без превью */
+			}
+		}
+		if (changed) photosByTag = next;
 	}
 
 	function clearPhoto(tag: string) {
@@ -737,9 +833,36 @@
 			task_report: task.work_type,
 			object_detected: addrFound ? 'да' : 'нет',
 			object_present: present ? 'да' : 'нет',
+			object_in_operation: inOperation ? 'да' : 'нет',
+			object_purpose: domestic ? 'Бытовое' : 'Небытовое',
 			is_connected: connected ? 'да' : 'нет',
+			connected_to_mkd: mkd ? 'да' : 'нет',
 			inspection_admitted: inspection ? 'да' : 'нет',
+			...(noAccess ? { no_access: 'да' } : {}),
+			...(highPu ? { high_pu: 'да' } : {}),
+			...(vpuNoRemote ? { vpu_no_remote: 'да' } : {}),
 			meter_branch: meterMatches ? 'соответствует' : 'не соответствует',
+			meter_installation_zone: freeAccess ? 'free_access' : 'perimeter',
+			bypass: bypass ? 'да' : 'нет',
+			no_damage: noDamage ? 'да' : 'нет',
+			seals_ok: sealsOk ? 'да' : 'нет',
+			...(damageReasons.length ? { damage_reasons: damageReasons.join('; ') } : {}),
+			...(sealReasons.length ? { seal_reasons: sealReasons.join('; ') } : {}),
+			...(!isInstrumental ? { restore_account: restoreAccount ? 'да' : 'нет' } : {}),
+			binding_incorrect: bindingIncorrect ? 'да' : 'нет',
+			...(meterOffReason === 'ПУ отсутствует' ? { meter_absent: 'да' } : {}),
+			...(newPuSelected || newVpuAdmitted ? { new_vpu_installed: 'да' } : {}),
+			...(newPuSelected
+				? {
+						meter_admission_result: newVpuAdmitted
+							? 'допущен'
+							: denyReasons.length
+								? 'не допущен'
+								: undefined
+					}
+				: {}),
+			...(denyReasons.length ? { meter_rejection_reason: denyReasons.join('; ') } : {}),
+			...(scenarioFailReason ? { scenario_fail_reason: scenarioFailReason } : {}),
 			violations: reasons.join('; '),
 			t1: readingsValues[0] ?? '',
 			t2: readingsValues[1] ?? '',
@@ -761,7 +884,6 @@
 			seal_place: sealRows[0]?.place || undefined,
 			seal_type: sealRows[0]?.type || undefined,
 			seal_number: sealRows[0]?.number || undefined,
-			new_vpu_installed: newVpuAdmitted ? 'да' : undefined,
 			meter_serial_number: newVpuSerial || undefined,
 			new_vpu_reading: newVpuReading || undefined,
 			new_vpu_type: vpuType || undefined,

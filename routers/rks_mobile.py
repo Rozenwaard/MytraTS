@@ -33,9 +33,11 @@ FIELD_WORKER_POSITIONS = ("Инженер 1 категории", "Инженер
 # Колонки отчёта (кроме client_op_id/device_id/task_number/created_at/submitted_at).
 REPORT_FIELDS = [
     "status", "object_detected", "object_present", "object_in_operation", "object_purpose",
-    "is_connected", "connected_to_mkd", "inspection_admitted", "network_object_type", "network_object_name",
+    "is_connected", "connected_to_mkd", "inspection_admitted", "no_access", "high_pu", "vpu_no_remote",
+    "network_object_type", "network_object_name",
     "meter_installation_place", "meter_inspection_results", "t1", "t2", "t3", "final_meter_status",
-    "meter_installation_zone",
+    "meter_installation_zone", "bypass", "no_damage", "seals_ok", "damage_reasons", "seal_reasons",
+    "restore_account", "binding_incorrect", "meter_absent", "scenario_fail_reason",
     "readings_impossible", "meter_high", "instrumental_conclusion",
     "instrumental_violation", "instrumental_violation_type", "instrumental_phase",
     "instrumental_coefficient",
@@ -106,10 +108,27 @@ async def _ensure_report_columns(sand_session) -> None:
         "instrumental_phase": "TEXT",
         "instrumental_coefficient": "TEXT",
         "norm": "INTEGER",
+        "bypass": "TEXT",
+        "no_damage": "TEXT",
+        "seals_ok": "TEXT",
+        "no_access": "TEXT",
+        "high_pu": "TEXT",
+        "vpu_no_remote": "TEXT",
+        "damage_reasons": "TEXT",
+        "seal_reasons": "TEXT",
+        "restore_account": "TEXT",
+        "binding_incorrect": "TEXT",
+        "meter_absent": "TEXT",
+        "scenario_fail_reason": "TEXT",
     }
     for name, column_type in new_columns.items():
         if cols and name not in cols:
             await sand_session.execute(text(f"ALTER TABLE rks_mobile_reports ADD COLUMN {name} {column_type}"))
+            added = True
+    own_cols = {r[1] for r in (await sand_session.execute(text("PRAGMA table_info(owntask)"))).all()}
+    for name in ("scenario_failed", "scenario_fail_reason"):
+        if own_cols and name not in own_cols:
+            await sand_session.execute(text(f"ALTER TABLE owntask ADD COLUMN {name} TEXT"))
             added = True
     if added:
         await sand_session.commit()
@@ -394,6 +413,19 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
         item["norm"] = (row["norm"] or 0) if row else 0
         item["kind"] = row["kind"] if row else None
 
+    # Доп. тарифы за синие бары: id 69–73 (норма 1) + id 36 для «Некорректной привязки».
+    bar_norm_rows = (await db_session.execute(text(
+        "SELECT id, norm FROM work_catalog WHERE id IN (36, 69, 70, 71, 72, 73)"))).mappings().all()
+    bar_norm_by_id = {r["id"]: (r["norm"] or 0) for r in bar_norm_rows}
+    bar_norms = {
+        "mkd": bar_norm_by_id.get(69, 1),
+        "in_operation": bar_norm_by_id.get(70, 1),
+        "domestic": bar_norm_by_id.get(71, 1),
+        "perimeter": bar_norm_by_id.get(72, 1),
+        "restore_account": bar_norm_by_id.get(73, 1),
+        "binding_incorrect": bar_norm_by_id.get(36, 15),
+    }
+
     model_rows = (await db_session.execute(text(
         "SELECT meter_model, phase FROM meter_model_phase ORDER BY meter_model"))).mappings().all()
     models = [{"model": r["meter_model"], "phase": r["phase"]} for r in model_rows]
@@ -454,13 +486,14 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
         worker_rows = (await db_session.execute(text(
             f"SELECT id, full_name, staff_id, position, dept FROM users "
             f"WHERE dept = :dept AND id != :uid AND position IN ({position_sql}) "
+            f"AND role IS NOT NULL AND TRIM(role) != '' "
             f"ORDER BY full_name"),
             {"dept": dept, "uid": auth["user"]["id"], **position_params})).mappings().all()
         workers = [dict(r) for r in worker_rows]
 
     return Response(content=json.dumps(
         {"tasks": tasks, "dicts": dicts, "alcor": alcor,
-         "models": models, "workers": workers,
+         "models": models, "workers": workers, "bar_norms": bar_norms,
          "base_works": [{"short": k, "norm": v} for k, v in base_by_short.items()]},
         ensure_ascii=False),
         media_type="application/json")
@@ -578,6 +611,10 @@ async def api_m_reports(request: Request, db_session: AsyncSession,
             if "meter_high" in data:
                 sets += ", meter_high = :mh"
                 params["mh"] = (data.get("meter_high") or "").strip() or None
+            scenario_reason = (data.get("scenario_fail_reason") or "").strip() or None
+            sets += ", scenario_failed = :sf, scenario_fail_reason = :sfr"
+            params["sf"] = "да" if scenario_reason else None
+            params["sfr"] = scenario_reason
             await sand_session.execute(text(
                 f"UPDATE owntask SET {sets} WHERE task_number = :tn"), params)
         else:
@@ -646,15 +683,18 @@ async def api_m_photos(request: Request, db_session: AsyncSession) -> Response:
             f.write(content)
 
         await _ensure_photo_caption(sand_session)
-        await sand_session.execute(text(
+        ins = await sand_session.execute(text(
             "INSERT INTO rks_mobile_photos (report_id, task_number, photo_type, caption, path, sha256, created_at) "
             "VALUES (:report_id, :task_number, :photo_type, :caption, :path, :sha256, :created_at)"),
             {"report_id": client_op_id, "task_number": task_number, "photo_type": photo_type,
              "caption": caption or None, "path": path, "sha256": sha, "created_at": _now()})
+        photo_id = ins.lastrowid
         await sand_session.commit()
 
-    return Response(content=json.dumps({"success": True, "sha256": sha}, ensure_ascii=False),
-                    media_type="application/json")
+    return Response(content=json.dumps(
+        {"success": True, "sha256": sha, "id": photo_id,
+         "url": f"/api/m/1/photos/{photo_id}"}, ensure_ascii=False),
+        media_type="application/json")
 
 
 @post("/m/1/return")

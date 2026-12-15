@@ -7,8 +7,10 @@ import type { GeoResult } from './geo';
 
 export interface TakenPhoto {
 	sha256: string;
-	url: string; // локальный objectURL для превью
+	url: string; // локальный objectURL для превью (может отсутствовать после перезапуска)
 	type?: string;
+	id?: number;
+	serverUrl?: string;
 }
 
 export interface PhotoContext {
@@ -42,8 +44,8 @@ export async function takePhoto(
 
 	const url = URL.createObjectURL(blob);
 	try {
-		const { sha256 } = await uploadPhoto(clientOpId, taskNumber, blob, photoType, caption);
-		return { sha256, url };
+		const uploaded = await uploadPhoto(clientOpId, taskNumber, blob, photoType, caption);
+		return { sha256: uploaded.sha256, url, id: uploaded.id, serverUrl: uploaded.url };
 	} catch {
 		await enqueuePhoto({ client_op_id: clientOpId, task_number: taskNumber, blob, photo_type: photoType });
 		return { sha256: 'pending', url };
@@ -128,7 +130,7 @@ function compressToWebp(blob: Blob, maxW = 1600, maxH = 1200, quality = 0.75): P
 	});
 }
 
-async function uploadPhoto(clientOpId: string, taskNumber: string, blob: Blob, photoType: string, caption = ''): Promise<{ sha256: string }> {
+async function uploadPhoto(clientOpId: string, taskNumber: string, blob: Blob, photoType: string, caption = ''): Promise<{ sha256: string; id?: number; url?: string }> {
 	const form = new FormData();
 	form.append('client_op_id', clientOpId);
 	form.append('task_number', taskNumber);

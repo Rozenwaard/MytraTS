@@ -430,10 +430,25 @@
 		['object_in_operation', 'Объект эксплуатируется'],
 		['object_purpose', 'Назначение использования'],
 		['is_connected', 'Подключение'],
+		['inspection_admitted', 'Осмотр ПУ возможен'],
+		['connected_to_mkd', 'Сети МКД'],
+		['no_access', 'Нет доступа'],
+		['high_pu', 'ПУ на высоте'],
+		['vpu_no_remote', 'ВПУ без пульта'],
 		['network_object_type', 'Тип сетевого объекта'],
 		['network_object_name', 'Сетевой объект'],
 		['meter_installation_place', 'Способ установки ПУ'],
 		['meter_installation_zone', 'Место установки ПУ'],
+		['restore_account', 'Восстановить учёт'],
+		['bypass', 'Подключение в обход ПУ'],
+		['no_damage', 'ПУ без повреждений'],
+		['damage_reasons', 'Повреждения ПУ'],
+		['seals_ok', 'Пломбы в сохранности'],
+		['seal_reasons', 'Повреждения пломб'],
+		['binding_incorrect', 'Некорректная привязка'],
+		['meter_absent', 'ПУ отсутствует'],
+		['new_vpu_installed', 'Установлен новый ПУ'],
+		['meter_admission_result', 'Допуск нового ПУ'],
 		['meter_high', 'ПУ установлен на высоте'],
 		['instrumental_conclusion', 'Результат ИП'],
 		['instrumental_violation', 'Выявлено нарушение ИП'],
@@ -461,6 +476,7 @@
 		['violation_type', 'Тип нарушения'],
 		['acts', 'Акты'],
 		['norm', 'Норматив'],
+		['scenario_fail_reason', 'Сценарий не выполнен'],
 		['additional_works', 'Доп. работы'],
 		['contract', 'Договор'],
 		['comment', 'Комментарий']
@@ -507,6 +523,11 @@
 	function reportTone(key: string, value: unknown): string {
 		const s = reportText(value).toLowerCase().trim();
 		if (!s) return 'border-l-slate-300';
+		if (key === 'binding_incorrect' || key === 'bypass' || key === 'meter_absent') {
+			if (s.startsWith('да')) return 'border-l-rose-500 bg-rose-50/60';
+			if (s.startsWith('нет')) return 'border-l-emerald-500 bg-emerald-50/60';
+		}
+		if (key === 'scenario_fail_reason') return 'border-l-rose-500 bg-rose-50/60';
 		if (key === 'instrumental_violation') {
 			if (s.startsWith('да')) return 'border-l-rose-500 bg-rose-50/60';
 			if (s.startsWith('нет')) return 'border-l-emerald-500 bg-emerald-50/60';
