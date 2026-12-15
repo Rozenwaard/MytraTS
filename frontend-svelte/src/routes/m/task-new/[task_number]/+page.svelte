@@ -13,7 +13,14 @@
 	import { CameraStream } from '$lib/mobile/camera';
 	import { getPosition, warmPosition } from '$lib/mobile/geo';
 	import { addDoneTask } from '$lib/mobile/doneCache';
-	import { enqueueReport } from '$lib/mobile/queue';
+	import {
+		cacheLocalPhoto,
+		clearLocalPhotosForTask,
+		deleteLocalPhoto,
+		enqueueReport,
+		localPhotosForTask,
+		queuedPhotosForTask
+	} from '$lib/mobile/queue';
 	import { displayWorkType } from '$lib/mobile/worktype';
 	import { resolveShort } from '$lib/mobile/norm';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
@@ -128,6 +135,7 @@
 		} catch {
 			/* ignore */
 		}
+		void clearLocalPhotosForTask(taskNumber).catch(() => {});
 	}
 	function persistedPhotos() {
 		const out: Record<string, Pick<TakenPhoto, 'sha256' | 'type' | 'id' | 'serverUrl'>> = {};
@@ -455,7 +463,7 @@
 			}
 		}
 		restoreProgress();
-		void rehydratePhotos();
+		void hydratePhotosFromCache().then(() => rehydratePhotos());
 		if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 		try {
 			const data = await mobileApi<SyncResponse>('/api/m/1/sync');
@@ -519,7 +527,17 @@
 							getPosition(),
 							new Promise<null>((r) => setTimeout(() => r(null), 1500))
 						]);
-						const p = await takePhoto(clientOpId, taskNumber, task!, geo, 'object', job.tag);
+						const p = await takePhoto(
+							clientOpId,
+							taskNumber,
+							task!,
+							geo,
+							'object',
+							job.tag,
+							async (blob) => {
+								await cacheLocalPhoto(taskNumber, job.tag, blob);
+							}
+						);
 						if (p) photosByTag = { ...photosByTag, [job.tag]: p };
 					}
 				} catch {
@@ -534,6 +552,31 @@
 		}
 	}
 
+	async function hydratePhotosFromCache() {
+		try {
+			const local = await localPhotosForTask(taskNumber);
+			const queued = await queuedPhotosForTask(taskNumber);
+			const next = { ...photosByTag };
+			let changed = false;
+			// Сначала локальный кэш (он сохраняется и после успешной загрузки на сервер),
+			// затем — фото, которые ещё лежат в очереди отправки.
+			for (const item of [...local, ...queued]) {
+				const tag = (item.caption ?? '').trim();
+				if (!tag) continue;
+				const existing = next[tag];
+				if (existing?.url) continue;
+				next[tag] = {
+					...(existing ?? { sha256: 'pending', type: 'object' }),
+					url: URL.createObjectURL(item.blob)
+				};
+				changed = true;
+			}
+			if (changed) photosByTag = next;
+		} catch {
+			/* локальный кэш недоступен — работаем как раньше */
+		}
+	}
+
 	async function rehydratePhotos() {
 		const token = getToken();
 		if (!token) return;
@@ -542,6 +585,8 @@
 		for (const [tag, p] of Object.entries(next)) {
 			if (!p.serverUrl) continue;
 			if (p.url && !p.url.startsWith('blob:')) continue;
+			// Если в этом запуске уже показываем локальное превью — не тратим сеть.
+			if (p.url?.startsWith('blob:')) continue;
 			try {
 				next[tag] = { ...p, url: await fetchPhotoBlobUrl(p.serverUrl) };
 				changed = true;
@@ -557,6 +602,7 @@
 		const next = { ...photosByTag };
 		delete next[tag];
 		photosByTag = next;
+		void deleteLocalPhoto(taskNumber, tag).catch(() => {});
 	}
 	function setAddr(v: boolean) {
 		addrFound = v;

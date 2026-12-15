@@ -91,6 +91,14 @@ check(
 	reportPage.includes('CameraStream.prewarm') && reportPage.includes('warmPosition'),
 	'report page должен прогревать камеру и координаты при открытии'
 );
+check(
+	'Локальные превью фото переживают перезапуск',
+	queue.includes("createObjectStore('localPhotos'") &&
+		queue.includes('cacheLocalPhoto') &&
+		newCard.includes('hydratePhotosFromCache') &&
+		newCard.includes('cacheLocalPhoto'),
+	'фото должны кэшироваться в IndexedDB и восстанавливаться в галерее без сети'
+);
 
 let failed = 0;
 for (const item of checks) {

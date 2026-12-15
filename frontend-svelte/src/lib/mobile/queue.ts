@@ -4,7 +4,7 @@ import { uploadPhotoBlob } from './photo-upload';
 // Офлайн-очередь (IndexedDB): неотправленные отчёты и фото, повтор при reconnect.
 
 const DB_NAME = 'rks-offline';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 function openDb(): Promise<IDBDatabase> {
 	return new Promise((resolve, reject) => {
@@ -13,6 +13,7 @@ function openDb(): Promise<IDBDatabase> {
 			const db = req.result;
 			if (!db.objectStoreNames.contains('reports')) db.createObjectStore('reports', { keyPath: 'id', autoIncrement: true });
 			if (!db.objectStoreNames.contains('photos')) db.createObjectStore('photos', { keyPath: 'id', autoIncrement: true });
+			if (!db.objectStoreNames.contains('localPhotos')) db.createObjectStore('localPhotos', { keyPath: 'key' });
 		};
 		req.onsuccess = () => resolve(req.result);
 		req.onerror = () => reject(req.error);
@@ -25,6 +26,24 @@ function txPut(store: string, value: Record<string, unknown>): Promise<void> {
 			new Promise<void>((resolve, reject) => {
 				const tx = db.transaction(store, 'readwrite');
 				tx.objectStore(store).add(value);
+				tx.oncomplete = () => {
+					db.close();
+					resolve();
+				};
+				tx.onerror = () => {
+					db.close();
+					reject(tx.error);
+				};
+			})
+	);
+}
+
+function txPutValue(store: string, value: Record<string, unknown>): Promise<void> {
+	return openDb().then(
+		(db) =>
+			new Promise<void>((resolve, reject) => {
+				const tx = db.transaction(store, 'readwrite');
+				tx.objectStore(store).put(value);
 				tx.oncomplete = () => {
 					db.close();
 					resolve();
@@ -73,6 +92,24 @@ function txDelete(store: string, id: number): Promise<void> {
 	);
 }
 
+function txDeleteKey(store: string, key: string): Promise<void> {
+	return openDb().then(
+		(db) =>
+			new Promise<void>((resolve, reject) => {
+				const tx = db.transaction(store, 'readwrite');
+				tx.objectStore(store).delete(key);
+				tx.oncomplete = () => {
+					db.close();
+					resolve();
+				};
+				tx.onerror = () => {
+					db.close();
+					reject(tx.error);
+				};
+			})
+	);
+}
+
 interface QueuedReport {
 	id?: number;
 	payload: Record<string, unknown>;
@@ -87,6 +124,13 @@ interface QueuedPhoto {
 	blob: Blob;
 	queuedAt: string;
 }
+interface LocalPhoto {
+	key: string;
+	task_number: string;
+	caption: string;
+	blob: Blob;
+	updatedAt: string;
+}
 
 export async function enqueueReport(payload: Record<string, unknown>): Promise<void> {
 	await txPut('reports', { payload, queuedAt: new Date().toISOString() });
@@ -100,6 +144,42 @@ export async function enqueuePhoto(op: {
 	caption?: string;
 }): Promise<void> {
 	await txPut('photos', { ...op, queuedAt: new Date().toISOString() });
+}
+
+// Локальный кэш превью: не даёт галерее опустеть после перезапуска, даже если
+// фото уже ушло на сервер и было удалено из очереди отправки.
+export async function cacheLocalPhoto(taskNumber: string, caption: string, blob: Blob): Promise<void> {
+	const tag = caption.trim();
+	if (!tag) return;
+	await txPutValue('localPhotos', {
+		key: `${taskNumber}::${tag}`,
+		task_number: taskNumber,
+		caption: tag,
+		blob,
+		updatedAt: new Date().toISOString()
+	});
+}
+
+export async function localPhotosForTask(taskNumber: string): Promise<{ caption: string; blob: Blob }[]> {
+	const rows = await txAll<LocalPhoto>('localPhotos');
+	return rows.filter((r) => r.task_number === taskNumber).map((r) => ({ caption: r.caption, blob: r.blob }));
+}
+
+export async function deleteLocalPhoto(taskNumber: string, caption: string): Promise<void> {
+	await txDeleteKey('localPhotos', `${taskNumber}::${caption.trim()}`);
+}
+
+export async function clearLocalPhotosForTask(taskNumber: string): Promise<void> {
+	const rows = await txAll<LocalPhoto>('localPhotos');
+	for (const row of rows) {
+		if (row.task_number === taskNumber) await txDeleteKey('localPhotos', row.key);
+	}
+}
+
+// Фото, которые ещё лежат в очереди отправки (для превью, созданных до появления кэша).
+export async function queuedPhotosForTask(taskNumber: string): Promise<{ caption?: string; blob: Blob }[]> {
+	const rows = await txAll<QueuedPhoto>('photos');
+	return rows.filter((r) => r.task_number === taskNumber).map((r) => ({ caption: r.caption, blob: r.blob }));
 }
 
 export async function queueCount(): Promise<{ reports: number; photos: number }> {

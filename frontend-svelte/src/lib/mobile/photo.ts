@@ -25,7 +25,8 @@ export async function takePhoto(
 	ctx: PhotoContext | null,
 	geo: GeoResult | null,
 	photoType = 'general',
-	caption = ''
+	caption = '',
+	onCaptured?: (blob: Blob) => void | Promise<void>
 ): Promise<TakenPhoto | null> {
 	const topText = buildTopText(geo, caption);
 	const bottomText = buildBottomText(taskNumber, ctx, photoType, caption);
@@ -43,6 +44,13 @@ export async function takePhoto(
 	}
 
 	const url = URL.createObjectURL(blob);
+	if (onCaptured) {
+		try {
+			await onCaptured(blob);
+		} catch {
+			/* локальный кэш превью не критичен для отправки */
+		}
+	}
 	try {
 		const uploaded = await uploadPhotoBlob(clientOpId, taskNumber, blob, photoType, caption);
 		return { sha256: uploaded.sha256, url, id: uploaded.id, serverUrl: uploaded.url };
