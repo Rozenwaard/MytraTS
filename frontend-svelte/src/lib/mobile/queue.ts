@@ -121,22 +121,7 @@ export async function flushQueue(): Promise<{ reports: number; photos: number }>
 }
 
 async function flushQueueInner(): Promise<{ reports: number; photos: number }> {
-	const reports = await txAll<QueuedReport>('reports');
-	let rs = 0;
-	for (const r of reports) {
-		if (r.id == null) continue;
-		try {
-			await mobileApi('/api/m/1/reports', { method: 'POST', body: JSON.stringify(r.payload) });
-			await txDelete('reports', r.id);
-			rs++;
-		} catch (e) {
-			// Закрытое/переданное задание — дропаем; сетевая ошибка — оставляем на повтор.
-			if (e instanceof MobileApiError && e.closed) {
-				await txDelete('reports', r.id);
-			}
-		}
-	}
-
+	// Сначала фото: отчёт нельзя отправлять, пока его фото ещё лежат в очереди.
 	const photos = await txAll<QueuedPhoto>('photos');
 	let ps = 0;
 	for (const p of photos) {
@@ -147,6 +132,27 @@ async function flushQueueInner(): Promise<{ reports: number; photos: number }> {
 			ps++;
 		} catch {
 			/* офлайн — оставляем */
+		}
+	}
+
+	const pendingPhotoClients = new Set(
+		(await txAll<QueuedPhoto>('photos')).map((p) => p.client_op_id)
+	);
+	const reports = await txAll<QueuedReport>('reports');
+	let rs = 0;
+	for (const r of reports) {
+		if (r.id == null) continue;
+		const clientOpId = String(r.payload.client_op_id ?? '');
+		if (clientOpId && pendingPhotoClients.has(clientOpId)) continue;
+		try {
+			await mobileApi('/api/m/1/reports', { method: 'POST', body: JSON.stringify(r.payload) });
+			await txDelete('reports', r.id);
+			rs++;
+		} catch (e) {
+			// Закрытое/переданное задание — дропаем; сетевая ошибка — оставляем на повтор.
+			if (e instanceof MobileApiError && e.closed) {
+				await txDelete('reports', r.id);
+			}
 		}
 	}
 

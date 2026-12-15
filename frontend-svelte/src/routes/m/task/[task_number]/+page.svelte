@@ -914,6 +914,7 @@
 
 	function saveProgress() {
 		const payload = {
+			clientOpId,
 			report: { ...report },
 			pstage,
 			screen,
@@ -937,6 +938,7 @@
 		if (!raw) return;
 		try {
 			const p = JSON.parse(raw);
+			if (typeof p.clientOpId === 'string' && p.clientOpId) clientOpId = p.clientOpId;
 			if (p.report) Object.assign(report, p.report);
 			if (p.pstage) pstage = p.pstage;
 			if (p.screen) screen = p.screen;

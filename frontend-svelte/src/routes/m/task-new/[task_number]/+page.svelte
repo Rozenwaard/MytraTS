@@ -13,6 +13,7 @@
 	import { CameraStream } from '$lib/mobile/camera';
 	import { getPosition, warmPosition } from '$lib/mobile/geo';
 	import { addDoneTask } from '$lib/mobile/doneCache';
+	import { enqueueReport } from '$lib/mobile/queue';
 	import { displayWorkType } from '$lib/mobile/worktype';
 	import { resolveShort } from '$lib/mobile/norm';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
@@ -120,6 +121,13 @@
 	let workers = $state<MobileWorker[]>([]);
 
 	const progressKey = () => `mytra.progress.${taskNumber}`;
+	function clearProgress() {
+		try {
+			localStorage.removeItem(progressKey());
+		} catch {
+			/* ignore */
+		}
+	}
 	function persistedPhotos() {
 		const out: Record<string, Pick<TakenPhoto, 'sha256' | 'type' | 'id' | 'serverUrl'>> = {};
 		for (const [tag, p] of Object.entries(photosByTag)) {
@@ -130,6 +138,7 @@
 	function saveProgress() {
 		try {
 			localStorage.setItem(progressKey(), JSON.stringify({
+				clientOpId,
 				addrFound, present, connected, inspection, mkd, inOperation, domestic,
 				noAccess, highPu, outcome, meterMatches, bypass, noDamage, sealsOk, freeAccess,
 				bindingIncorrect, restoreAccount, sealReasons, denyReasons, newVpuAdmitted,
@@ -148,6 +157,7 @@
 		if (!raw) return;
 		try {
 			const p = JSON.parse(raw);
+			if (typeof p.clientOpId === 'string' && p.clientOpId) clientOpId = p.clientOpId;
 			if (typeof p.addrFound === 'boolean') addrFound = p.addrFound;
 			if (typeof p.present === 'boolean') present = p.present;
 			if (typeof p.connected === 'boolean') connected = p.connected;
@@ -889,12 +899,32 @@
 			...(geo ? { lat: geo.lat, lng: geo.lng, h3_res12: geo.h3_res12, satellites: geo.satellites, is_mock: geo.is_mock } : {}),
 			...(!addrFound || !present || !connected ? { pu_lat: puLat, pu_lng: puLng, pu_source: 'report' } : {})
 		};
+		const actPhotoMissing = actSkipped && !photosByTag['Акт'];
+		if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+			// Офлайн: отчёт в очередь; фото уже в своей очереди и уйдут раньше отчёта.
+			await enqueueReport(payload);
+			addDoneTask(task, normTotal, actPhotoMissing);
+			clearProgress();
+			await goto('/m/tasks');
+			return;
+		}
 		try {
 			await mobileApi('/api/m/1/reports', { method: 'POST', body: JSON.stringify(payload) });
-			addDoneTask(task, normTotal, actSkipped && !photosByTag['Акт']);
-			goto('/m/tasks');
+			addDoneTask(task, normTotal, actPhotoMissing);
+			clearProgress();
+			await goto('/m/tasks');
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Ошибка отправки отчёта';
+			if (e instanceof MobileApiError) {
+				error = e.message;
+				if (e.status === 400) clearProgress();
+				if (e.closed) setTimeout(() => void goto('/m/tasks'), 1500);
+			} else {
+				// Сетевая ошибка — не теряем отчёт: кладём в офлайн-очередь.
+				await enqueueReport(payload);
+				addDoneTask(task, normTotal, actPhotoMissing);
+				clearProgress();
+				await goto('/m/tasks');
+			}
 		}
 	}
 
