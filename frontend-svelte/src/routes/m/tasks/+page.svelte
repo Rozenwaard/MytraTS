@@ -375,8 +375,14 @@
 			</button>
 		</div>
 
-		{#if workFilter || districtFilter || tagFilter || noNedopusk || onlyInProgress || onlySeasonal}
+		{#if workFilter || districtFilter || tagFilter || noNedopusk || onlyInProgress || onlySeasonal || search.trim()}
 			<div class="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+				{#if search.trim()}
+					<span class="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1">
+						Поиск: {search}
+						<button onclick={() => (search = '')} aria-label="Убрать поиск">×</button>
+					</span>
+				{/if}
 				{#if workFilter}
 					<span class="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1">
 						{workFilter}

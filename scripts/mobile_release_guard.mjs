@@ -229,6 +229,7 @@ check(
 		newCard.includes("...(!noDamage ? { no_damage: 'нет' } : {})") &&
 		newCard.includes("...(!sealsOk ? { seals_ok: 'нет' } : {})") &&
 		newCard.includes('sealReasons = [];') &&
+		newCard.includes('denyReasons = [];') &&
 		newCard.includes('inOperationTouched = !v;') &&
 		newCard.includes('domesticTouched = !v;'),
 	'нельзя отправлять в отчёт отменённые/дефолтные плашки и причины'

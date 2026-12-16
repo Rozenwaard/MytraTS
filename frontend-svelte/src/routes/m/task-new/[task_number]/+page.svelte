@@ -834,7 +834,9 @@
 			newVpuAdmitted = false;
 			newVpuStep = null;
 			newVpuSerial = '';
+			newVpuReading = '';
 			vpuType = '';
+			denyReasons = [];
 			// При возврате в «ПУ соответствует» ветка нового ПУ/пломб должна полностью исчезнуть.
 			for (const tag of Object.keys(photosByTag)) {
 				if (tag === 'Пломба' || tag.startsWith('Пломба ') || SEAL_OPTIONS.includes(tag)) clearPhoto(tag);
@@ -874,6 +876,7 @@
 	function chooseMeterReason(r: string) {
 		meterOffReason = r;
 		meterOffDialog = false;
+		if (r !== 'Установлен новый ПУ') denyReasons = [];
 		clearPhoto('Наличие учёта подтверждено');
 		for (const o of METER_OFF_OPTIONS) { if (o !== r) clearPhoto(o); }
 		clearAccountFailurePhotos();
