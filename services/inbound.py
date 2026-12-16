@@ -7,7 +7,7 @@ import os
 import re
 import sqlite3
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from pathlib import Path
 
 import openpyxl
@@ -18,6 +18,8 @@ SAND_DB = Path(os.environ.get('SAND_DB', ROOT / 'sand.db'))
 
 INBOUND_TASK_TYPES = ('Плановый', 'Внеплановый')
 INBOUND_FL_YUL = ('ФЛ', 'ЮЛ')
+INBOUND_WORK_TYPES = ('Проверка', 'Инструментальная проверка', 'Допуск ПУ',
+                       'Проверка РО', 'Восстановление опроса')
 # Сеть (grid) → код источника. Новые метки: СЭС, ГтЭС, СПбВЭС, ТхЭС.
 INBOUND_GRIDS = (
     ('ВЭС', 'ves'),
@@ -329,18 +331,43 @@ def sync_fields() -> dict:
         sand.execute(f"UPDATE owntask SET {', '.join(sets)} WHERE task_uid=?", params)
     sand.commit()
     normalize_departments(inbound, sand)
+    cleaned = cleanup_synced_geo(inbound, sand)
     inbound.close()
     sand.close()
-    return {'geo': updated_geo, 'fields': updated_fields, 'departments': updated_departments, 'skipped': skipped}
+    return {'geo': updated_geo, 'fields': updated_fields, 'departments': updated_departments,
+            'skipped': skipped, 'cleaned': cleaned}
+
+
+def cleanup_synced_geo(inbound: sqlite3.Connection, sand: sqlite3.Connection) -> int:
+    """Удаляет из inbound старые строки, уже перенесённые в sand и с полным гео."""
+    sand_uids = {
+        r['task_uid'] for r in sand.execute(
+            'SELECT task_uid FROM owntask WHERE task_uid IS NOT NULL')
+    }
+    if not sand_uids:
+        return 0
+    rows = inbound.execute("""
+        SELECT task_uid FROM incoming_tasks
+        WHERE imported_at IS NOT NULL
+          AND lat IS NOT NULL AND lng IS NOT NULL
+          AND h3_res12 IS NOT NULL AND TRIM(h3_res12) <> ''
+    """).fetchall()
+    uids = [r['task_uid'] for r in rows if r['task_uid'] in sand_uids]
+    if not uids:
+        return 0
+    for uid in uids:
+        inbound.execute('DELETE FROM incoming_geocode WHERE task_uid=?', (uid,))
+        inbound.execute('DELETE FROM incoming_tasks WHERE task_uid=?', (uid,))
+    inbound.commit()
+    return len(uids)
 
 
 def upload_options() -> dict:
     """Справочники для формы добавления новых заданий в inbound."""
-    from services.rks import WORK_TYPES
     return {
         'task_types': list(INBOUND_TASK_TYPES),
         'fl_yul': list(INBOUND_FL_YUL),
-        'work_types': list(WORK_TYPES),
+        'work_types': list(INBOUND_WORK_TYPES),
         'grids': [{'grid': grid, 'source': source} for grid, source in INBOUND_GRIDS],
         'customer': 'РЛЭ',
     }
@@ -382,19 +409,17 @@ def _upload_norm_addr(value) -> str:
     return s.strip(' ,')
 
 
-def _default_due_date(task_type: str, fl_yul: str, today: date | None = None) -> str:
+def _default_due_date(fl_yul: str, today: date | None = None) -> str:
     today = today or date.today()
-    if task_type == 'Плановый':
-        if fl_yul == 'ЮЛ':
-            last = calendar.monthrange(today.year, today.month)[1]
-            return date(today.year, today.month, last).isoformat()
-        due = date(today.year, today.month, 24)
-        if today > due:
-            year = today.year + (1 if today.month == 12 else 0)
-            month = 1 if today.month == 12 else today.month + 1
-            due = date(year, month, 24)
-        return due.isoformat()
-    return (today + timedelta(days=15)).isoformat()
+    if fl_yul == 'ЮЛ':
+        last = calendar.monthrange(today.year, today.month)[1]
+        return date(today.year, today.month, last).isoformat()
+    due = date(today.year, today.month, 24)
+    if today > due:
+        year = today.year + (1 if today.month == 12 else 0)
+        month = 1 if today.month == 12 else today.month + 1
+        due = date(year, month, 24)
+    return due.isoformat()
 
 
 def upload_batch(
@@ -435,7 +460,7 @@ def upload_batch(
         except ValueError as exc:
             raise ValueError('Срок должен быть в формате YYYY-MM-DD') from exc
     else:
-        due_date = _default_due_date(task_type, fl_yul)
+        due_date = _default_due_date(fl_yul)
 
     if not file_bytes:
         raise ValueError('Файл не приложен')

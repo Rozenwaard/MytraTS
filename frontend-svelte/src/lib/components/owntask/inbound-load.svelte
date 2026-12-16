@@ -39,31 +39,25 @@
 		return `${y}-${m}-${day}`;
 	}
 
-	function defaultDueDate(type: string, fl: string): string {
+	function defaultDueDate(fl: string): string {
 		const today = new Date();
-		if (type === 'Плановый') {
-			if (fl === 'ЮЛ') {
-				return isoDate(new Date(today.getFullYear(), today.getMonth() + 1, 0));
-			}
-			const due = new Date(today.getFullYear(), today.getMonth(), 24);
-			if (today > due) {
-				return isoDate(new Date(today.getFullYear(), today.getMonth() + 1, 24));
-			}
-			return isoDate(due);
+		if (fl === 'ЮЛ') {
+			return isoDate(new Date(today.getFullYear(), today.getMonth() + 1, 0));
 		}
-		const due = new Date(today);
-		due.setDate(due.getDate() + 15);
+		const due = new Date(today.getFullYear(), today.getMonth(), 24);
+		if (today > due) {
+			return isoDate(new Date(today.getFullYear(), today.getMonth() + 1, 24));
+		}
 		return isoDate(due);
 	}
 
 	function setTaskType(value: string) {
 		taskType = value;
-		dueDate = defaultDueDate(taskType, flYul);
 	}
 
 	function setFlYul(value: string) {
 		flYul = value;
-		dueDate = defaultDueDate(taskType, flYul);
+		dueDate = defaultDueDate(flYul);
 	}
 
 	async function load() {
@@ -83,7 +77,7 @@
 			options = await fetchInboundOptions();
 			if (!options.work_types.includes(workType)) workType = options.work_types[0] ?? '';
 			if (!options.grids.some((g) => g.grid === grid)) grid = options.grids[0]?.grid ?? '';
-			if (!dueDate) dueDate = defaultDueDate(taskType, flYul);
+			if (!dueDate) dueDate = defaultDueDate(flYul);
 		} catch (e) {
 			toast(e instanceof Error ? e.message : 'Ошибка справочников загрузки');
 		} finally {
@@ -115,7 +109,7 @@
 		syncing = true;
 		try {
 			const r = await syncInbound();
-			lastResult = `Синхронизация: гео ${r.geo}, поля ${r.fields}, отделения ${r.departments}, пропущено ${r.skipped}`;
+			lastResult = `Синхронизация: гео ${r.geo}, поля ${r.fields}, отделения ${r.departments}, очищено ${r.cleaned ?? 0}, пропущено ${r.skipped}`;
 			toast('Синхронизация завершена');
 			await load();
 		} catch (e) {
@@ -256,8 +250,8 @@
 				</label>
 			</div>
 			<p class="text-xs text-muted-foreground">
-				Срок по умолчанию: плановый ФЛ — 24-е число, плановый ЮЛ — последний день месяца,
-				внеплановый — +15 дней. Его можно изменить.
+				Срок по умолчанию для всех типов: ФЛ — 24-е число, ЮЛ — последний день месяца.
+				Его можно изменить.
 			</p>
 
 			<div class="flex flex-wrap items-center gap-2">
