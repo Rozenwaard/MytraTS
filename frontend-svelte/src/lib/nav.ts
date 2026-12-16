@@ -33,7 +33,7 @@ export const SUB_NAV: Record<string, SubTab[]> = {
 	'/rks': [
 		{ href: '/rks', label: 'Регистрация' },
 		{ href: '/rks/execution', label: 'Выполнение' },
-		{ href: '/rks/reestr', label: 'Списки' }
+		{ href: '/rks/reestr', label: 'Реестры' }
 	],
 	'/reports': [
 		{ href: '/reports', label: 'Финотчёт' },

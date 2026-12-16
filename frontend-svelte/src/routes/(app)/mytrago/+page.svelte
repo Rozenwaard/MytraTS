@@ -197,7 +197,7 @@
 			class={`border-b-2 px-4 py-2 text-sm font-medium ${tab === 'reestrs' ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
 			onclick={() => (tab = 'reestrs')}
 		>
-			Списки
+			Реестры
 		</button>
 		{#if canLoad}
 			<button

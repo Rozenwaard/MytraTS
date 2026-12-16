@@ -371,6 +371,14 @@
 		}
 	}
 
+	function printVedomost() {
+		if (!executorFilter) return;
+		window.open(
+			`/api/owntask/execution/vedomost?executor=${encodeURIComponent(executorFilter)}`,
+			'_blank'
+		);
+	}
+
 	async function recallSelected() {
 		if (selected.size === 0) return;
 		if (!confirm(`Отозвать выбранные задания (${selected.size}) с мобилки?`)) return;
@@ -874,6 +882,15 @@
 					<option value={e}>{e}</option>
 				{/each}
 			</select>
+			<Button
+				variant="outline"
+				size="sm"
+				disabled={!executorFilter}
+				onclick={printVedomost}
+				title={executorFilter ? 'Печать ведомости исполнителя' : 'Сначала выберите исполнителя'}
+			>
+				Ведомость
+			</Button>
 			{#if isAdminOrSpecialist}
 				<select bind:value={departmentFilter} class="h-8 max-w-[300px] rounded-md border border-input bg-background px-2 text-sm">
 					<option value="">Все отделения</option>

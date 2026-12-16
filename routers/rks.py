@@ -1,7 +1,9 @@
 """РКС — эксперимент: загрузка РКС.xlsx + РКС УЛР.xlsx, накопление потребителей/заданий (sand.db)."""
+import asyncio
 import json
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import quote
 
 from litestar import Router
 from litestar.connection import Request
@@ -13,10 +15,11 @@ from litestar.response import Response
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from data.config import sand_session_factory
+from data.config import async_session_factory, sand_session_factory
 from deps import get_current_user, require_auth
 from services.rks import (PHOTOS_DIR, STATUS_ASSIGNED, STATUS_CREATED, STATUS_DONE, STATUS_SENT,
                           WORK_TYPES, ingest_rks, parse_rks, parse_rks_ulr)
+from services.print_forms import build_registry_xlsx
 
 ADMIN_ROLES = ("администратор", "специалист")
 # Работники (оператор/работник) этих отделений тоже видят раздел РКС.
@@ -236,6 +239,45 @@ async def api_rks_reestr_list(request: Request, db_session: AsyncSession) -> Res
     }
     return Response(content=json.dumps({"reestrs": reestrs, "meta": meta}, ensure_ascii=False),
                     media_type="application/json")
+
+
+@get("/rks/download-reestr/{reestr_number:str}", guards=[require_auth])
+async def api_rks_download_reestr(request: Request, db_session: AsyncSession,
+                                  reestr_number: str) -> Response:
+    await _require_admin(request, db_session)
+    user = await get_current_user(request, db_session)
+    async with sand_session_factory() as sand_session:
+        header = (await sand_session.execute(text(
+            "SELECT MIN(reestr_date) AS reestr_date, MIN(work_type) AS work_type "
+            "FROM rks_task WHERE reestr_number = :rn"), {"rn": reestr_number})).mappings().first()
+        rows = (await sand_session.execute(text(
+            "SELECT t.task_number, "
+            "COALESCE(c.energy_object_code, c.contract_number) AS personal_account, "
+            "p.admin_district AS municipal_district, p.address, "
+            "COALESCE(t.work_date, (SELECT r.done_day FROM rks_mobile_reports r "
+            " WHERE r.task_number = t.task_number "
+            " ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1)) AS done_day "
+            "FROM rks_task t "
+            "JOIN rks_consumer_point p ON p.id = t.point_id "
+            "JOIN rks_consumer c ON c.id = p.consumer_id "
+            "WHERE t.reestr_number = :rn ORDER BY t.task_number"), {"rn": reestr_number})).mappings().all()
+        chief = None
+        dept = getattr(user, "dept", None)
+        if dept:
+            async with async_session_factory() as main_session:
+                chief = (await main_session.execute(text(
+                    "SELECT full_name FROM users WHERE dept = :dept "
+                    "AND position = 'Начальник отделения' LIMIT 1"), {"dept": dept})).scalar()
+    if not header or not rows:
+        return Response(content=json.dumps({"error": "Реестр не найден"}, ensure_ascii=False),
+                        media_type="application/json", status_code=404)
+    output = await asyncio.to_thread(
+        build_registry_xlsx, [dict(r) for r in rows], chief or (user.full_name if user else ""),
+        header["reestr_date"], reestr_number, "РЛЭ", "СЭС", header["work_type"] or "",
+    )
+    filename = f"Реестр_{reestr_number}.xlsx"
+    return Response(content=output, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"})
 
 
 @get("/rks/tasks/{task_number:str}/report", guards=[require_auth])
@@ -692,7 +734,8 @@ async def api_rks_recall(request: Request, db_session: AsyncSession,
 rks_router = Router("/api", route_handlers=[
     api_rks_upload, api_rks_summary, api_rks_consumers, api_rks_tasks,
     api_rks_execution, api_rks_update_execution, api_rks_bulk_assign, api_rks_options,
-    api_rks_reestr, api_rks_reestr_reset, api_rks_reestr_list, api_rks_task_report, api_rks_task_report_get,
+    api_rks_reestr, api_rks_reestr_reset, api_rks_reestr_list, api_rks_download_reestr,
+    api_rks_task_report, api_rks_task_report_get,
     api_rks_task_photos, api_rks_photo,
     api_rks_change_due_date, api_rks_object_points, api_rks_add_point,
     api_rks_remove_control, api_rks_tag, api_rks_recall,

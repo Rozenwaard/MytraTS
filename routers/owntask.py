@@ -1,6 +1,8 @@
 """Вкладка «Задания» для owntask (РЛЭ/НлЭС)."""
+import asyncio
 import json
 from datetime import datetime
+from urllib.parse import quote
 
 from litestar import Router
 from litestar.connection import Request
@@ -12,9 +14,10 @@ from litestar.response import Response
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from data.config import sand_session_factory
+from data.config import async_session_factory, sand_session_factory
 from deps import get_current_user, require_auth
 from services.inbound import FULL_DEPT, status as inbound_status, import_new as inbound_import, sync_fields as inbound_sync
+from services.print_forms import build_registry_xlsx, build_vedomost_xlsx
 
 ADMIN_ROLES = ("администратор", "специалист")
 WORKER_DEPTS = ("Всеволожское отделение", "Сертоловское отделение")
@@ -347,6 +350,84 @@ async def api_own_reestr_list(request: Request, db_session: AsyncSession) -> Res
     }
     return Response(content=json.dumps({"reestrs": reestrs, "meta": meta}, ensure_ascii=False),
                     media_type="application/json")
+
+
+@get("/owntask/execution/download-reestr/{reestr_number:str}", guards=[require_auth])
+async def api_own_download_reestr(request: Request, db_session: AsyncSession,
+                                  reestr_number: str) -> Response:
+    user = await _require_admin(request, db_session)
+    role = getattr(user, "effective_role", None)
+    scope_where = ""
+    params: dict = {"rn": reestr_number}
+    if role not in ADMIN_ROLES:
+        if not getattr(user, "dept", None):
+            scope_where = " AND 1=0"
+        else:
+            scope_where = " AND TRIM(department) LIKE :dept_prefix"
+            params["dept_prefix"] = f"{_dept_key(user.dept).capitalize()}%"
+    async with sand_session_factory() as sand_session:
+        header = (await sand_session.execute(text(
+            "SELECT MIN(reestr_date) AS reestr_date, MIN(work_type) AS task_report, "
+            "MIN(customer) AS customer, MIN(grid) AS grid, MIN(department) AS department "
+            f"FROM owntask WHERE reestr_number = :rn{scope_where}"), params)).mappings().first()
+        rows = (await sand_session.execute(text(
+            "SELECT task_number, contract_number AS personal_account, "
+            "COALESCE(NULLIF(settlement, ''), district) AS municipal_district, address, "
+            "(SELECT r.done_day FROM rks_mobile_reports r WHERE r.task_number = owntask.task_number "
+            " ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1) AS done_day "
+            f"FROM owntask WHERE reestr_number = :rn{scope_where} ORDER BY task_number"), params)).mappings().all()
+        chief = None
+        dept = header.get("department") if header else None
+        if dept:
+            async with async_session_factory() as main_session:
+                chief = (await main_session.execute(text(
+                    "SELECT full_name FROM users WHERE dept = :dept "
+                    "AND position = 'Начальник отделения' LIMIT 1"), {"dept": dept})).scalar()
+    if not header or not rows:
+        return Response(content=json.dumps({"error": "Реестр не найден"}, ensure_ascii=False),
+                        media_type="application/json", status_code=404)
+    output = await asyncio.to_thread(
+        build_registry_xlsx, [dict(r) for r in rows], chief or (user.full_name if user else ""),
+        header["reestr_date"], reestr_number, header["customer"] or "", header["grid"] or "",
+        header["task_report"] or "",
+    )
+    filename = f"Реестр_{reestr_number}.xlsx"
+    return Response(content=output, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"})
+
+
+@get("/owntask/execution/vedomost", guards=[require_auth])
+async def api_own_vedomost(request: Request, db_session: AsyncSession) -> Response:
+    user = await _require_admin(request, db_session)
+    executor = (request.query_params.get("executor") or "").strip()
+    if not executor:
+        return Response(content=json.dumps({"error": "Не выбран исполнитель"}, ensure_ascii=False),
+                        media_type="application/json", status_code=400)
+    where = [
+        "status IN (:s1, :s2, :s3)",
+        "EXISTS (SELECT 1 FROM owntask_assignees a WHERE a.task_number = owntask.task_number "
+        "AND a.assignee = :executor)",
+    ]
+    params: dict = {"s1": "Назначено", "s2": "Доставлено на МП", "s3": "В работе",
+                    "executor": executor}
+    role = getattr(user, "effective_role", None)
+    if role not in ADMIN_ROLES:
+        if not getattr(user, "dept", None):
+            where.append("1=0")
+        else:
+            where.append("TRIM(department) LIKE :dept_prefix")
+            params["dept_prefix"] = f"{_dept_key(user.dept).capitalize()}%"
+    async with sand_session_factory() as sand_session:
+        await _ensure_own_assignees(sand_session)
+        rows = (await sand_session.execute(text(
+            "SELECT task_number, customer, task_type, work_type, due_date, contract_number, "
+            "address, consumer_name, object_type FROM owntask WHERE "
+            + " AND ".join(where)
+            + " ORDER BY COALESCE(address, '') COLLATE NOCASE, task_number"), params)).mappings().all()
+    output = await asyncio.to_thread(build_vedomost_xlsx, [dict(r) for r in rows], executor)
+    filename = f"Ведомость_{executor}.xlsx"
+    return Response(content=output, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"})
 
 
 @get("/owntask/options", guards=[require_auth])
@@ -730,7 +811,8 @@ async def api_inbound_sync(request: Request, db_session: AsyncSession) -> Respon
 
 
 own_task_router = Router("/api", route_handlers=[
-    api_own_execution, api_own_reestr_list, api_own_options, api_own_update, api_own_bulk_assign,
+    api_own_execution, api_own_reestr_list, api_own_download_reestr, api_own_vedomost,
+    api_own_options, api_own_update, api_own_bulk_assign,
     api_own_tags, api_own_add_tag, api_own_tag_tasks, api_own_recall,
     api_own_reassign, api_own_reestr, api_own_reestr_reset,
     api_inbound_status, api_inbound_import, api_inbound_sync,

@@ -126,6 +126,14 @@
 		else selected = new Set(filteredRows.map((r) => r.task_number ?? '').filter(Boolean));
 	}
 
+	function printReestr() {
+		if (!selectedReestr) return;
+		const url = source === 'rks'
+			? `/api/rks/download-reestr/${encodeURIComponent(selectedReestr)}`
+			: `/api/owntask/execution/download-reestr/${encodeURIComponent(selectedReestr)}`;
+		window.open(url, '_blank');
+	}
+
 	async function resetSelected() {
 		if (selected.size === 0) return;
 		resetBusy = true;
@@ -182,6 +190,9 @@
 				bind:value={searchQ}
 			/>
 			<Button variant="outline" size="sm" onclick={() => (searchQ = '')}>Сброс</Button>
+			<Button variant="outline" size="sm" disabled={!selectedReestr} onclick={printReestr}>
+				Печать
+			</Button>
 			<Button variant="outline" size="sm" disabled={selected.size === 0 || resetBusy} onclick={resetSelected}>
 				{resetBusy ? 'Удаление…' : 'Удалить из реестра'}
 			</Button>
