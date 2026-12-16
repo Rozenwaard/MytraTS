@@ -16,7 +16,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from data.config import async_session_factory, sand_session_factory
 from deps import get_current_user, require_auth
-from services.inbound import FULL_DEPT, status as inbound_status, import_new as inbound_import, sync_fields as inbound_sync
+from services.inbound import (
+    FULL_DEPT, status as inbound_status, import_new as inbound_import, sync_fields as inbound_sync,
+    upload_batch as inbound_upload_batch, upload_options as inbound_upload_options,
+)
 from services.print_forms import build_registry_xlsx, build_vedomost_xlsx
 from services.reestr import max_reestr_seq, reestr_code
 
@@ -806,6 +809,52 @@ async def api_inbound_status(request: Request, db_session: AsyncSession) -> Resp
                     media_type="application/json")
 
 
+@get("/owntask/inbound/options", guards=[require_auth])
+async def api_inbound_options(request: Request, db_session: AsyncSession) -> Response:
+    user = await _require_admin(request, db_session)
+    if user.effective_role not in ADMIN_ROLES:
+        raise NotAuthorizedException()
+    return Response(content=json.dumps(inbound_upload_options(), ensure_ascii=False),
+                    media_type="application/json")
+
+
+@post("/owntask/inbound/upload", guards=[require_auth])
+async def api_inbound_upload(request: Request, db_session: AsyncSession) -> Response:
+    user = await _require_admin(request, db_session)
+    if user.effective_role not in ADMIN_ROLES:
+        raise NotAuthorizedException()
+    form = await request.form()
+    file = form.get("file")
+    if file is None or isinstance(file, str):
+        return Response(content=json.dumps({"error": "Файл не приложен"}, ensure_ascii=False),
+                        media_type="application/json", status_code=400)
+    filename = getattr(file, "filename", "") or "upload.xlsx"
+    if not filename.lower().endswith(".xlsx"):
+        return Response(content=json.dumps({"error": "Нужен файл .xlsx"}, ensure_ascii=False),
+                        media_type="application/json", status_code=400)
+    try:
+        file_bytes = await file.read()
+        result = await asyncio.to_thread(
+            inbound_upload_batch,
+            file_bytes,
+            filename,
+            task_type=str(form.get("task_type") or ""),
+            fl_yul=str(form.get("fl_yul") or ""),
+            work_type=str(form.get("work_type") or ""),
+            grid=str(form.get("grid") or ""),
+            basis=str(form.get("basis") or ""),
+            due_date=str(form.get("due_date") or ""),
+        )
+    except ValueError as e:
+        return Response(content=json.dumps({"error": str(e)}, ensure_ascii=False),
+                        media_type="application/json", status_code=400)
+    except Exception as e:
+        return Response(content=json.dumps({"error": str(e)}, ensure_ascii=False),
+                        media_type="application/json", status_code=500)
+    return Response(content=json.dumps(result, ensure_ascii=False),
+                    media_type="application/json")
+
+
 @post("/owntask/inbound/import", guards=[require_auth])
 async def api_inbound_import(request: Request, db_session: AsyncSession) -> Response:
     user = await _require_admin(request, db_session)
@@ -837,5 +886,5 @@ own_task_router = Router("/api", route_handlers=[
     api_own_options, api_own_update, api_own_bulk_assign,
     api_own_tags, api_own_add_tag, api_own_tag_tasks, api_own_recall,
     api_own_reassign, api_own_reestr, api_own_reestr_reset,
-    api_inbound_status, api_inbound_import, api_inbound_sync,
+    api_inbound_status, api_inbound_options, api_inbound_upload, api_inbound_import, api_inbound_sync,
 ])

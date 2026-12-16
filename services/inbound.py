@@ -1,13 +1,47 @@
 """Импорт новых заданий inbound → owntask и повторная синхронизация полей."""
+import calendar
+import hashlib
+import io
+import json
 import os
 import re
 import sqlite3
-from datetime import datetime
+import uuid
+from datetime import date, datetime, timedelta
 from pathlib import Path
+
+import openpyxl
 
 ROOT = Path(__file__).resolve().parent.parent
 INBOUND_DB = Path(os.environ.get('INBOUND_DB', ROOT / 'inbound.db'))
 SAND_DB = Path(os.environ.get('SAND_DB', ROOT / 'sand.db'))
+
+INBOUND_TASK_TYPES = ('Плановый', 'Внеплановый')
+INBOUND_FL_YUL = ('ФЛ', 'ЮЛ')
+# Сеть (grid) → код источника. Новые метки: СЭС, ГтЭС, СПбВЭС, ТхЭС.
+INBOUND_GRIDS = (
+    ('ВЭС', 'ves'),
+    ('ГтЭС', 'gtes'),
+    ('КнЭС', 'knes'),
+    ('НлЭС', 'nles'),
+    ('СЭС', 'ses'),
+    ('СПбВЭС', 'spbves'),
+    ('ТхЭС', 'thves'),
+    ('ЮЭС', 'yues'),
+)
+INBOUND_GRID_MAP = dict(INBOUND_GRIDS)
+INBOUND_GRID_ALIASES = {'ТхвЭС': 'ТхЭС', 'СПбВС': 'СПбВЭС'}
+INBOUND_FILE_HEADERS = (
+    'Номер договора', 'Тип ПУ', 'Номер ПУ', 'Количество фаз',
+    'Договорное подразделение', 'Субъект Федерации', 'Район субъекта Федерации',
+    'Населенный пункт', 'Тип объекта', 'Тип дома', 'Id_ТУ',
+    'Место установки прибора учета', 'Статус договора (ист.)', 'Наименование ТП',
+    'Адрес по фактическому месту', 'Фамилия', 'Имя', 'Отчество',
+    'Номер телефона (для уведомления)', 'Мобильный телефон', 'Электронная почта',
+    'Балансовая принадлежность', 'Количество тарифов', 'Год выпуска', 'МПИ',
+    'I ном. и макс.', 'U ном. и макс.', 'Номер пломбы', 'Разр. целой части',
+    'Разр. дробной части', 'Дата окончания поверки', 'Место опломбирования',
+)
 
 FULL_DEPT = {
     'Всеволожск': 'Всеволожское отделение',
@@ -41,7 +75,7 @@ def _connect(path: Path) -> sqlite3.Connection:
 def _ensure_schema(con: sqlite3.Connection, inbound: bool = False) -> None:
     if inbound:
         cols = {r[1] for r in con.execute('PRAGMA table_info(incoming_tasks)')}
-        for col in ('imported_at', 'imported_task_number', 'department_our'):
+        for col in ('imported_at', 'imported_task_number', 'department_our', 'fl_yul'):
             if col not in cols:
                 con.execute(f'ALTER TABLE incoming_tasks ADD COLUMN {col} TEXT')
         return
@@ -230,7 +264,7 @@ def import_new() -> dict:
             r['voltage_rating'], r['seal_number'], r['seal_place'], r['digits_int'], r['digits_frac'],
             r['meter_installation_place'], inherited_meter_high, r['work_type'], r['task_type'], r['due_date'], r['priority'],
             r['basis'], 'Создано', None, r['lat'], r['lng'], r['coord_source'], r['h3_res12'],
-            now, now, now, 'ФЛ', None,
+            now, now, now, r['fl_yul'] or 'ФЛ', None,
         ))
         inbound.execute('UPDATE incoming_tasks SET imported_at=?, imported_task_number=? WHERE task_uid=?',
                         (now, task_number, uid))
@@ -250,7 +284,7 @@ def sync_fields() -> dict:
     _ensure_schema(inbound, inbound=True)
     _ensure_schema(sand)
     rows = inbound.execute("""
-        SELECT task_uid, lat, lng, h3_res12, coord_source, work_type, task_type, priority,
+        SELECT task_uid, lat, lng, h3_res12, coord_source, work_type, task_type, fl_yul, priority,
                address, district, settlement, region,
                department_our, zone_dept, zone_source
         FROM incoming_tasks WHERE selected=1 AND imported_at IS NOT NULL
@@ -282,8 +316,8 @@ def sync_fields() -> dict:
             params += [r['lat'], r['lng'], r['h3_res12'], r['coord_source']]
             updated_geo += 1
         if fields:
-            sets += ['work_type=?', 'task_type=?', 'priority=?', 'address=?', 'district=?', 'settlement=?', 'region=?']
-            params += [r['work_type'], r['task_type'], r['priority'],
+            sets += ['work_type=?', 'task_type=?', 'priority=?', 'fl_yul=?', 'address=?', 'district=?', 'settlement=?', 'region=?']
+            params += [r['work_type'], r['task_type'], r['priority'], r['fl_yul'] or 'ФЛ',
                        r['address'], r['district'], r['settlement'], r['region']]
             updated_fields += 1
         if department:
@@ -298,3 +332,258 @@ def sync_fields() -> dict:
     inbound.close()
     sand.close()
     return {'geo': updated_geo, 'fields': updated_fields, 'departments': updated_departments, 'skipped': skipped}
+
+
+def upload_options() -> dict:
+    """Справочники для формы добавления новых заданий в inbound."""
+    from services.rks import WORK_TYPES
+    return {
+        'task_types': list(INBOUND_TASK_TYPES),
+        'fl_yul': list(INBOUND_FL_YUL),
+        'work_types': list(WORK_TYPES),
+        'grids': [{'grid': grid, 'source': source} for grid, source in INBOUND_GRIDS],
+        'customer': 'РЛЭ',
+    }
+
+
+def _upload_cell(value) -> str:
+    if value is None:
+        return ''
+    if isinstance(value, datetime):
+        return value.strftime('%d.%m.%Y')
+    return str(value).strip()
+
+
+def _upload_norm_addr(value) -> str:
+    s = str(value or '').strip()
+    s = re.sub(r'^\s*undefined\s*,?\s*', '', s, flags=re.I)
+    s = re.sub(r'^\d{6}\s*,?\s*', '', s)
+    s = re.sub(r'(?i)\bдом\s*№\s*', '', s)
+    s = re.sub(r'(?i)\bг\.\s*', '', s)
+    s = re.sub(r'(?i)\bтер\.\s*', 'территория ', s)
+    s = re.sub(r'(?i)\bд\.\s*', ' ', s)
+    s = re.sub(r'(?i)\bк\.\s*', ' ', s)
+    s = re.sub(r'(?i)\bкв\.?\s*б/н', '', s)
+    s = re.sub(r'(?i)\bкв\.\s*\S+', '', s)
+    s = re.sub(r'(?i)\bпом\.\s*', ' ', s)
+    s = re.sub(r'(?i)помещение\s*\d+', '', s)
+    s = re.sub(r'(?i)фиктивное\s*\d+', '', s)
+    s = re.sub(r'(?i)\bпр-кт\b', 'проспект', s)
+    s = re.sub(r'(?i)\bпр\.\s*', 'проспект ', s)
+    s = re.sub(r'(?i)\bпр-д\b', 'проезд', s)
+    s = re.sub(r'(?i)\bул\.', 'улица', s)
+    s = re.sub(r'(?i)\bул\b', 'улица', s)
+    s = re.sub(r'(?i)\bпер\b', 'переулок', s)
+    s = re.sub(r'(?i)\bш\.\s*', 'шоссе ', s)
+    s = re.sub(r'(?i)улица\.', 'улица', s)
+    s = s.replace('№', ' ')
+    s = re.sub(r'\s+', ' ', s)
+    s = re.sub(r'\s*,\s*', ', ', s)
+    return s.strip(' ,')
+
+
+def _default_due_date(task_type: str, fl_yul: str, today: date | None = None) -> str:
+    today = today or date.today()
+    if task_type == 'Плановый':
+        if fl_yul == 'ЮЛ':
+            last = calendar.monthrange(today.year, today.month)[1]
+            return date(today.year, today.month, last).isoformat()
+        due = date(today.year, today.month, 24)
+        if today > due:
+            year = today.year + (1 if today.month == 12 else 0)
+            month = 1 if today.month == 12 else today.month + 1
+            due = date(year, month, 24)
+        return due.isoformat()
+    return (today + timedelta(days=15)).isoformat()
+
+
+def upload_batch(
+    file_bytes: bytes,
+    filename: str,
+    *,
+    task_type: str,
+    fl_yul: str,
+    work_type: str,
+    grid: str,
+    basis: str,
+    due_date: str | None = None,
+) -> dict:
+    """Разбирает кусок обогащённой выгрузки и добавляет строки в inbound."""
+    from services.rks import WORK_TYPES
+
+    task_type = (task_type or '').strip()
+    fl_yul = (fl_yul or '').strip()
+    work_type = (work_type or '').strip()
+    grid_raw = (grid or '').strip()
+    grid = INBOUND_GRID_ALIASES.get(grid_raw, grid_raw)
+    basis = (basis or '').strip()
+    if task_type not in INBOUND_TASK_TYPES:
+        raise ValueError('Некорректный тип задания')
+    if fl_yul not in INBOUND_FL_YUL:
+        raise ValueError('Некорректный ФЛ/ЮЛ')
+    if work_type not in WORK_TYPES:
+        raise ValueError('Некорректное поручение')
+    if grid not in INBOUND_GRID_MAP:
+        raise ValueError('Некорректная сеть')
+    if not basis:
+        raise ValueError('Не заполнено основание')
+
+    due_date = (due_date or '').strip()
+    if due_date:
+        try:
+            date.fromisoformat(due_date)
+        except ValueError as exc:
+            raise ValueError('Срок должен быть в формате YYYY-MM-DD') from exc
+    else:
+        due_date = _default_due_date(task_type, fl_yul)
+
+    if not file_bytes:
+        raise ValueError('Файл не приложен')
+    try:
+        wb = openpyxl.load_workbook(io.BytesIO(file_bytes), read_only=True, data_only=True)
+    except Exception as exc:
+        raise ValueError('Не удалось прочитать Excel-файл') from exc
+    ws = wb.worksheets[0]
+    header = None
+    header_row = None
+    for row_number, values in enumerate(ws.iter_rows(min_row=1, max_row=10, values_only=True), 1):
+        vals = [_upload_cell(v) for v in values]
+        if 'Номер договора' in vals:
+            header = vals
+            header_row = row_number
+            break
+    if header is None:
+        wb.close()
+        raise ValueError('В файле не найдена строка заголовков (Номер договора)')
+    missing = [h for h in INBOUND_FILE_HEADERS if h not in header]
+    if missing:
+        wb.close()
+        raise ValueError('В файле нет колонок: ' + ', '.join(missing))
+    idx = {h: i for i, h in enumerate(header)}
+
+    source = INBOUND_GRID_MAP[grid]
+    now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    batch_id = f'upload-{uuid.uuid4().hex[:12]}-{source}'
+    file_hash = hashlib.sha256(file_bytes).hexdigest()
+    reverse_full = {v: k for k, v in FULL_DEPT.items()}
+    rows = []
+    skipped = 0
+    for row_number, raw in enumerate(ws.iter_rows(min_row=header_row + 1, values_only=True), header_row + 1):
+        if not raw or not raw[idx['Номер договора']] or not raw[idx['Id_ТУ']]:
+            skipped += 1
+            continue
+        d = {h: _upload_cell(raw[i]) for h, i in idx.items()}
+        dept = _canonical(d.get('Договорное подразделение'), None, {}, None)
+        zone = reverse_full.get(dept) if dept else None
+        prefix = PREFIX.get(zone) if zone else None
+        zone_source = 'district' if dept else 'no_geometry'
+        raw_json = json.dumps(d, ensure_ascii=False, sort_keys=True, default=str)
+        rows.append({
+            'task_uid': str(uuid.uuid4()),
+            'batch_id': batch_id,
+            'source': source,
+            'source_row': row_number,
+            'dept_prefix': prefix,
+            'year': datetime.now().year,
+            'tu_id': d.get('Id_ТУ'),
+            'contract_number': d.get('Номер договора'),
+            'consumer_name': ' '.join(x for x in (d.get('Фамилия'), d.get('Имя'), d.get('Отчество')) if x).strip(),
+            'department': dept,
+            'department_our': dept,
+            'region': d.get('Субъект Федерации'),
+            'district': d.get('Район субъекта Федерации'),
+            'settlement': d.get('Населенный пункт'),
+            'address': d.get('Адрес по фактическому месту'),
+            'address_norm': _upload_norm_addr(d.get('Адрес по фактическому месту')),
+            'object_type': d.get('Тип объекта'),
+            'house_type': d.get('Тип дома'),
+            'meter_model': d.get('Тип ПУ'),
+            'meter_serial': d.get('Номер ПУ'),
+            'phase': d.get('Количество фаз'),
+            'tariff_count': d.get('Количество тарифов'),
+            'meter_year': d.get('Год выпуска'),
+            'mpi': d.get('МПИ'),
+            'current_rating': d.get('I ном. и макс.'),
+            'voltage_rating': d.get('U ном. и макс.'),
+            'seal_number': d.get('Номер пломбы'),
+            'seal_place': d.get('Место опломбирования'),
+            'digits_int': d.get('Разр. целой части'),
+            'digits_frac': d.get('Разр. дробной части'),
+            'verification_date': d.get('Дата окончания поверки'),
+            'meter_installation_place': d.get('Место установки прибора учета'),
+            'phone_notify': d.get('Номер телефона (для уведомления)'),
+            'phone_mobile': d.get('Мобильный телефон'),
+            'email': d.get('Электронная почта'),
+            'balance_ownership': d.get('Балансовая принадлежность'),
+            'contract_status': d.get('Статус договора (ист.)'),
+            'tp_name': d.get('Наименование ТП'),
+            'raw_json': raw_json,
+            'normalized_hash': hashlib.sha256(raw_json.encode('utf-8')).hexdigest(),
+            'status': 'new',
+            'selected': 1,
+            'existing_in_sand': 0,
+            'basis': basis,
+            'zone_dept': zone,
+            'zone_source': zone_source,
+            'customer': 'РЛЭ',
+            'grid': grid,
+            'due_date': due_date,
+            'work_type': work_type,
+            'task_type': task_type,
+            'priority': None,
+            'lat': None,
+            'lng': None,
+            'h3_res12': None,
+            'coord_source': None,
+            'imported_at': None,
+            'imported_task_number': None,
+            'fl_yul': fl_yul,
+            'created_at': now,
+            'updated_at': now,
+        })
+    wb.close()
+    if not rows:
+        raise ValueError('В файле нет строк для загрузки')
+
+    con = _connect(INBOUND_DB)
+    _ensure_schema(con, inbound=True)
+    with con:
+        con.execute(
+            'INSERT INTO import_batches(batch_id, source, source_file, file_hash, imported_at, row_count, notes) '
+            'VALUES (?, ?, ?, ?, ?, ?, ?)',
+            (batch_id, source, filename, file_hash, now, len(rows),
+             f'Форма MytraGo: {basis}; {work_type}; {task_type}; {fl_yul}; сеть {grid}'),
+        )
+        column_names = [
+            'task_uid', 'batch_id', 'source', 'source_row', 'task_number', 'dept_prefix', 'year',
+            'tu_id', 'contract_number', 'consumer_name', 'department', 'department_our',
+            'region', 'district', 'settlement', 'address', 'address_norm', 'object_type',
+            'house_type', 'meter_model', 'meter_serial', 'phase', 'tariff_count', 'meter_year',
+            'mpi', 'current_rating', 'voltage_rating', 'seal_number', 'seal_place',
+            'digits_int', 'digits_frac', 'verification_date', 'meter_installation_place',
+            'phone_notify', 'phone_mobile', 'email', 'balance_ownership', 'contract_status',
+            'tp_name', 'raw_json', 'normalized_hash', 'status', 'selected', 'existing_in_sand',
+            'basis', 'order_batch_id', 'order_row', 'zone_dept', 'zone_source', 'customer',
+            'grid', 'due_date', 'work_type', 'task_type', 'priority', 'lat', 'lng', 'h3_res12',
+            'coord_source', 'imported_at', 'imported_task_number', 'fl_yul', 'created_at', 'updated_at',
+        ]
+        values = []
+        for r in rows:
+            values.append(tuple(r.get(c) for c in column_names))
+        con.executemany(
+            f'INSERT INTO incoming_tasks ({", ".join(column_names)}) '
+            f'VALUES ({", ".join("?" for _ in column_names)})',
+            values,
+        )
+        con.executemany(
+            "INSERT INTO incoming_geocode(task_uid, address_norm, lat, lng, accuracy, provider, status, updated_at) "
+            "VALUES (?, ?, NULL, NULL, NULL, 'nominatim', 'pending', ?)",
+            [(r['task_uid'], r['address_norm'], now) for r in rows],
+        )
+    con.close()
+    return {
+        'success': True, 'inserted': len(rows), 'skipped': skipped,
+        'batch_id': batch_id, 'source': source, 'grid': grid,
+        'work_type': work_type, 'task_type': task_type, 'fl_yul': fl_yul,
+        'basis': basis, 'due_date': due_date, 'geocode_pending': len(rows),
+    }

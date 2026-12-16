@@ -200,6 +200,47 @@ export async function fetchInboundStatus(): Promise<InboundStatus> {
 	return res.json();
 }
 
+export type InboundUploadOptions = {
+	task_types: string[];
+	fl_yul: string[];
+	work_types: string[];
+	grids: { grid: string; source: string }[];
+	customer: string;
+};
+
+export async function fetchInboundOptions(): Promise<InboundUploadOptions> {
+	const res = await fetch('/api/owntask/inbound/options', { credentials: 'include' });
+	const body = (await res.json().catch(() => ({}))) as { error?: string };
+	if (!res.ok) throw new Error(body.error ?? 'Не удалось получить справочники загрузки');
+	return body as never;
+}
+
+export type InboundUploadResult = {
+	success: boolean;
+	inserted: number;
+	skipped: number;
+	batch_id: string;
+	source: string;
+	grid: string;
+	work_type: string;
+	task_type: string;
+	fl_yul: string;
+	basis: string;
+	due_date: string;
+	geocode_pending: number;
+};
+
+export async function uploadInboundFile(form: FormData): Promise<InboundUploadResult> {
+	const res = await fetch('/api/owntask/inbound/upload', {
+		method: 'POST',
+		credentials: 'include',
+		body: form
+	});
+	const body = (await res.json().catch(() => ({}))) as InboundUploadResult & { error?: string };
+	if (!res.ok) throw new Error(body.error ?? 'Ошибка загрузки в inbound');
+	return body;
+}
+
 export async function importInbound(): Promise<{
 	success: boolean;
 	inserted: number;
