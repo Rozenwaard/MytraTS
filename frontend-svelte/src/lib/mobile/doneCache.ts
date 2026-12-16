@@ -10,6 +10,8 @@ export interface DoneTask {
 	task: MobileTask;
 	actPhotoMissing?: boolean;
 	minutes?: number;
+	/** Результат отчёта; старые записи (без поля) считаем успешными. */
+	result?: string;
 }
 
 const KEY = 'rks.cache.done';
@@ -69,10 +71,10 @@ function persistStats(stats: Record<string, DayStats>) {
 	}
 }
 
-export function addDoneTask(task: MobileTask, minutes = 0, actPhotoMissing = false) {
-	if (!task?.task_number) return;
+export function addDoneTask(task: MobileTask, minutes = 0, actPhotoMissing = false, result = 'успешно') {
+	if (!task?.task_number || result !== 'успешно') return;
 	const items = loadDoneTasks().filter((e) => e.task_number !== task.task_number);
-	items.push({ task_number: task.task_number, completed_at: new Date().toISOString(), task, actPhotoMissing, minutes });
+	items.push({ task_number: task.task_number, completed_at: new Date().toISOString(), task, actPhotoMissing, minutes, result });
 	persist(items);
 
 	const stats = loadStats();
@@ -109,7 +111,9 @@ export function getDoneTasks(): DoneTask[] {
 	const cutoff = startOfYesterday();
 	const items = loadDoneTasks().filter((e) => {
 		const t = new Date(e.completed_at).getTime();
-		return !Number.isNaN(t) && t >= cutoff;
+		if (Number.isNaN(t) || t < cutoff) return false;
+		// Недопуск/сезонники в календарь выполненных не попадают.
+		return !e.result || e.result === 'успешно';
 	});
 	persist(items);
 	return items.sort((a, b) => new Date(b.completed_at).getTime() - new Date(a.completed_at).getTime());

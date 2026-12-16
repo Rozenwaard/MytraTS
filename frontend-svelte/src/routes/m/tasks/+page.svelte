@@ -4,7 +4,7 @@
 	import { getToken } from '$lib/mobile/auth.svelte';
 	import { mobileApi, MobileApiError } from '$lib/mobile/client';
 	import { flushQueue } from '$lib/mobile/queue';
-	import { getDoneTasks, type DoneTask } from '$lib/mobile/doneCache';
+	import { isSeasonalTask, unfinishedReportTaskNumbers } from '$lib/mobile/progress';
 	import type { MobileTask, SyncResponse } from '$lib/mobile/types';
 	import { validPhones } from '$lib/mobile/phone';
 	import { displayWorkType } from '$lib/mobile/worktype';
@@ -16,7 +16,7 @@
 	import { Button } from '$lib/components/ui/button';
 
 	let tasks = $state<MobileTask[]>([]);
-	let doneTasks = $state<DoneTask[]>([]);
+	let unfinishedReports = $state<string[]>([]);
 	let loading = $state(true);
 	let error = $state('');
 	let offline = $state(false);
@@ -24,26 +24,83 @@
 	// Прототип новой карточки (только если сборка с VITE_NEW_TASK_CARD=1).
 	const newTaskCard = import.meta.env.VITE_NEW_TASK_CARD === '1';
 	let refreshing = $state(false);
-	let search = $state('');
-	let workFilter = $state('');
-	let districtFilter = $state('');
-	let tagFilter = $state('');
-	let noNedopusk = $state(false);
+	const FILTER_KEY = 'rks.cache.task-filters';
+	type SavedFilters = {
+		search: string;
+		workFilter: string;
+		districtFilter: string;
+		tagFilter: string;
+		noNedopusk: boolean;
+		onlyInProgress: boolean;
+		onlySeasonal: boolean;
+	};
+	function readSavedFilters(): Partial<SavedFilters> {
+		try {
+			if (typeof localStorage === 'undefined') return {};
+			const raw = localStorage.getItem(FILTER_KEY);
+			if (!raw) return {};
+			const parsed = JSON.parse(raw) as Partial<SavedFilters> | null;
+			return parsed && typeof parsed === 'object' ? parsed : {};
+		} catch {
+			return {};
+		}
+	}
+	const savedFilters = readSavedFilters();
+	let search = $state(typeof savedFilters.search === 'string' ? savedFilters.search : '');
+	let workFilter = $state(typeof savedFilters.workFilter === 'string' ? savedFilters.workFilter : '');
+	let districtFilter = $state(typeof savedFilters.districtFilter === 'string' ? savedFilters.districtFilter : '');
+	let tagFilter = $state(typeof savedFilters.tagFilter === 'string' ? savedFilters.tagFilter : '');
+	let noNedopusk = $state(savedFilters.noNedopusk === true);
+	let onlyInProgress = $state(savedFilters.onlyInProgress === true);
+	let onlySeasonal = $state(savedFilters.onlySeasonal === true);
 	let filtersOpen = $state(false);
 	let draftWork = $state('');
 	let draftDistrict = $state('');
 	let draftTag = $state('');
 	let draftNoNedopusk = $state(false);
+	let draftOnlyInProgress = $state(false);
+	let draftOnlySeasonal = $state(false);
 
 	const activeFilterCount = $derived(
-		(workFilter ? 1 : 0) + (districtFilter ? 1 : 0) + (tagFilter ? 1 : 0) + (noNedopusk ? 1 : 0)
+		(workFilter ? 1 : 0) +
+			(districtFilter ? 1 : 0) +
+			(tagFilter ? 1 : 0) +
+			(noNedopusk ? 1 : 0) +
+			(onlyInProgress ? 1 : 0) +
+			(onlySeasonal ? 1 : 0)
 	);
+
+	$effect(() => {
+		try {
+			if (typeof localStorage === 'undefined') return;
+			localStorage.setItem(
+				FILTER_KEY,
+				JSON.stringify({
+					search,
+					workFilter,
+					districtFilter,
+					tagFilter,
+					noNedopusk,
+					onlyInProgress,
+					onlySeasonal
+				})
+			);
+		} catch {
+			/* квота/приватный режим — фильтры всё равно работают в памяти */
+		}
+	});
+
+	function refreshUnfinishedReports() {
+		unfinishedReports = unfinishedReportTaskNumbers();
+	}
 
 	function openFilters() {
 		draftWork = workFilter;
 		draftDistrict = districtFilter;
 		draftTag = tagFilter;
 		draftNoNedopusk = noNedopusk;
+		draftOnlyInProgress = onlyInProgress;
+		draftOnlySeasonal = onlySeasonal;
 		filtersOpen = true;
 	}
 
@@ -52,6 +109,8 @@
 		districtFilter = draftDistrict;
 		tagFilter = draftTag;
 		noNedopusk = draftNoNedopusk;
+		onlyInProgress = draftOnlyInProgress;
+		onlySeasonal = draftOnlySeasonal;
 		filtersOpen = false;
 	}
 
@@ -61,6 +120,8 @@
 		districtFilter = '';
 		tagFilter = '';
 		noNedopusk = false;
+		onlyInProgress = false;
+		onlySeasonal = false;
 	}
 
 	let lastSilentSync = 0;
@@ -74,7 +135,6 @@
 			if (cached) {
 				try {
 					tasks = (JSON.parse(cached) as SyncResponse).tasks;
-					doneTasks = getDoneTasks();
 					offline = true;
 				} catch {
 					/* битый кэш */
@@ -89,7 +149,6 @@
 		try {
 			const data = await mobileApi<SyncResponse>('/api/m/1/sync');
 			tasks = data.tasks;
-			doneTasks = getDoneTasks();
 			offline = false;
 			localStorage.setItem('rks.cache.sync', JSON.stringify(data));
 		} catch (err) {
@@ -97,7 +156,6 @@
 			const cached = localStorage.getItem('rks.cache.sync');
 			if (cached) {
 				tasks = (JSON.parse(cached) as SyncResponse).tasks;
-				doneTasks = getDoneTasks();
 				offline = true;
 			} else {
 				error = err instanceof MobileApiError ? err.message : 'Ошибка загрузки заданий';
@@ -137,7 +195,13 @@
 		)
 	);
 	const hasFilters = $derived(
-		!!search.trim() || !!workFilter || !!districtFilter || !!tagFilter || noNedopusk
+		!!search.trim() ||
+			!!workFilter ||
+			!!districtFilter ||
+			!!tagFilter ||
+			noNedopusk ||
+			onlyInProgress ||
+			onlySeasonal
 	);
 	const unfinishedCount = $derived(visibleTasks.length);
 
@@ -183,6 +247,8 @@
 			if (districtFilter && t.admin_district !== districtFilter) return false;
 			if (tagFilter && !(t.tags ?? []).includes(tagFilter)) return false;
 			if (noNedopusk && (t.nedopusk_count ?? 0) > 0) return false;
+			if (onlyInProgress && !unfinishedReports.includes(t.task_number)) return false;
+			if (onlySeasonal && !isSeasonalTask(t)) return false;
 			if (!q) return true;
 			return [t.address, t.task_number, t.energy_object_code, t.meter_serial]
 				.filter(Boolean)
@@ -193,23 +259,6 @@
 		return arr.sort(cmpAddress);
 	});
 
-	const searchQ = $derived(search.trim().toLowerCase());
-	const doneFiltered = $derived(
-		doneTasks.filter((d) => {
-			const t = d.task;
-			if (workFilter && t?.work_type !== workFilter) return false;
-			if (districtFilter && t?.admin_district !== districtFilter) return false;
-			if (tagFilter && !(t?.tags ?? []).includes(tagFilter)) return false;
-			if (noNedopusk && (t?.nedopusk_count ?? 0) > 0) return false;
-			if (!searchQ) return true;
-			return [t?.address, d.task_number, t?.energy_object_code, t?.meter_serial]
-				.filter(Boolean)
-				.join(' ')
-				.toLowerCase()
-				.includes(searchQ);
-		})
-	);
-
 	onMount(() => {
 		if (!getToken()) {
 			goto('/m/login');
@@ -217,24 +266,39 @@
 		}
 		// Сначала — кэш (мгновенный офлайн-старт), сеть — в фоне.
 		const cached = localStorage.getItem('rks.cache.sync');
+		refreshUnfinishedReports();
 		if (cached) {
 			try {
 				tasks = (JSON.parse(cached) as SyncResponse).tasks;
-				doneTasks = getDoneTasks();
 				loading = false;
 			} catch {
 				/* битый кэш */
 			}
 		}
 		load(cached ? false : true);
-		void flushQueue().then(() => load(false));
+		void flushQueue().then(() => {
+			refreshUnfinishedReports();
+			return load(false);
+		});
 
 		const onVisibility = () => {
-			if (document.visibilityState === 'visible') silentRefresh();
+			if (document.visibilityState === 'visible') {
+				refreshUnfinishedReports();
+				silentRefresh();
+			}
 		};
-		const onFocus = () => silentRefresh();
-		const onPageShow = () => silentRefresh();
-		const onOnline = () => silentRefresh();
+		const onFocus = () => {
+			refreshUnfinishedReports();
+			silentRefresh();
+		};
+		const onPageShow = () => {
+			refreshUnfinishedReports();
+			silentRefresh();
+		};
+		const onOnline = () => {
+			refreshUnfinishedReports();
+			silentRefresh();
+		};
 		document.addEventListener('visibilitychange', onVisibility);
 		window.addEventListener('focus', onFocus);
 		window.addEventListener('pageshow', onPageShow);
@@ -311,7 +375,7 @@
 			</button>
 		</div>
 
-		{#if workFilter || districtFilter || tagFilter || noNedopusk}
+		{#if workFilter || districtFilter || tagFilter || noNedopusk || onlyInProgress || onlySeasonal}
 			<div class="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
 				{#if workFilter}
 					<span class="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1">
@@ -335,6 +399,18 @@
 					<span class="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1">
 						Без недопуска
 						<button onclick={() => (noNedopusk = false)} aria-label="Убрать фильтр">×</button>
+					</span>
+				{/if}
+				{#if onlyInProgress}
+					<span class="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1">
+						В работе
+						<button onclick={() => (onlyInProgress = false)} aria-label="Убрать фильтр">×</button>
+					</span>
+				{/if}
+				{#if onlySeasonal}
+					<span class="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1">
+						Сезонное использование
+						<button onclick={() => (onlySeasonal = false)} aria-label="Убрать фильтр">×</button>
 					</span>
 				{/if}
 				<button class="text-primary" onclick={clearAll}>Сбросить</button>
@@ -386,6 +462,18 @@
 								<TagIcon class="size-3 text-[#8f8740]" /> {tag}
 							</span>
 						{/each}
+						{#if unfinishedReports.includes(t.task_number)}
+							<span
+								title="Начатый отчёт не завершён"
+								class="rounded-full bg-blue-500 px-2 py-0.5 text-[12px] font-bold text-white"
+							>Р</span>
+						{/if}
+						{#if isSeasonalTask(t)}
+							<span
+								title="Сезонное использование"
+								class="rounded-full bg-violet-600 px-2 py-0.5 text-[12px] font-bold text-white"
+							>С</span>
+						{/if}
 					</div>
 					<div class="mt-2 flex min-w-0 flex-wrap items-center gap-1.5 border-t pt-2">
 						<span class="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[12px] text-muted-foreground">
@@ -399,6 +487,9 @@
 						{/if}
 					</div>
 					<div class="mt-2">
+						{#if t.energy_object_code}
+							<div class="text-xs text-muted-foreground">№ ЭО: {t.energy_object_code}</div>
+						{/if}
 						<div class="text-sm">{t.subscriber_name || '—'}</div>
 						<div class="text-xs text-muted-foreground">{t.address || '—'}</div>
 						<div class="mt-1 flex flex-wrap gap-x-3 gap-y-1">
@@ -415,34 +506,6 @@
 					</div>
 				</div>
 			{/each}
-		</div>
-	{/if}
-
-	{#if doneFiltered.length > 0}
-		<div class="mt-6" id="done">
-			<h2 class="mb-2 text-sm font-semibold text-muted-foreground">Выполненные · {doneFiltered.length}</h2>
-			<div class="space-y-2">
-				{#each doneFiltered as d (d.task_number)}
-					<button
-						class="w-full cursor-pointer rounded-lg border bg-card p-3 text-left transition-colors hover:bg-accent"
-						onclick={() => goto(`/m/report/${encodeURIComponent(d.task_number)}`)}
-					>
-						<div class="flex flex-wrap items-center gap-1.5">
-							<span class="rounded-full bg-muted px-2 py-0.5 text-[12px] text-muted-foreground">{d.task_number}</span>
-							<span class="rounded-full border border-[#85956e] bg-[#85956e] px-2 py-0.5 text-[12px] font-semibold text-white">
-								{d.task.customer || 'РЛЭ'}
-							</span>
-							{#if d.actPhotoMissing}
-								<span class="rounded-full bg-orange-500 px-2 py-0.5 text-[12px] font-bold text-white">А</span>
-							{/if}
-							<span class="ml-auto text-[12px] text-muted-foreground">{formatShortDue(d.completed_at)}</span>
-						</div>
-						<div class="mt-1 text-sm font-semibold">{displayWorkType(d.task.work_type)}</div>
-						<div class="text-xs text-muted-foreground">{d.task.subscriber_name || '—'}</div>
-						<div class="text-xs text-muted-foreground">{d.task.address || '—'}</div>
-					</button>
-				{/each}
-			</div>
 		</div>
 	{/if}
 
@@ -542,6 +605,34 @@
 							></span>
 						</span>
 					</button>
+					<button
+						class="flex w-full items-center justify-between py-2 text-left text-sm"
+						onclick={() => (draftOnlyInProgress = !draftOnlyInProgress)}
+						aria-pressed={draftOnlyInProgress}
+					>
+						<span>Показать задания в работе</span>
+						<span
+							class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors {draftOnlyInProgress ? 'bg-[#85956e]' : 'bg-slate-300'}"
+						>
+							<span
+								class="inline-block size-6 rounded-full bg-white shadow transition-transform {draftOnlyInProgress ? 'translate-x-5' : 'translate-x-0.5'}"
+							></span>
+						</span>
+					</button>
+					<button
+						class="flex w-full items-center justify-between py-2 text-left text-sm"
+						onclick={() => (draftOnlySeasonal = !draftOnlySeasonal)}
+						aria-pressed={draftOnlySeasonal}
+					>
+						<span>Сезонное использование</span>
+						<span
+							class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors {draftOnlySeasonal ? 'bg-[#85956e]' : 'bg-slate-300'}"
+						>
+							<span
+								class="inline-block size-6 rounded-full bg-white shadow transition-transform {draftOnlySeasonal ? 'translate-x-5' : 'translate-x-0.5'}"
+							></span>
+						</span>
+					</button>
 				</div>
 
 				<div class="flex gap-2">
@@ -553,6 +644,8 @@
 							draftDistrict = '';
 							draftTag = '';
 							draftNoNedopusk = false;
+							draftOnlyInProgress = false;
+							draftOnlySeasonal = false;
 						}}
 					>
 						Сбросить

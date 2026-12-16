@@ -20,6 +20,8 @@ const newCard = read('frontend-svelte/src/routes/m/task-new/[task_number]/+page.
 const oldCard = read('frontend-svelte/src/routes/m/task/[task_number]/+page.svelte');
 const reportPage = read('frontend-svelte/src/routes/m/report/[task_number]/+page.svelte');
 const calendarPage = read('frontend-svelte/src/routes/m/calendar/+page.svelte');
+const tasksPage = read('frontend-svelte/src/routes/m/tasks/+page.svelte');
+const progressHelper = read('frontend-svelte/src/lib/mobile/progress.ts');
 const doneCache = read('frontend-svelte/src/lib/mobile/doneCache.ts');
 const cameraKt = read('frontend-svelte/android/app/src/main/java/ru/mytra/rks/CameraStreamPlugin.kt');
 
@@ -167,6 +169,79 @@ check(
 		newCard.includes('const idx = readingIdx;') &&
 		/async function saveReading\(\)[\s\S]*?saveProgress\(\)/.test(newCard),
 	'недопуск не должен добавляться в doneCache; saveReading должен фиксировать индекс и черновик'
+);
+check(
+	'Список: нет секции выполненных',
+	!tasksPage.includes('doneFiltered') && !tasksPage.includes('getDoneTasks') && !tasksPage.includes('Выполненные ·'),
+	'выполненные остаются в календаре и не должны дублироваться в списке заданий'
+);
+check(
+	'Список: фильтры запоминаются до кнопки «Сбросить»',
+	tasksPage.includes('localStorage.getItem(FILTER_KEY)') &&
+		tasksPage.includes('localStorage.setItem(') &&
+		tasksPage.includes('onlyInProgress') &&
+		tasksPage.includes('onlySeasonal') &&
+		tasksPage.includes('function clearAll()'),
+	'состояние поиска/фильтров должно читаться из localStorage и сбрасываться только кнопкой'
+);
+check(
+	'Список: маркеры «Р»/«С», фильтры «в работе»/«сезонные», код ЭО',
+	tasksPage.includes('unfinishedReportTaskNumbers') &&
+		tasksPage.includes('unfinishedReports.includes(t.task_number)') &&
+		tasksPage.includes('>Р</span>') &&
+		tasksPage.includes('isSeasonalTask(t)') &&
+		tasksPage.includes('>С</span>') &&
+		tasksPage.includes('Показать задания в работе') &&
+		tasksPage.includes('Сезонное использование') &&
+		tasksPage.indexOf('№ ЭО:') < tasksPage.indexOf('{t.subscriber_name'),
+	'маркеры отчёта/сезона, фильтры и код энергообъекта должны быть в карточке списка'
+);
+check(
+	'Прогресс: незавершённый отчёт определяется по started, открытая карточка без действий не маркируется',
+	newCard.includes('started: hasReportProgress') &&
+		progressHelper.includes('Object.prototype.hasOwnProperty.call(data, \'started\')') &&
+		newCard.includes('const hasReportProgress = $derived.by('),
+	'маркер Р не должен появляться от простого открытия/закрытия карточки'
+);
+check(
+	'Галерея: «Переснять» принудительно снимает новое фото',
+	newCard.includes('takeTagPhoto(tag, true)') &&
+		newCard.includes('job.force || (photoStillNeeded(job.tag)') &&
+		/async function retakePhoto[\s\S]*?galleryOpen = false;[\s\S]*?galleryIdx = null;/.test(newCard),
+	'пересъёмка не должна блокироваться уже существующим фото и камерой под галереей'
+);
+check(
+	'Сезонное использование: бар, фото, 5 баллов, без акта, остаётся в работе',
+	newCard.includes('setSeasonal') &&
+		newCard.includes('Сезонное использование') &&
+		newCard.includes("outcome === 'seasonal'") &&
+		newCard.includes('total: 5') &&
+		newCard.includes("result: isSeasonal ? 'сезонное использование'") &&
+		newCard.includes("status: isSeasonal || isImpossible ? 'в работе' : 'выполнено'") &&
+		newCard.includes("actValue = $derived.by") &&
+		newCard.includes("if (outcome === 'seasonal') return '';"),
+	'сезонный сценарий должен давать 5 баллов, не иметь акта и оставаться в работе'
+);
+check(
+	'Отчёт: только уцелевшие плашки, отменённые плашки вычищаются',
+	newCard.includes("...(bypass ? { bypass: 'да' } : {})") &&
+		!newCard.includes("bypass: bypass ? 'да' : 'нет'") &&
+		newCard.includes("...(!noDamage ? { no_damage: 'нет' } : {})") &&
+		newCard.includes("...(!sealsOk ? { seals_ok: 'нет' } : {})") &&
+		newCard.includes('sealReasons = [];') &&
+		newCard.includes('inOperationTouched = !v;') &&
+		newCard.includes('domesticTouched = !v;'),
+	'нельзя отправлять в отчёт отменённые/дефолтные плашки и причины'
+);
+check(
+	'Календарь: день сразу показывает выполненные без недопуска/сезонников',
+	calendarPage.includes("selectedDay = c.key;") &&
+		!calendarPage.includes('showDayList') &&
+		!calendarPage.includes('Посмотреть отчёты') &&
+		!calendarPage.includes('Успешных:') &&
+		calendarPage.includes("d.result === 'успешно'") &&
+		doneCache.includes("result !== 'успешно'"),
+	'в календаре не должно быть промежуточной кнопки/статов; список дня показывается сразу'
 );
 
 let failed = 0;

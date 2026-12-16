@@ -58,9 +58,10 @@
 	let highPu = $state(false);
 	let vpuNoRemote = $state(false);
 
-	let outcome = $state<'none' | 'ready' | 'impossible'>('none');
+	let outcome = $state<'none' | 'ready' | 'impossible' | 'seasonal'>('none');
+	let seasonal = $state(false);
 	let photoBusy = false;
-	const photoQueue: { tag: string; resolve: () => void }[] = [];
+	const photoQueue: { tag: string; resolve: () => void; force?: boolean }[] = [];
 	let photosByTag = $state<Record<string, TakenPhoto>>({});
 	let dicts = $state<SyncResponse['dicts'] | null>(null);
 	let models = $state<{ model: string; phase: string }[]>([]);
@@ -87,7 +88,19 @@
 		galleryIdx = (galleryIdx + delta + galleryTags.length) % galleryTags.length;
 	}
 	async function retakePhoto(tag: string) {
-		await takeTagPhoto(tag);
+		const title = galleryTitle;
+		// Камеру нельзя открывать под галереей: закрываем её, снимаем заново,
+		// затем возвращаемся в галерею уже на обновлённый кадр.
+		galleryOpen = false;
+		galleryIdx = null;
+		galleryZoom = false;
+		await takeTagPhoto(tag, true);
+		const idx = galleryTags.indexOf(tag);
+		if (idx >= 0) {
+			galleryTitle = title;
+			galleryOpen = true;
+			galleryIdx = idx;
+		}
 	}
 
 	// Этап «Состояние учёта».
@@ -150,8 +163,9 @@
 	function saveProgress() {
 		try {
 			localStorage.setItem(progressKey(), JSON.stringify({
+				started: hasReportProgress,
 				clientOpId,
-				addrFound, present, connected, inspection, mkd, inOperation, domestic,
+				addrFound, present, connected, inspection, mkd, inOperation, domestic, seasonal,
 				inOperationTouched, domesticTouched,
 				noAccess, highPu, outcome, meterMatches, bypass, noDamage, sealsOk, freeAccess,
 				bindingIncorrect, restoreAccount, sealReasons, denyReasons, newVpuAdmitted,
@@ -178,11 +192,12 @@
 			if (typeof p.mkd === 'boolean') mkd = p.mkd;
 			if (typeof p.inOperation === 'boolean') inOperation = p.inOperation;
 			if (typeof p.domestic === 'boolean') domestic = p.domestic;
+			if (typeof p.seasonal === 'boolean') seasonal = p.seasonal;
 			if (typeof p.inOperationTouched === 'boolean') inOperationTouched = p.inOperationTouched;
 			if (typeof p.domesticTouched === 'boolean') domesticTouched = p.domesticTouched;
 			if (typeof p.noAccess === 'boolean') noAccess = p.noAccess;
 			if (typeof p.highPu === 'boolean') highPu = p.highPu;
-			if (p.outcome === 'ready' || p.outcome === 'impossible') outcome = p.outcome;
+			if (p.outcome === 'ready' || p.outcome === 'impossible' || p.outcome === 'seasonal') outcome = p.outcome;
 			if (typeof p.meterMatches === 'boolean') meterMatches = p.meterMatches;
 			if (typeof p.bypass === 'boolean') bypass = p.bypass;
 			if (typeof p.noDamage === 'boolean') noDamage = p.noDamage;
@@ -227,6 +242,10 @@
 				}
 				photosByTag = restored;
 			}
+			// Возврат свича в исходное «он» не должен оставлять плашку/норматив
+			// от нажатия, которое отменили.
+			if (inOperation) inOperationTouched = false;
+			if (domestic) domesticTouched = false;
 		} catch {
 			localStorage.removeItem(progressKey());
 		}
@@ -291,6 +310,7 @@
 			if (vpuNoRemote) r.push('ВПУ без пульта');
 			if (!noAccess && !highPu && !vpuNoRemote) r.push('Осмотр ПУ невозможен');
 		}
+		if (seasonal) r.push('Сезонное использование');
 		return r;
 	});
 	const anyOff = $derived(reasons.length > 0);
@@ -302,6 +322,7 @@
 		if (!addrFound) t.push('Адрес не найден');
 		if (!present) t.push('Объект отсутствует');
 		if (!connected) t.push('Объект отключен');
+		if (seasonal) t.push('Сезонное использование');
 		if (!inspection) {
 			if (noAccess) t.push('Нет доступа');
 			if (highPu) t.push('ПУ на высоте');
@@ -358,6 +379,7 @@
 		return parts.join(' · ');
 	});
 	const actValue = $derived.by(() => {
+		if (outcome === 'seasonal') return '';
 		if (outcome === 'impossible') {
 			if (!inspection) {
 				const proofTag = noAccess
@@ -401,6 +423,12 @@
 	const isMkdObj = $derived(Boolean(mkd));
 	const bezuchet = $derived(isMkdObj && isFl ? 34 : isFl ? 32 : 33);
 	const normCalc = $derived.by(() => {
+		if (outcome === 'seasonal') {
+			return {
+				total: 5,
+				parts: [{ label: 'Сезонное использование (замещающий тариф)', value: 5 }]
+			};
+		}
 		const parts: { label: string; value: number }[] = [];
 		const base = baseNorm;
 		parts.push({ label: `База: ${resolvedShort || task?.work_type || '—'}`, value: base });
@@ -496,6 +524,7 @@
 	const normTotal = $derived(normCalc.total);
 	const normBreakdown = $derived(normCalc.parts);
 	const actTitle = $derived.by(() => {
+		if (outcome === 'seasonal') return '';
 		if (actTypeManual) {
 			if (isInstrumental && instrViolation && !/неучтённого потребления/i.test(actTypeManual)) {
 				return `${actTypeManual} + неучтённого потребления`;
@@ -574,10 +603,10 @@
 		void CameraStream.prewarm().catch(() => {});
 	}
 
-	function takeTagPhoto(tag: string): Promise<void> {
+	function takeTagPhoto(tag: string, force = false): Promise<void> {
 		if (!task) return Promise.resolve();
 		return new Promise((resolve) => {
-			photoQueue.push({ tag, resolve });
+			photoQueue.push({ tag, resolve, force });
 			void processPhotoQueue();
 		});
 	}
@@ -599,7 +628,7 @@
 			while (photoQueue.length) {
 				const job = photoQueue.shift()!;
 				try {
-					if (photoStillNeeded(job.tag) && !photosByTag[job.tag]) {
+					if (job.force || (photoStillNeeded(job.tag) && !photosByTag[job.tag])) {
 						const geo = await Promise.race([
 							getPosition(),
 							new Promise<null>((r) => setTimeout(() => r(null), 1500))
@@ -708,12 +737,12 @@
 	}
 	function setInOperation(v: boolean) {
 		inOperation = v;
-		inOperationTouched = true;
+		inOperationTouched = !v;
 		if (!v) { if (!photosByTag['Не эксплуатируется']) void takeTagPhoto('Не эксплуатируется'); } else clearPhoto('Не эксплуатируется');
 	}
 	function setDomestic(v: boolean) {
 		domestic = v;
-		domesticTouched = true;
+		domesticTouched = !v;
 		if (!v) {
 			if (isFl && !photosByTag['Коммерческое назначение']) void takeTagPhoto('Коммерческое назначение');
 		} else {
@@ -748,7 +777,28 @@
 		clearPhoto('ВПУ без пульта');
 	}
 
-	function startCheck() {
+	async function setSeasonal(v: boolean) {
+		if (!v) {
+			seasonal = false;
+			clearPhoto('Сезонное использование');
+			return;
+		}
+		seasonal = true;
+		if (!photosByTag['Сезонное использование']) {
+			await takeTagPhoto('Сезонное использование');
+		}
+		if (!photosByTag['Сезонное использование']) seasonal = false;
+	}
+
+	async function startCheck() {
+		if (seasonal) {
+			if (!photosByTag['Сезонное использование']) {
+				await takeTagPhoto('Сезонное использование');
+				if (!photosByTag['Сезонное использование']) return;
+			}
+			outcome = 'seasonal';
+			return;
+		}
 		if (anyOff) {
 			accountOutcome = 'none';
 			readingsCount = 0;
@@ -814,7 +864,12 @@
 	function setSealsOk(v: boolean) {
 		sealsOk = v;
 		if (!v) sealDialog = true;
-		else { if (sealReason) clearPhoto(sealReason); sealReason = ''; }
+		else {
+			for (const r of sealReasons) clearPhoto(r);
+			if (sealReason) clearPhoto(sealReason);
+			sealReasons = [];
+			sealReason = '';
+		}
 	}
 	function chooseMeterReason(r: string) {
 		meterOffReason = r;
@@ -871,6 +926,60 @@
 	let newVpuReading = $state('');
 	const knownTariffs = $derived(Number(task?.tariff_count || 0));
 	const readingsDone = $derived(readingsCount > 0 && readingsValues.slice(0, readingsCount).every((v) => !!v));
+	// «Отчёт начат» — для маркера Р в списке. Просто открытая и закрытая карточка
+	// не должна оставлять маркер; любое реальное действие (свич, фото, этап) — должна.
+	const hasReportProgress = $derived.by(
+		() =>
+			outcome !== 'none' ||
+			accountOutcome !== 'none' ||
+			seasonal ||
+			!addrFound ||
+			!present ||
+			!connected ||
+			!inspection ||
+			mkd ||
+			!inOperation ||
+			!domestic ||
+			inOperationTouched ||
+			domesticTouched ||
+			noAccess ||
+			highPu ||
+			vpuNoRemote ||
+			!meterMatches ||
+			bypass ||
+			!noDamage ||
+			!sealsOk ||
+			!freeAccess ||
+			bindingIncorrect ||
+			restoreAccount ||
+			!!meterOffReason ||
+			newVpuAdmitted ||
+			newVpuStep !== null ||
+			denyReasons.length > 0 ||
+			damageReasons.length > 0 ||
+			sealReasons.length > 0 ||
+			sealRows.some((r) => r.place || r.type || r.number) ||
+			instrViolation ||
+			!!instrType ||
+			!!instrPhase ||
+			!!instrCoeff ||
+			instrCollapsed ||
+			instrSealDone ||
+			!!coExecutor ||
+			!!actTypeManual ||
+			actSkipped ||
+			actCollapsed ||
+			!!newVpuSerial ||
+			!!vpuType ||
+			!!newVpuReading ||
+			readingsCount > 0 ||
+			readingsValues.some((v) => !!v) ||
+			readingsConfirmed ||
+			readingsCollapsed ||
+			readingOpen ||
+			Object.keys(photosByTag).length > 0 ||
+			puAdjusted
+	);
 
 	// Сначала даём блоку «Статус учёта» свернуться (transition:slide), затем показываем напоминание про бланк.
 	$effect(() => {
@@ -896,7 +1005,17 @@
 
 	function setRestoreAccount(v: boolean) {
 		restoreAccount = v;
-		if (v) sealInstallDialog = true;
+		if (v) {
+			sealInstallDialog = true;
+			return;
+		}
+		// Отмена «Восстановить учёт» не должна оставлять пломбы/фото в отчёте.
+		for (const row of sealRows) {
+			const tag = `Пломба ${row.place || ''}`.trim();
+			if (tag !== 'Пломба') clearPhoto(tag);
+		}
+		sealRows = [{ place: '', type: '', number: '' }];
+		sealInstallDialog = false;
 	}
 
 	function setInstrViolation(v: boolean) {
@@ -1018,12 +1137,16 @@
 			...(inspection ? [] : ['Осмотр ПУ невозможен']),
 			...accountReasons
 		];
+		const isSeasonal = outcome === 'seasonal';
+		const isImpossible = outcome === 'impossible';
+		const accountDone = outcome === 'ready' && accountOutcome !== 'none';
+		const reportReasons = reasons.filter((r) => r !== 'Сезонное использование');
 		const payload = {
 			task_number: taskNumber,
 			client_op_id: clientOpId,
-			status: outcome === 'impossible' ? 'в работе' : 'выполнено',
-			result: outcome === 'impossible' ? 'недопуск' : 'успешно',
-			acts: actTitle,
+			status: isSeasonal || isImpossible ? 'в работе' : 'выполнено',
+			result: isSeasonal ? 'сезонное использование' : isImpossible ? 'недопуск' : 'успешно',
+			acts: isSeasonal ? '' : actTitle,
 			done_day: new Date().toISOString().slice(0, 10),
 			task_report: task.work_type,
 			object_detected: addrFound ? 'да' : 'нет',
@@ -1031,20 +1154,20 @@
 			object_in_operation: inOperation ? 'да' : 'нет',
 			...(isFl ? { object_purpose: domestic ? 'Бытовое' : 'Небытовое' } : {}),
 			is_connected: connected ? 'да' : 'нет',
-			connected_to_mkd: mkd ? 'да' : 'нет',
+			...(mkd ? { connected_to_mkd: 'да' } : {}),
 			inspection_admitted: inspection ? 'да' : 'нет',
 			...(noAccess ? { no_access: 'да' } : {}),
 			...(highPu ? { high_pu: 'да' } : {}),
 			...(vpuNoRemote ? { vpu_no_remote: 'да' } : {}),
-			meter_branch: meterMatches ? 'соответствует' : 'не соответствует',
-			meter_installation_zone: freeAccess ? 'free_access' : 'perimeter',
-			bypass: bypass ? 'да' : 'нет',
-			no_damage: noDamage ? 'да' : 'нет',
-			seals_ok: sealsOk ? 'да' : 'нет',
+			...(accountDone ? { meter_branch: meterMatches ? 'соответствует' : 'не соответствует' } : {}),
+			...(accountDone && !freeAccess ? { meter_installation_zone: 'perimeter' } : {}),
+			...(bypass ? { bypass: 'да' } : {}),
+			...(!noDamage ? { no_damage: 'нет' } : {}),
+			...(!sealsOk ? { seals_ok: 'нет' } : {}),
 			...(damageReasons.length ? { damage_reasons: damageReasons.join('; ') } : {}),
 			...(sealReasons.length ? { seal_reasons: sealReasons.join('; ') } : {}),
 			...(!isInstrumental && meterMatches && restoreAccount ? { restore_account: 'да' } : {}),
-			binding_incorrect: bindingIncorrect ? 'да' : 'нет',
+			...(bindingIncorrect ? { binding_incorrect: 'да' } : {}),
 			...(meterOffReason === 'ПУ отсутствует' ? { meter_absent: 'да' } : {}),
 			...(newPuSelected || newVpuAdmitted ? { new_vpu_installed: 'да' } : {}),
 			...(newPuSelected
@@ -1058,10 +1181,14 @@
 				: {}),
 			...(denyReasons.length ? { meter_rejection_reason: denyReasons.join('; ') } : {}),
 			...(scenarioFailReason ? { scenario_fail_reason: scenarioFailReason } : {}),
-			violations: reasons.join('; '),
-			t1: readingsValues[0] ?? '',
-			t2: readingsValues[1] ?? '',
-			tariff_count: readingsCount,
+			...(reportReasons.length ? { violations: reportReasons.join('; ') } : {}),
+			...(outcome === 'ready' && readingsCount
+				? {
+						t1: readingsValues[0] ?? '',
+						t2: readingsValues[1] ?? '',
+						tariff_count: readingsCount
+					}
+				: {}),
 			norm: normTotal,
 			...(needCoExecutor && coExecutor ? { co_executor: coExecutor } : {}),
 			final_photos: JSON.stringify(Object.keys(photosByTag)),
@@ -1087,7 +1214,7 @@
 			...(geo ? { lat: geo.lat, lng: geo.lng, h3_res12: geo.h3_res12, satellites: geo.satellites, is_mock: geo.is_mock } : {}),
 			...(!addrFound || !present || !connected ? { pu_lat: puLat, pu_lng: puLng, pu_source: 'report' } : {})
 		};
-		const actPhotoMissing = actSkipped && !photosByTag['Акт'];
+		const actPhotoMissing = !isSeasonal && actSkipped && !photosByTag['Акт'];
 		if (typeof navigator !== 'undefined' && navigator.onLine === false) {
 			// Офлайн: отчёт в очередь; фото уже в своей очереди и уйдут раньше отчёта.
 			await enqueueReport(payload);
@@ -1219,6 +1346,12 @@
 									<span class="inline-block size-4 rounded-full bg-white shadow {inspection ? 'translate-x-4' : 'translate-x-0.5'}"></span>
 								</span>
 							</button>
+							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {seasonal ? 'border-violet-300 bg-violet-50 text-slate-900' : 'border-slate-300 bg-white text-slate-800'}" onclick={() => setSeasonal(!seasonal)} aria-pressed={seasonal}>
+								<span>Сезонное использование</span>
+								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {seasonal ? 'bg-violet-600' : 'bg-slate-300'}">
+									<span class="inline-block size-4 rounded-full bg-white shadow {seasonal ? 'translate-x-4' : 'translate-x-0.5'}"></span>
+								</span>
+							</button>
 						</div>
 
 						<!-- синие (доп.) -->
@@ -1256,7 +1389,7 @@
 				<span class="flex-1 whitespace-nowrap text-left text-[16px] font-semibold">Объект готов к проверке</span>
 				
 			</div>
-		{:else}
+		{:else if outcome === 'impossible'}
 			<div class="flex min-h-14 items-center gap-2 rounded-lg border border-red-300 bg-red-50 text-slate-900 px-3 py-1.5" transition:slide={{ duration: 180 }}>
 				<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (outcome = 'none')}><NotebookPen class="size-5" /></button>
 				<div class="flex min-w-0 flex-1 flex-col">
@@ -1265,10 +1398,16 @@
 				</div>
 				
 			</div>
+		{:else}
+			<div class="flex h-14 items-center gap-2 rounded-lg border border-violet-300 bg-violet-50 text-slate-900 px-3" transition:slide={{ duration: 180 }}>
+				<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (outcome = 'none')}><NotebookPen class="size-5" /></button>
+				<span class="flex-1 whitespace-nowrap text-left text-[16px] font-semibold">Сезонное использование</span>
+				<span class="shrink-0 text-xs text-muted-foreground">5 баллов</span>
+			</div>
 		{/if}
 
-		<!-- Хвост отчёта (только при «невозможно») -->
-		{#if outcome === 'impossible'}
+		<!-- Хвост отчёта (невозможно / сезонное использование) -->
+		{#if outcome === 'impossible' || outcome === 'seasonal'}
 			<div class="mt-2 rounded-xl border bg-card p-3">
 				<div class="relative z-0 rounded-lg border p-3">
 					<div class="mb-1 flex items-center justify-between">

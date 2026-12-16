@@ -18,15 +18,6 @@
 	let viewYear = $state(now.getFullYear());
 	let viewMonth = $state(now.getMonth());
 	let selectedDay = $state<string | null>(null);
-	let showDayList = $state(false);
-
-	function isRecentDay(k: string): boolean {
-		const t = dayKey(now.getFullYear(), now.getMonth(), now.getDate());
-		const y = new Date(now);
-		y.setDate(y.getDate() - 1);
-		const yk = dayKey(y.getFullYear(), y.getMonth(), y.getDate());
-		return k === t || k === yk;
-	}
 
 	function dayKey(y: number, m: number, d: number): string {
 		const mm = String(m + 1).padStart(2, '0');
@@ -75,7 +66,11 @@
 	const doneTasks = $derived(getDoneTasks());
 	const dayTasks = $derived(
 		selectedDay
-			? doneTasks.filter((d) => d.completed_at.slice(0, 10) === selectedDay)
+			? doneTasks.filter(
+					(d) =>
+						d.completed_at.slice(0, 10) === selectedDay &&
+						(!d.result || d.result === 'успешно')
+				)
 			: []
 	);
 
@@ -83,14 +78,12 @@
 		viewMonth -= 1;
 		if (viewMonth < 0) { viewMonth = 11; viewYear -= 1; }
 		selectedDay = null;
-		showDayList = false;
 	}
 
 	function nextMonth() {
 		viewMonth += 1;
 		if (viewMonth > 11) { viewMonth = 0; viewYear += 1; }
 		selectedDay = null;
-		showDayList = false;
 	}
 
 	function isToday(k: string): boolean {
@@ -106,7 +99,6 @@
 				viewYear = parts[0];
 				viewMonth = parts[1] - 1;
 				selectedDay = day;
-				showDayList = reports;
 			}
 		}
 		if (reports) {
@@ -150,7 +142,6 @@
 				class="relative flex h-14 flex-col items-center justify-center rounded-md border text-sm {c.inMonth ? 'bg-card' : 'bg-muted/40 text-muted-foreground'} {isToday(c.key) ? 'border-[#85956e]' : ''} {selectedDay === c.key ? 'ring-2 ring-[#85956e]' : ''}"
 				onclick={() => {
 					selectedDay = c.key;
-					showDayList = false;
 				}}
 			>
 				<span>{c.day}</span>
@@ -164,46 +155,31 @@
 	</div>
 
 	{#if selectedDay}
-		{@const s = stats[selectedDay]}
-		<div class="mt-4 flex h-14 items-center justify-between gap-3 rounded-lg border border-blue-300 bg-blue-50 px-3">
-			<span class="text-sm font-semibold">Успешных: {s?.count ?? 0}</span>
-			<span class="text-xs text-muted-foreground">Норматив: {Math.round(s?.minutes ?? 0)} мин</span>
+		<div id="day-reports" class="mt-4">
+			{#if dayTasks.length === 0}
+				<p class="text-xs text-muted-foreground">Нет выполненных за этот день.</p>
+			{:else}
+				<div class="space-y-2">
+					{#each dayTasks as d (d.task_number)}
+						<button
+							class="w-full cursor-pointer rounded-lg border bg-card p-3 text-left"
+							onclick={() => goto(`/m/report/${encodeURIComponent(d.task_number)}`)}
+						>
+							<div class="flex items-center gap-1.5">
+								<span class="rounded-full bg-muted px-2 py-0.5 text-[12px] text-muted-foreground">{d.task_number}</span>
+								<span class="rounded-full border border-[#85956e] bg-[#85956e] px-2 py-0.5 text-[12px] font-semibold text-white">{d.task.customer || 'РЛЭ'}</span>
+								{#if d.actPhotoMissing}
+									<span class="rounded-full bg-orange-500 px-2 py-0.5 text-[12px] font-bold text-white">А</span>
+								{/if}
+							</div>
+							<div class="mt-1 text-sm font-semibold">{displayWorkType(d.task.work_type)}</div>
+							<div class="text-xs text-muted-foreground">{d.task.subscriber_name || '—'}</div>
+							<div class="text-xs text-muted-foreground">{d.task.address || '—'}</div>
+						</button>
+					{/each}
+				</div>
+			{/if}
 		</div>
-		{#if isRecentDay(selectedDay)}
-			<button
-				class="mt-2 h-14 w-full rounded-md bg-orange-500 px-4 text-sm font-medium text-white"
-				onclick={() => (showDayList = !showDayList)}
-			>
-				Посмотреть отчёты по заданиям дня
-			</button>
-		{/if}
-		{#if showDayList}
-			<div id="day-reports">
-				{#if dayTasks.length === 0}
-					<p class="mt-2 text-xs text-muted-foreground">Нет выполненных за этот день.</p>
-				{:else}
-					<div class="mt-2 space-y-2">
-						{#each dayTasks as d (d.task_number)}
-							<button
-								class="w-full cursor-pointer rounded-lg border bg-card p-3 text-left"
-								onclick={() => goto(`/m/report/${encodeURIComponent(d.task_number)}`)}
-							>
-								<div class="flex items-center gap-1.5">
-									<span class="rounded-full bg-muted px-2 py-0.5 text-[12px] text-muted-foreground">{d.task_number}</span>
-									<span class="rounded-full border border-[#85956e] bg-[#85956e] px-2 py-0.5 text-[12px] font-semibold text-white">{d.task.customer || 'РЛЭ'}</span>
-									{#if d.actPhotoMissing}
-										<span class="rounded-full bg-orange-500 px-2 py-0.5 text-[12px] font-bold text-white">А</span>
-									{/if}
-								</div>
-								<div class="mt-1 text-sm font-semibold">{displayWorkType(d.task.work_type)}</div>
-								<div class="text-xs text-muted-foreground">{d.task.subscriber_name || '—'}</div>
-								<div class="text-xs text-muted-foreground">{d.task.address || '—'}</div>
-							</button>
-						{/each}
-					</div>
-				{/if}
-			</div>
-		{/if}
 	{/if}
 </div>
 
