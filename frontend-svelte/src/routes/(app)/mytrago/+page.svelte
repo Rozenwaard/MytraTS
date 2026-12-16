@@ -11,10 +11,11 @@
 	import X from '@lucide/svelte/icons/x';
 	import QRCode from 'qrcode';
 	import OwnExecution from '$lib/components/owntask/execution.svelte';
+	import RegistryList from '$lib/components/registry-list.svelte';
 	import InboundLoad from '$lib/components/owntask/inbound-load.svelte';
 	import { auth } from '$lib/store/auth.svelte';
 
-	let tab = $state<'tasks' | 'loading' | 'app'>('tasks');
+	let tab = $state<'tasks' | 'reestrs' | 'loading' | 'app'>('tasks');
 	const canLoad = $derived(auth.user?.role === 'администратор' || auth.user?.role === 'специалист');
 
 	const query = createQuery<{ workers: MytragoWorker[] }>(
@@ -191,6 +192,13 @@
 		>
 			Задания
 		</button>
+		<button
+			type="button"
+			class={`border-b-2 px-4 py-2 text-sm font-medium ${tab === 'reestrs' ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+			onclick={() => (tab = 'reestrs')}
+		>
+			Списки
+		</button>
 		{#if canLoad}
 			<button
 				type="button"
@@ -212,6 +220,10 @@
 	{#if tab === 'tasks'}
 		<div class="min-h-0 flex-1 overflow-hidden">
 			<OwnExecution />
+		</div>
+	{:else if tab === 'reestrs'}
+		<div class="min-h-0 flex-1 overflow-hidden">
+			<RegistryList source="own" />
 		</div>
 	{:else if tab === 'loading'}
 		<InboundLoad />

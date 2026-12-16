@@ -19,6 +19,7 @@ export type OwnExecutionQuery = {
 	fl_yul?: string;
 	done_from?: string;
 	done_to?: string;
+	reestr?: string;
 	sort?: string;
 	dir?: 'asc' | 'desc';
 };
@@ -50,6 +51,24 @@ export async function fetchOwnExecution(query?: OwnExecutionQuery): Promise<{
 	const suffix = params.toString() ? `?${params.toString()}` : '';
 	const res = await fetch(`/api/owntask/execution${suffix}`, { credentials: 'include' });
 	if (!res.ok) throw new Error('Не удалось получить задания');
+	return res.json();
+}
+
+export async function fetchOwnReestrList(): Promise<{
+	reestrs: string[];
+	meta: Record<
+		string,
+		{
+			task_report?: string | null;
+			customer?: string | null;
+			assignee?: string | null;
+			reestr_date?: string | null;
+			count?: number;
+		}
+	>;
+}> {
+	const res = await fetch('/api/owntask/execution/reestr-list', { credentials: 'include' });
+	if (!res.ok) throw new Error('Не удалось получить список реестров');
 	return res.json();
 }
 

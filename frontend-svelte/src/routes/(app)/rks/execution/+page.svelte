@@ -43,8 +43,8 @@
 		{ key: 'work_type_in_task', header: 'Поручение', width: 'w-32' },
 		{ key: 'due_date', header: 'Завершить', width: 'w-20' },
 		{ key: 'personal_account', header: 'Номер ТУ', width: 'w-24' },
-		{ key: 'subscriber_name', header: 'Потребитель', width: 'w-40' },
 		{ key: 'address', header: 'Адрес', width: 'w-60' },
+		{ key: 'executor', header: 'Исполнитель', width: 'w-40' },
 		{ key: 'status', header: 'Статус задания', width: 'w-24' },
 		{ key: 'reestr_number', header: 'Реестр', width: 'w-8' },
 		{ key: 'norm', header: 'Норматив', width: 'w-10' }
@@ -71,8 +71,8 @@
 		{
 			title: 'Потребитель',
 			fields: [
+				{ key: 'subscriber_name', label: 'Потребитель' },
 				{ key: 'subscriber_type', label: 'Тип потребителя' },
-				{ key: 'contract_status', label: 'Тариф' },
 				{ key: 'service_object_type', label: 'Объект' },
 				{ key: 'personal_account', label: 'Номер ЭО' },
 				{ key: 'meter_status', label: 'Номер ТУ' }
@@ -233,17 +233,6 @@
 		assignExecutors = assignExecutors.includes(name)
 			? assignExecutors.filter((e) => e !== name)
 			: [...assignExecutors, name];
-	}
-
-	async function addExecutor(row: RksTask, name: string) {
-		if (!name) return;
-		const executors = [...new Set([...(row.assignees ?? []), name])];
-		try {
-			await bulkAssign([row.task_number ?? ''], executors);
-			await queryClient.invalidateQueries({ queryKey: ['rks-execution'] });
-		} catch (e) {
-			toast(e instanceof Error ? e.message : 'Ошибка назначения');
-		}
 	}
 
 	async function submitAssign() {
@@ -618,6 +607,8 @@
 			toast(`В реестр добавлено: ${res.reestrs.length} групп${res.skipped ? ` (пропущено ${res.skipped})` : ''}`);
 			selected = new Set();
 			await queryClient.invalidateQueries({ queryKey: ['rks-execution'] });
+			await queryClient.invalidateQueries({ queryKey: ['rks-reestr-list'] });
+			await queryClient.invalidateQueries({ queryKey: ['reestr-rows'] });
 		} catch (e) {
 			toast(e instanceof Error ? e.message : 'Ошибка создания реестра');
 		}
@@ -680,6 +671,7 @@
 
 	function cellTitle(row: RksTask, key: keyof RksTask): string {
 		if (key === 'work_type_in_task') return assignmentLabel(row.work_type_in_task);
+		if (key === 'executor') return (row.assignees ?? []).join(', ') || row.executor || '';
 		const v = row[key];
 		return v == null ? '' : String(v);
 	}
@@ -688,6 +680,8 @@
 		try {
 			await resetRksReestr([row.task_number ?? '']);
 			await queryClient.invalidateQueries({ queryKey: ['rks-execution'] });
+			await queryClient.invalidateQueries({ queryKey: ['rks-reestr-list'] });
+			await queryClient.invalidateQueries({ queryKey: ['reestr-rows'] });
 		} catch (e) {
 			toast(e instanceof Error ? e.message : 'Ошибка удаления из реестра');
 		}
@@ -985,6 +979,8 @@
 										{/if}
 									{:else if col.key === 'work_type_in_task'}
 										{assignmentLabel(row.work_type_in_task)}
+									{:else if col.key === 'executor'}
+										{(row.assignees ?? []).join(', ') || row.executor || '—'}
 									{:else}
 										{row[col.key] ?? ''}
 									{/if}
@@ -994,16 +990,6 @@
 						{#if expanded.has(id)}
 							<TableRow class="bg-muted hover:bg-muted">
 								<TableCell colspan={COLUMNS.length + 1}>
-									<div class="mb-3 flex flex-wrap items-center gap-2 border-b pb-2">
-									<span class="text-muted-foreground">Исполнитель:</span>
-									<span class="text-sm">{(row.assignees ?? []).join(', ') || '—'}</span>
-									<select class="h-8 min-w-44 rounded-md border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring" disabled={isLocked(row)} onchange={(e) => { addExecutor(row, (e.currentTarget as HTMLSelectElement).value); (e.currentTarget as HTMLSelectElement).value = ''; }}>
-										<option value="">Добавить</option>
-										{#each row.executor_options ?? [] as n (n)}
-											<option value={n}>{n}</option>
-										{/each}
-									</select>
-								</div>
 								<div class="grid grid-cols-1 gap-x-6 gap-y-4 py-2 sm:grid-cols-2 lg:grid-cols-4">
 										{#each GROUPS as group (group.title)}
 											<div class="space-y-2">
@@ -1013,15 +999,6 @@
 																<input type="checkbox" class="size-4 cursor-pointer accent-primary" checked={row.violations === 'Да'} disabled={isLocked(row)} onchange={(e) => save(row, { violations: (e.currentTarget as HTMLInputElement).checked ? 'Да' : 'Нет' })} />
 																<span class="text-muted-foreground">{f.label}</span>
 															</label>
-														{:else if f.edit === 'executor'}
-															<span class="text-muted-foreground">{f.label}:</span>{' '}
-															<span class='text-sm'>{(row.assignees ?? []).join(', ') || '—'}</span>
-															<select class="h-8 min-w-44 rounded-md border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring" disabled={isLocked(row)} value={row.executor ?? ''} onchange={(e) => save(row, { executor: (e.currentTarget as HTMLSelectElement).value || null })}>
-																<option value="">—</option>
-																{#each row.executor_options ?? [] as n (n)}
-																	<option value={n}>{n}</option>
-																{/each}
-															</select>
 														{:else if f.edit === 'work'}
 															<span class="text-muted-foreground">{f.label}:</span>{' '}
 															<select class="h-8 min-w-44 rounded-md border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring" disabled={isLocked(row)} value={row.task_report ?? ''} onchange={(e) => save(row, { task_report: (e.currentTarget as HTMLSelectElement).value || null })}>

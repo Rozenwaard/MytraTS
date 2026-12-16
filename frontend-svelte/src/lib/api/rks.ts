@@ -114,9 +114,32 @@ export async function fetchRksConsumers(limit = 100, offset = 0): Promise<{ tota
 	return res.json();
 }
 
-export async function fetchRksExecution(): Promise<{ rows: RksTask[] }> {
-	const res = await fetch('/api/rks/execution', { credentials: 'include' });
+export async function fetchRksExecution(query?: { reestr?: string }): Promise<{ rows: RksTask[] }> {
+	const params = new URLSearchParams();
+	if (query?.reestr) params.set('reestr', query.reestr);
+	const suffix = params.toString() ? `?${params.toString()}` : '';
+	const res = await fetch(`/api/rks/execution${suffix}`, { credentials: 'include' });
 	if (!res.ok) throw new Error('Не удалось получить список');
+	return res.json();
+}
+
+export type RksReestrListResponse = {
+	reestrs: string[];
+	meta: Record<
+		string,
+		{
+			task_report?: string | null;
+			customer?: string | null;
+			assignee?: string | null;
+			reestr_date?: string | null;
+			count?: number;
+		}
+	>;
+};
+
+export async function fetchRksReestrList(): Promise<RksReestrListResponse> {
+	const res = await fetch('/api/rks/reestr-list', { credentials: 'include' });
+	if (!res.ok) throw new Error('Не удалось получить список реестров');
 	return res.json();
 }
 

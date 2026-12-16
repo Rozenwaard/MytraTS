@@ -119,6 +119,7 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
     fl_yul = (qp.get("fl_yul") or "").strip()
     done_from = (qp.get("done_from") or "").strip()
     done_to = (qp.get("done_to") or "").strip()
+    reestr_filter = (qp.get("reestr") or "").strip()
     sort = (qp.get("sort") or "id").strip()
     desc = (qp.get("dir") or "asc").lower() == "desc"
 
@@ -177,6 +178,9 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
     if done_to:
         where.append(f"NULLIF({latest_done_sql}, '') IS NOT NULL AND {latest_done_sql} <= :done_to")
         params["done_to"] = done_to
+    if reestr_filter:
+        where.append("reestr_number = :reestr")
+        params["reestr"] = reestr_filter
 
     where_sql = (" WHERE " + " AND ".join(where)) if where else ""
     sort_columns = {
@@ -308,6 +312,40 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
             "tags": sorted(tags),
         },
     }, ensure_ascii=False),
+                    media_type="application/json")
+
+
+@get("/owntask/execution/reestr-list", guards=[require_auth])
+async def api_own_reestr_list(request: Request, db_session: AsyncSession) -> Response:
+    user = await _require_admin(request, db_session)
+    where = ["reestr_number IS NOT NULL", "TRIM(reestr_number) <> ''", "reestr_number <> 'Отклонён'"]
+    params: dict = {}
+    role = getattr(user, "effective_role", None)
+    if role not in ADMIN_ROLES:
+        if not getattr(user, "dept", None):
+            where.append("1=0")
+        else:
+            where.append("TRIM(department) LIKE :dept_prefix")
+            params["dept_prefix"] = f"{_dept_key(user.dept).capitalize()}%"
+    async with sand_session_factory() as sand_session:
+        rows = (await sand_session.execute(text(
+            "SELECT reestr_number, MIN(work_type) AS work_type, MIN(customer) AS customer, "
+            "MIN(assignee) AS assignee, MIN(reestr_date) AS reestr_date, COUNT(*) AS count "
+            f"FROM owntask WHERE {' AND '.join(where)} GROUP BY reestr_number "
+            "ORDER BY CAST(substr(reestr_number, 1, instr(reestr_number, '-') - 1) AS INTEGER), "
+            "reestr_number"), params)).mappings().all()
+    reestrs = [r["reestr_number"] for r in rows]
+    meta = {
+        r["reestr_number"]: {
+            "task_report": r["work_type"],
+            "customer": r["customer"],
+            "assignee": r["assignee"],
+            "reestr_date": r["reestr_date"],
+            "count": r["count"],
+        }
+        for r in rows
+    }
+    return Response(content=json.dumps({"reestrs": reestrs, "meta": meta}, ensure_ascii=False),
                     media_type="application/json")
 
 
@@ -514,24 +552,31 @@ async def api_own_recall(request: Request, db_session: AsyncSession,
         names = ", ".join(f":t{i}" for i in range(len(allowed)))
         params = {f"t{i}": tn for i, tn in enumerate(allowed)}
         status_rows = (await sand_session.execute(text(
-            f"SELECT task_number, status FROM owntask WHERE task_number IN ({names})"), params)).mappings().all()
+            f"SELECT task_number, status, reestr_number FROM owntask WHERE task_number IN ({names})"),
+            params)).mappings().all()
         status_by_number = {r["task_number"]: (r["status"] or "") for r in status_rows}
+        reestr_by_number = {r["task_number"]: r["reestr_number"] for r in status_rows}
         reported = {r[0] for r in (await sand_session.execute(text(
             f"SELECT task_number FROM rks_mobile_reports WHERE task_number IN ({names})"), params)).all()}
-        blocked = [tn for tn in allowed
-                   if tn in reported or status_by_number.get(tn) not in ("Создано", "Назначено", "Доставлено на МП")]
+        blocked = [tn for tn in allowed if tn not in status_by_number or reestr_by_number.get(tn)]
         if blocked:
             return Response(content=json.dumps({
-                "error": "Нельзя отозвать: задание уже выполнено или по нему утверждён отчёт",
+                "error": "Нельзя отозвать: задание уже в реестре или не найдено",
                 "blocked": blocked,
             }, ensure_ascii=False), media_type="application/json", status_code=409)
-        result = await sand_session.execute(text(
-            f"UPDATE owntask SET assignee = NULL, status = 'Создано', updated_at = datetime('now') "
-            f"WHERE task_number IN ({names})"), params)
+        # Снимаем всех исполнителей сразу; отчёт (если уже есть) не теряем —
+        # сохраняем статус задания, иначе возвращаем в «Создано».
+        updated = 0
+        for tn in allowed:
+            new_status = status_by_number.get(tn) if tn in reported else "Создано"
+            result = await sand_session.execute(text(
+                "UPDATE owntask SET assignee = NULL, status = :st, updated_at = datetime('now') "
+                "WHERE task_number = :tn"), {"st": new_status, "tn": tn})
+            updated += result.rowcount or 0
         await sand_session.execute(text(
             f"DELETE FROM owntask_assignees WHERE task_number IN ({names})"), params)
         await sand_session.commit()
-    return Response(content=json.dumps({"success": True, "updated": result.rowcount}, ensure_ascii=False),
+    return Response(content=json.dumps({"success": True, "updated": updated}, ensure_ascii=False),
                     media_type="application/json")
 
 
@@ -685,7 +730,7 @@ async def api_inbound_sync(request: Request, db_session: AsyncSession) -> Respon
 
 
 own_task_router = Router("/api", route_handlers=[
-    api_own_execution, api_own_options, api_own_update, api_own_bulk_assign,
+    api_own_execution, api_own_reestr_list, api_own_options, api_own_update, api_own_bulk_assign,
     api_own_tags, api_own_add_tag, api_own_tag_tasks, api_own_recall,
     api_own_reassign, api_own_reestr, api_own_reestr_reset,
     api_inbound_status, api_inbound_import, api_inbound_sync,
