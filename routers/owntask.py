@@ -18,6 +18,7 @@ from data.config import async_session_factory, sand_session_factory
 from deps import get_current_user, require_auth
 from services.inbound import FULL_DEPT, status as inbound_status, import_new as inbound_import, sync_fields as inbound_sync
 from services.print_forms import build_registry_xlsx, build_vedomost_xlsx
+from services.reestr import max_reestr_seq, reestr_code
 
 ADMIN_ROLES = ("администратор", "специалист")
 WORKER_DEPTS = ("Всеволожское отделение", "Сертоловское отделение")
@@ -704,7 +705,6 @@ async def api_own_reestr(request: Request, db_session: AsyncSession,
     if not task_numbers:
         return Response(content=json.dumps({"error": "Не выбраны строки"}, ensure_ascii=False),
                         media_type="application/json", status_code=400)
-    year_suffix = datetime.now().strftime("%y")
     reestr_date = datetime.now().strftime("%Y-%m-%d")
     async with sand_session_factory() as sand_session:
         cols = {r[1] for r in (await sand_session.execute(text(
@@ -718,25 +718,47 @@ async def api_own_reestr(request: Request, db_session: AsyncSession,
             raise NotAuthorizedException()
         names = ", ".join(f":t{i}" for i in range(len(allowed)))
         params = {f"t{i}": tn for i, tn in enumerate(allowed)}
+        await _ensure_own_assignees(sand_session)
         rows = (await sand_session.execute(text(
             f"SELECT task_number, department, work_type, grid, assignee, reestr_number, status FROM owntask "
             f"WHERE task_number IN ({names})"), params)).mappings().all()
         eligible = [r for r in rows if r["status"] == 'Выполнено' and not r["reestr_number"]]
         skipped = len(rows) - len(eligible)
+        assignee_rows = (await sand_session.execute(text(
+            f"SELECT task_number, assignee FROM owntask_assignees WHERE task_number IN ({names}) "
+            "ORDER BY assigned_at, assignee"), params)).mappings().all()
+        assignees_by_task: dict[str, list[str]] = {}
+        for a in assignee_rows:
+            assignees_by_task.setdefault(a["task_number"], []).append(a["assignee"])
+        user_locales: dict[str, str] = {}
+        if eligible:
+            async with async_session_factory() as main_session:
+                user_rows = (await main_session.execute(text(
+                    "SELECT full_name, locale FROM users"))).mappings().all()
+                user_locales = {r["full_name"]: (r["locale"] or "") for r in user_rows}
         groups: dict = {}
         for r in eligible:
-            key = (r["department"] or "", r["work_type"] or "", r["grid"] or "")
+            tn = r["task_number"]
+            locale = ""
+            for name in assignees_by_task.get(tn, []):
+                locale = user_locales.get(name, "")
+                if locale:
+                    break
+            key = (r["department"] or "", r["work_type"] or "", r["grid"] or "", locale)
             groups.setdefault(key, []).append(r)
         existing = (await sand_session.execute(text(
-            "SELECT reestr_number FROM owntask WHERE reestr_number LIKE :p"),
-            {"p": f"%-{year_suffix}"})).all()
-        max_seq = max((int(n[0].split("-")[0]) for n in existing
-                       if n[0] and "-" in n[0] and n[0].split("-")[0].isdigit()), default=0)
+            "SELECT reestr_number FROM owntask WHERE reestr_number IS NOT NULL "
+            "AND reestr_number != 'Отклонён'"))).all()
+        existing_numbers = [n[0] for n in existing]
+        seq_by_code: dict[str, int] = {}
         reestrs = []
-        for (dept, work_type, grid), group in groups.items():
+        for (dept, work_type, grid, locale), group in groups.items():
             tns = [r["task_number"] for r in group]
-            max_seq += 1
-            rn = f"{max_seq}-{year_suffix}"
+            code = reestr_code(dept, locale)
+            if code not in seq_by_code:
+                seq_by_code[code] = max_reestr_seq(existing_numbers, code)
+            seq_by_code[code] += 1
+            rn = f"{seq_by_code[code]}-{code}"
             tn_names = ", ".join(f":rn{i}" for i in range(len(tns)))
             tn_params = {f"rn{i}": tn for i, tn in enumerate(tns)}
             await sand_session.execute(text(

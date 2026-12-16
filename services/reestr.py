@@ -17,6 +17,25 @@ DEPT_PREFIXES = {
     "Тосненское отделение": "Тс",
 }
 
+def reestr_code(dept: str | None, locale: str | None) -> str:
+    """Префикс подразделения + суффикс офиса, как в основном реестре."""
+    prefix = DEPT_PREFIXES.get((dept or "").strip(), "XX")
+    suffix = LOCALE_SUFFIXES.get((locale or "").strip(), "")
+    return f"{prefix}{suffix}"
+
+
+def max_reestr_seq(existing_numbers, code: str) -> int:
+    """Максимальный номер среди реестров с тем же кодом (1-Вс, 2-ВсВ...)."""
+    best = 0
+    for value in existing_numbers:
+        if not value or "-" not in value:
+            continue
+        first, tail = value.split("-", 1)
+        if first.isdigit() and tail == code:
+            best = max(best, int(first))
+    return best
+
+
 LOCALE_SUFFIXES = {
     "Всеволожск": "",
     "Выборг": "В",

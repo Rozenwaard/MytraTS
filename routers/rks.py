@@ -20,6 +20,7 @@ from deps import get_current_user, require_auth
 from services.rks import (PHOTOS_DIR, STATUS_ASSIGNED, STATUS_CREATED, STATUS_DONE, STATUS_SENT,
                           WORK_TYPES, ingest_rks, parse_rks, parse_rks_ulr)
 from services.print_forms import build_registry_xlsx
+from services.reestr import max_reestr_seq, reestr_code
 
 ADMIN_ROLES = ("администратор", "специалист")
 # Работники (оператор/работник) этих отделений тоже видят раздел РКС.
@@ -406,7 +407,6 @@ async def api_rks_reestr(
         return Response(content=json.dumps({"error": "Не выбраны строки"}, ensure_ascii=False),
                         media_type="application/json", status_code=400)
 
-    year_suffix = datetime.now().strftime("%y")
     reestr_date = datetime.now().strftime("%Y-%m-%d")
 
     async with sand_session_factory() as sand_session:
@@ -425,17 +425,28 @@ async def api_rks_reestr(
         key = (r.get("assignee") or "", r.get("work_type") or "")
         groups.setdefault(key, []).append(r)
 
+    users: dict = {}
+    if groups:
+        async with async_session_factory() as main_session:
+            user_rows = (await main_session.execute(text(
+                "SELECT full_name, dept, locale FROM users"))).mappings().all()
+            users = {r["full_name"]: (r["dept"], r["locale"]) for r in user_rows}
+
     reestrs = []
     async with sand_session_factory() as sand_session:
         existing = (await sand_session.execute(text(
-            "SELECT reestr_number FROM rks_task WHERE reestr_number LIKE :p AND reestr_number != 'Отклонён'"),
-            {"p": f"%-{year_suffix}"})).fetchall()
-        max_seq = max((int(n[0].split("-")[0]) for n in existing
-                       if n[0] and "-" in n[0] and n[0].split("-")[0].isdigit()), default=0)
+            "SELECT reestr_number FROM rks_task WHERE reestr_number IS NOT NULL "
+            "AND reestr_number != 'Отклонён'"))).fetchall()
+        existing_numbers = [n[0] for n in existing]
+        seq_by_code: dict[str, int] = {}
         for (assignee, work_type), group in groups.items():
             tns = [r["task_number"] for r in group]
-            max_seq += 1
-            rn = f"{max_seq}-{year_suffix}"
+            dept, locale = users.get(assignee, ("", ""))
+            code = reestr_code(dept, locale)
+            if code not in seq_by_code:
+                seq_by_code[code] = max_reestr_seq(existing_numbers, code)
+            seq_by_code[code] += 1
+            rn = f"{seq_by_code[code]}-{code}"
             display = f"{assignee or '-'} / {work_type or 'Без категории'}"
             tn_names = ", ".join(f":rn{i}" for i in range(len(tns)))
             tn_params = {f"rn{i}": tn for i, tn in enumerate(tns)}
