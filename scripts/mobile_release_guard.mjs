@@ -23,6 +23,8 @@ const calendarPage = read('frontend-svelte/src/routes/m/calendar/+page.svelte');
 const tasksPage = read('frontend-svelte/src/routes/m/tasks/+page.svelte');
 const progressHelper = read('frontend-svelte/src/lib/mobile/progress.ts');
 const doneCache = read('frontend-svelte/src/lib/mobile/doneCache.ts');
+const mobileApiServer = read('routers/rks_mobile.py');
+const seasonalMigration = read('scripts/migrate_seasonal_tariff.py');
 const cameraKt = read('frontend-svelte/android/app/src/main/java/ru/mytra/rks/CameraStreamPlugin.kt');
 
 check(
@@ -211,16 +213,29 @@ check(
 	'пересъёмка не должна блокироваться уже существующим фото и камерой под галереей'
 );
 check(
-	'Сезонное использование: бар, фото, 5 баллов, без акта, остаётся в работе',
+	'Сезонное использование: бар, фото, норматив из work_catalog, без акта, остаётся в работе',
 	newCard.includes('setSeasonal') &&
 		newCard.includes('Сезонное использование') &&
 		newCard.includes("outcome === 'seasonal'") &&
-		newCard.includes('total: 5') &&
+		newCard.includes('seasonalNorm = $state(5)') &&
+		newCard.includes('seasonalNormPlanned = $state(5)') &&
+		newCard.includes("task?.task_type === 'Плановый' ? seasonalNormPlanned : seasonalNorm") &&
+		mobileApiServer.includes("kind = 'replacement' AND detail = :detail") &&
+		mobileApiServer.includes('"seasonal_norm": seasonal_norm') &&
+		mobileApiServer.includes('"seasonal_norm_planned": seasonal_norm_planned') &&
 		newCard.includes("result: isSeasonal ? 'сезонное использование'") &&
 		newCard.includes("status: isSeasonal || isImpossible ? 'в работе' : 'выполнено'") &&
-		newCard.includes("actValue = $derived.by") &&
 		newCard.includes("if (outcome === 'seasonal') return '';"),
-	'сезонный сценарий должен давать 5 баллов, не иметь акта и оставаться в работе'
+	'сезонный норматив должен приходить из work_catalog через sync, а не быть hardcode в карточке'
+);
+check(
+	'Сезонный тариф: миграция в work_catalog',
+	seasonalMigration.includes("DETAIL = 'Сезонное использование'") &&
+		seasonalMigration.includes("kind='replacement'") &&
+		seasonalMigration.includes('NORM = 5') &&
+		seasonalMigration.includes('PLANNED = 5') &&
+		seasonalMigration.includes('INSERT INTO work_catalog'),
+	'для prod mytra.db нужна идемпотентная вставка замещающего тарифа'
 );
 check(
 	'Отчёт: только уцелевшие плашки, отменённые плашки вычищаются',

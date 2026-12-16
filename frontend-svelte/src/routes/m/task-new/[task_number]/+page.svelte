@@ -70,6 +70,8 @@
 		mkd: 1, in_operation: 1, domestic: 1, perimeter: 1, restore_account: 1, binding_incorrect: 15
 	};
 	let barNorms = $state<Record<string, number>>({ ...DEFAULT_BAR_NORMS });
+	let seasonalNorm = $state(5);
+	let seasonalNormPlanned = $state(5);
 	let baseWorks = $state<{ short: string; norm: number }[]>([]);
 	let galleryOpen = $state(false);
 	let galleryTitle = $state('');
@@ -424,9 +426,10 @@
 	const bezuchet = $derived(isMkdObj && isFl ? 34 : isFl ? 32 : 33);
 	const normCalc = $derived.by(() => {
 		if (outcome === 'seasonal') {
+			const value = task?.task_type === 'Плановый' ? seasonalNormPlanned : seasonalNorm;
 			return {
-				total: 5,
-				parts: [{ label: 'Сезонное использование (замещающий тариф)', value: 5 }]
+				total: value,
+				parts: [{ label: 'Сезонное использование (замещающий тариф)', value }]
 			};
 		}
 		const parts: { label: string; value: number }[] = [];
@@ -555,6 +558,8 @@
 				models = data.models ?? [];
 				alcor = data.alcor ?? 0;
 				barNorms = { ...DEFAULT_BAR_NORMS, ...(data.bar_norms ?? {}) };
+				seasonalNorm = data.seasonal_norm ?? 5;
+				seasonalNormPlanned = data.seasonal_norm_planned ?? seasonalNorm;
 				baseWorks = data.base_works ?? [];
 				workers = data.workers ?? [];
 				task = data.tasks.find((t) => t.task_number === taskNumber) ?? null;
@@ -575,6 +580,8 @@
 			models = data.models ?? [];
 			alcor = data.alcor ?? 0;
 			barNorms = { ...DEFAULT_BAR_NORMS, ...(data.bar_norms ?? {}) };
+			seasonalNorm = data.seasonal_norm ?? 5;
+			seasonalNormPlanned = data.seasonal_norm_planned ?? seasonalNorm;
 			baseWorks = data.base_works ?? [];
 			workers = data.workers ?? [];
 			const t = data.tasks.find((x) => x.task_number === taskNumber) ?? null;
@@ -1405,7 +1412,7 @@
 			<div class="flex h-14 items-center gap-2 rounded-lg border border-violet-300 bg-violet-50 text-slate-900 px-3" transition:slide={{ duration: 180 }}>
 				<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (outcome = 'none')}><NotebookPen class="size-5" /></button>
 				<span class="flex-1 whitespace-nowrap text-left text-[16px] font-semibold">Сезонное использование</span>
-				<span class="shrink-0 text-xs text-muted-foreground">5 баллов</span>
+				<span class="shrink-0 text-xs text-muted-foreground">{normTotal} баллов</span>
 			</div>
 		{/if}
 

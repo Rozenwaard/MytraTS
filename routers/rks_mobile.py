@@ -426,6 +426,19 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
         "binding_incorrect": bar_norm_by_id.get(36, 15),
     }
 
+    # Замещающий тариф «Сезонное использование» — из work_catalog, с безопасным
+    # фолбэком 5 для устройств, пока миграция на прод ещё не применена.
+    seasonal_row = (await db_session.execute(text(
+        "SELECT norm, planned FROM work_catalog "
+        "WHERE kind = 'replacement' AND detail = :detail "
+        "AND (customer = 'РЛЭ' OR customer IS NULL) "
+        "ORDER BY CASE WHEN customer = 'РЛЭ' THEN 0 ELSE 1 END, id LIMIT 1"),
+        {"detail": "Сезонное использование"})).mappings().first()
+    seasonal_norm = (seasonal_row["norm"] if seasonal_row and seasonal_row["norm"] is not None else 5)
+    seasonal_norm_planned = (
+        seasonal_row["planned"] if seasonal_row and seasonal_row["planned"] is not None else seasonal_norm
+    )
+
     model_rows = (await db_session.execute(text(
         "SELECT meter_model, phase FROM meter_model_phase ORDER BY meter_model"))).mappings().all()
     models = [{"model": r["meter_model"], "phase": r["phase"]} for r in model_rows]
@@ -494,6 +507,7 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
     return Response(content=json.dumps(
         {"tasks": tasks, "dicts": dicts, "alcor": alcor,
          "models": models, "workers": workers, "bar_norms": bar_norms,
+         "seasonal_norm": seasonal_norm, "seasonal_norm_planned": seasonal_norm_planned,
          "base_works": [{"short": k, "norm": v} for k, v in base_by_short.items()]},
         ensure_ascii=False),
         media_type="application/json")

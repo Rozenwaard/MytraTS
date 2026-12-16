@@ -67,6 +67,8 @@ export interface SyncResponse {
 	models: { model: string; phase: string }[];
 	workers?: MobileWorker[];
 	bar_norms?: Record<string, number>;
+	seasonal_norm?: number;
+	seasonal_norm_planned?: number;
 	base_works: { short: string; norm: number }[];
 }
 

@@ -299,6 +299,12 @@ sudo chmod 644 /opt/mytra/apk_data/mytrago.apk
 sudo -u mytra python3 /opt/mytra/scripts/migrate_mobile_for_prod.py /opt/mytra/sand.db
 ```
 
+Для сезонного замещающего тарифа в операционной БД (идемпотентно):
+
+```bash
+sudo -u mytra python3 /opt/mytra/scripts/migrate_seasonal_tariff.py /opt/mytra/mytra.db
+```
+
 Она идемпотентно добавляет `owntask.meter_high`, `rks_mobile_reports.meter_high`
 и `rks_mobile_reports.instrumental_conclusion`; без неё запись отчёта по ИП упадёт.
 
