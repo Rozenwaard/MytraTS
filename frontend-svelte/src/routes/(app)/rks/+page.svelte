@@ -1,35 +1,71 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '$lib/components/ui/card';
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
 	import { toast } from '$lib/store/toast.svelte';
-	import { uploadRks, type RksUploadResult } from '$lib/api/rks';
+	import {
+		fetchRksUploads,
+		rksExportUrl,
+		uploadRksNew,
+		type RksUploadBatch,
+		type RksUploadNewResult
+	} from '$lib/api/rks';
 
-	let taskType = $state('Внеплановый');
+	let flYul = $state<'ФЛ' | 'ЮЛ'>('ФЛ');
 	let file = $state<File | null>(null);
-	let ulrFile = $state<File | null>(null);
+	let requestNumber = $state('');
+	let letterNumber = $state('');
+	let workType = $state('Проверка');
 	let uploading = $state(false);
-	let result = $state<RksUploadResult | null>(null);
+	let result = $state<RksUploadNewResult | null>(null);
+	let history = $state<RksUploadBatch[]>([]);
+	let historyLoading = $state(false);
+
+	async function loadHistory() {
+		historyLoading = true;
+		try {
+			history = (await fetchRksUploads()).items;
+		} catch {
+			/* история не критична для загрузки */
+		} finally {
+			historyLoading = false;
+		}
+	}
+
+	onMount(() => {
+		void loadHistory();
+	});
 
 	function onFileChange(e: Event) {
 		const input = e.currentTarget as HTMLInputElement;
 		file = input.files?.[0] ?? null;
 	}
 
-	function onUlrFileChange(e: Event) {
-		const input = e.currentTarget as HTMLInputElement;
-		ulrFile = input.files?.[0] ?? null;
+	function setFormat(value: 'ФЛ' | 'ЮЛ') {
+		if (flYul === value) return;
+		flYul = value;
+		file = null;
 	}
 
 	async function submit() {
-		if (!file || !taskType) return;
+		if (!file || !letterNumber.trim()) return;
+		if (!workType) return;
 		uploading = true;
 		result = null;
 		try {
-			result = await uploadRks(file, ulrFile, taskType);
-			toast(`Загружено: ${result.stats.tasks} заданий, ${result.stats.consumers} потребителей`);
+			result = await uploadRksNew({
+				file,
+				fl_yul: flYul,
+				request_number: requestNumber.trim(),
+				letter_number: letterNumber.trim(),
+				work_type: workType
+			});
+			toast(`Загружено: ${result.rows_imported}, пропущено: ${result.rows_skipped}`);
 			file = null;
-			ulrFile = null;
+			requestNumber = '';
+			letterNumber = '';
+			await loadHistory();
 		} catch (e) {
 			toast(e instanceof Error ? e.message : 'Ошибка загрузки');
 		} finally {
@@ -39,71 +75,139 @@
 </script>
 
 <div class="h-full overflow-auto p-4">
-	<div class="mx-auto max-w-2xl space-y-4">
+	<div class="mx-auto max-w-4xl space-y-4">
 		<Card>
 			<CardHeader>
-				<CardTitle>Регистрация РКС</CardTitle>
+				<CardTitle>Регистрация заявок РКС</CardTitle>
 				<CardDescription>
-					Загрузка файла заданий РКС.xlsx (+ опционально РКС УЛР.xlsx для сопоставления дат). Тип поручения — из формы.
+					<p>Один файл — одна заявка.</p>
+					<p><b>ФЛ:</b> Наименование потребителя → Лицевой счет → Прибор учета → Адрес энергоснабжаемого объекта → Телефон → Задание.</p>
+					<p><b>ЮЛ:</b> № п/п → Вид услуги → № Договора → Адрес объекта → Наименование организации/ → Номер телефона/ Email → Точка присоединения → Тип прибора учета/ТТ/Трансформаторов напряжения/АВ → № ПУ → Примечания.</p>
+					<p>Формат определяется по заголовкам; выбранный переключатель должен совпадать с файлом. После загрузки задания попадают в общий список РКС со статусом «Создано».</p>
 				</CardDescription>
 			</CardHeader>
 			<CardContent class="space-y-4">
-				<div class="space-y-1.5">
-					<span class="text-sm font-medium">Тип поручения</span>
-					<div class="flex items-center gap-4 pt-1">
-						<label class="flex items-center gap-1.5 text-sm">
-							<input
-								type="checkbox"
-								class="size-4 cursor-pointer accent-primary"
-								checked={taskType === 'Плановый'}
-								onchange={() => (taskType = taskType === 'Плановый' ? '' : 'Плановый')}
-							/>
-							Плановый
-						</label>
-						<label class="flex items-center gap-1.5 text-sm">
-							<input
-								type="checkbox"
-								class="size-4 cursor-pointer accent-primary"
-								checked={taskType === 'Внеплановый'}
-								onchange={() => (taskType = taskType === 'Внеплановый' ? '' : 'Внеплановый')}
-							/>
-							Внеплановый
-						</label>
+				<div class="flex flex-wrap items-center gap-4">
+					<div class="inline-flex rounded-lg border p-1">
+						{#each ['ФЛ', 'ЮЛ'] as fmt (fmt)}
+							<button
+								type="button"
+								class="rounded-md px-5 py-2 text-sm font-semibold transition-colors {flYul === fmt
+									? 'bg-primary text-primary-foreground'
+									: 'text-muted-foreground hover:text-foreground'}"
+								onclick={() => setFormat(fmt as 'ФЛ' | 'ЮЛ')}
+							>
+								{fmt}
+							</button>
+						{/each}
+					</div>
+					<div class="flex flex-wrap items-center gap-2">
+						<span class="text-sm font-medium">Вид работ:</span>
+						{#each ['Проверка', 'Инструментальная проверка'] as wt (wt)}
+							<button
+								type="button"
+								class="rounded-lg border px-3 py-2 text-sm font-medium {workType === wt
+									? 'border-primary bg-primary text-primary-foreground'
+									: 'bg-background'}"
+								onclick={() => (workType = wt)}
+							>
+								{wt}
+							</button>
+						{/each}
 					</div>
 				</div>
 
-				<div class="space-y-1.5">
-					<label class="text-sm font-medium" for="rks-file">Файл РКС (.xlsx)</label>
-					<Input id="rks-file" type="file" accept=".xlsx" disabled={uploading} onchange={onFileChange} />
+				<div class="grid gap-3 sm:grid-cols-2">
+					<div class="space-y-1.5">
+						<label class="text-sm font-medium" for="rks-request-number">№ заявки РКС (необязательно)</label>
+						<Input id="rks-request-number" bind:value={requestNumber} placeholder="Номер заявки" disabled={uploading} />
+					</div>
+					<div class="space-y-1.5">
+						<label class="text-sm font-medium" for="rks-letter-number">Исх. № письма РКС → РЛЭ</label>
+						<Input id="rks-letter-number" bind:value={letterNumber} placeholder="Исходящий номер" disabled={uploading} />
+					</div>
 				</div>
 
-				<div class="space-y-1.5">
-					<label class="text-sm font-medium" for="rks-ulr-file">Файл РКС УЛР (.xlsx, опционально)</label>
-					<Input id="rks-ulr-file" type="file" accept=".xlsx" disabled={uploading} onchange={onUlrFileChange} />
+				<div class="flex items-end gap-2">
+					<div class="min-w-0 flex-1 space-y-1.5">
+						<label class="text-sm font-medium" for="rks-new-file">Файл заявок {flYul} (.xlsx)</label>
+						<Input id="rks-new-file" type="file" accept=".xlsx" disabled={uploading} onchange={onFileChange} />
+					</div>
+					<Button class="h-9" onclick={submit} disabled={uploading || !file || !letterNumber.trim()}>
+						{uploading ? 'Загружаем…' : 'Загрузить'}
+					</Button>
 				</div>
-
-				<Button onclick={submit} disabled={uploading || !file || !taskType}>
-					{uploading ? 'Загружаем…' : 'Загрузить'}
-				</Button>
 			</CardContent>
 		</Card>
 
 		{#if result}
 			<Card>
 				<CardHeader>
-					<CardTitle>Результат</CardTitle>
-					<CardDescription>
-						Заданий: {result.stats.tasks}, потребителей: {result.stats.consumers}, точек: {result.stats.points}
-					</CardDescription>
+					<CardTitle>Результат загрузки</CardTitle>
+					<CardDescription>Пакет № {result.upload_id}</CardDescription>
 				</CardHeader>
-				<CardContent>
-					<ul class="space-y-1 text-sm">
-						<li>Сопоставлено по коду: {result.stats.matched_code}</li>
-						<li>Сопоставлено по адресу: {result.stats.matched_address}</li>
-						<li>Не сопоставлено: {result.stats.unmatched}</li>
-					</ul>
+				<CardContent class="space-y-2 text-sm">
+					<div>Загружено: {result.rows_imported}</div>
+					<div>Пропущено: {result.rows_skipped}</div>
+					{#if result.errors.length}
+						<div class="rounded-md border border-amber-200 bg-amber-50 p-3 text-amber-900">
+							<div class="mb-1 font-medium">Замечания по строкам</div>
+							{#each result.errors as err, i (i)}
+								<div>Строка {err.row ?? '—'}: {err.error}</div>
+							{/each}
+						</div>
+					{/if}
 				</CardContent>
 			</Card>
 		{/if}
+
+		<Card>
+			<CardHeader>
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<div>
+						<CardTitle>История загрузок</CardTitle>
+						<CardDescription>Здесь видно, что и когда было загружено; экспорт — только выполненные работы.</CardDescription>
+					</div>
+				</div>
+			</CardHeader>
+			<CardContent>
+				{#if historyLoading}
+					<div class="text-sm text-muted-foreground">Загрузка…</div>
+				{:else if history.length === 0}
+					<div class="text-sm text-muted-foreground">Загрузок пока нет</div>
+				{:else}
+					<div class="overflow-x-auto">
+						<table class="w-full text-sm">
+							<thead>
+								<tr class="border-b text-left text-muted-foreground">
+									<th class="py-2 pr-3">Дата</th>
+									<th class="py-2 pr-3">Формат</th>
+									<th class="py-2 pr-3">Заявка</th>
+									<th class="py-2 pr-3">Письмо</th>
+									<th class="py-2 pr-3">Файл</th>
+									<th class="py-2 pr-3">Строки</th>
+									<th class="py-2"></th>
+								</tr>
+							</thead>
+							<tbody>
+								{#each history as item (item.id)}
+									<tr class="border-b align-top">
+										<td class="py-2 pr-3 whitespace-nowrap">{item.created_at ?? '—'}</td>
+										<td class="py-2 pr-3">{item.source_format ?? '—'}</td>
+										<td class="py-2 pr-3">{item.request_number ?? '—'}</td>
+										<td class="py-2 pr-3">{item.letter_number ?? '—'}</td>
+										<td class="max-w-64 truncate py-2 pr-3" title={item.source_filename ?? ''}>{item.source_filename ?? '—'}</td>
+										<td class="py-2 pr-3 whitespace-nowrap">{item.rows_imported ?? 0} / {item.rows_total ?? 0}</td>
+										<td class="py-2 whitespace-nowrap">
+											<a class="text-primary underline" href={rksExportUrl(item.id)}>Excel</a>
+										</td>
+									</tr>
+								{/each}
+							</tbody>
+						</table>
+					</div>
+				{/if}
+			</CardContent>
+		</Card>
 	</div>
 </div>

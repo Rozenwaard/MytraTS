@@ -41,7 +41,7 @@ export interface User {
 	full_name: string;
 	dept: string;
 	locale: string | null;
-	position: string;
-	staff_id: string;
-	role: 'администратор' | 'специалист' | 'менеджер' | 'оператор' | 'работник';
+	position: string | null;
+	staff_id: string | null;
+	role: 'администратор' | 'специалист' | 'менеджер' | 'оператор' | 'работник' | 'заказчик';
 }

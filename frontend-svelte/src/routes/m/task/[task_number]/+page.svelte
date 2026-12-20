@@ -1125,6 +1125,11 @@
 			<div class="mb-3">
 				<div class="text-base font-semibold">{task.subscriber_name ?? '—'}</div>
 				<div class="text-sm text-muted-foreground">{task.address ?? '—'}</div>
+				{#if task.task_text}
+					<div class="mt-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-sm font-medium text-slate-900">
+						{task.task_text}
+					</div>
+				{/if}
 				{#if task.energy_object_code}
 					<div class="mt-1 text-base font-medium text-muted-foreground">№ ЭО: {task.energy_object_code}</div>
 				{/if}
@@ -1210,6 +1215,11 @@
 			<div class="mb-3">
 				<div class="text-base font-semibold">{task.subscriber_name ?? '—'}</div>
 				<div class="text-sm text-muted-foreground">{task.address ?? '—'}</div>
+				{#if task.task_text}
+					<div class="mt-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-sm font-medium text-slate-900">
+						{task.task_text}
+					</div>
+				{/if}
 				{#if task.energy_object_code}
 					<div class="mt-1 text-base font-medium text-muted-foreground">№ ЭО: {task.energy_object_code}</div>
 				{/if}

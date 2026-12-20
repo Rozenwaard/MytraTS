@@ -29,12 +29,14 @@ from routers.story import story_router
 from routers.tickets import tickets_router
 from routers.ulr import ulr_router
 from routers.rks import rks_router
+from routers.rks_uploads import rks_uploads_router
 from routers.rks_mobile import mobile_router
 from routers.owntask import own_task_router
 from routers.mytrago_update import mytrago_update_router
 from routers.maps import maps_router
 from routers.upload import upload_router
 from routers.users import users_router
+from middleware import CustomerAccessMiddleware
 
 load_dotenv()
 session_config = CookieBackendConfig(secret=SECRET_KEY.encode())
@@ -68,13 +70,14 @@ app = Litestar(
         help_router,
         ulr_router,
         rks_router,
+        rks_uploads_router,
         own_task_router,
         mobile_router,
         mytrago_update_router,
         maps_router,
     ],
     plugins=[sqlalchemy_plugin],
-    middleware=[session_config.middleware],
+    middleware=[session_config.middleware, CustomerAccessMiddleware],
     cors_config=cors_config,
     compression_config=CompressionConfig(backend="gzip"),
     exception_handlers={NotFoundException: lambda r, e: Response(content=json.dumps({"error": "Not found"}), media_type="application/json", status_code=404)},

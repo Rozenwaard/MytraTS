@@ -4,32 +4,21 @@
 «188340 Ленинградская обл.» / «обл. Ленинградская» / «г. Санкт-Петербург»
 в начале. Остаётся: «Гатчинский р-н, д. …», «пос. …», «ул. …».
 
+Правила: docs/АДРЕСА-И-РАЙОНЫ.md.
+
 Run: python scripts/normalize_inbound_addresses.py [--dry]
 """
-import re
 import sqlite3
 import sys
 from pathlib import Path
 
-DB = Path(__file__).resolve().parent.parent / 'inbound.db'
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
-INDEX_RE = re.compile(r'^\s*\d{6}\b\s*,?\s*')
-REGION_RE = re.compile(
-    r'^(?:Ленинградская\s+(?:обл\.?|область)|обл\.?\s*Ленинградская'
-    r'|г\.?\s*Санкт-Петербург|Санкт-Петербург|СПб|ЛО)\s*$',
-    re.IGNORECASE,
-)
+from services.addresses import shorten_address  # noqa: E402
 
-
-def normalize(addr: str | None) -> str:
-    if not addr:
-        return addr or ''
-    parts = [p.strip() for p in addr.split(',')]
-    if parts:
-        parts[0] = INDEX_RE.sub('', parts[0]).strip()
-    while parts and (not parts[0] or REGION_RE.match(parts[0])):
-        parts.pop(0)
-    return ', '.join(p for p in parts if p)
+DB = ROOT / 'inbound.db'
 
 
 def main() -> None:
@@ -41,7 +30,7 @@ def main() -> None:
         "WHERE address IS NOT NULL AND TRIM(address) <> ''").fetchall()
     changed = 0
     for r in rows:
-        new = normalize(r['address'])
+        new = shorten_address(r['address'])
         if new != r['address']:
             changed += 1
             if not dry:

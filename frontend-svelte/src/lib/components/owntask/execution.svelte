@@ -45,7 +45,7 @@
 		{ key: 'customer', header: 'Заказчик', width: 'w-[50px]' },
 		{ key: 'work_type_in_task', header: 'Поручение', width: 'w-[122px]' },
 		{ key: 'due_date', header: 'Завершить', width: 'w-[74px]' },
-		{ key: 'personal_account', header: 'Номер ТУ', width: 'w-[90px]' },
+		{ key: 'personal_account', header: 'Номер ЭО', width: 'w-[90px]' },
 		{ key: 'address', header: 'Адрес', width: 'w-[270px]' },
 		{ key: 'executor', header: 'Исполнитель', width: 'w-40' },
 		{ key: 'status', header: 'Статус задания', width: 'w-[90px]' },
@@ -67,6 +67,7 @@
 				{ key: 'task_number', label: 'Номер задания' },
 				{ key: 'created_at', label: 'Создано' },
 				{ key: 'visit_reason', label: 'Основание' },
+				{ key: 'grid', label: 'Сеть' },
 				{ key: 'task_type', label: 'Вид задания' },
 				{ key: 'tag', label: 'Тэг' }
 			]
@@ -76,9 +77,7 @@
 			fields: [
 				{ key: 'subscriber_name', label: 'Потребитель' },
 				{ key: 'subscriber_type', label: 'Тип потребителя' },
-				{ key: 'service_object_type', label: 'Объект' },
-				{ key: 'personal_account', label: 'Номер ЭО' },
-				{ key: 'grid', label: 'Сеть' }
+				{ key: 'service_object_type', label: 'Объект' }
 			]
 		},
 		{
@@ -95,7 +94,7 @@
 			title: 'Исполнение',
 			fields: [
 				{ key: 'done_day', label: 'Дата работ' },
-				{ key: 'task_report', label: 'Вид работ' },
+				{ key: 'task_report', label: 'Вид работ в отчёте' },
 				{ key: 'violations', label: 'Составлен акт БУ' },
 				{ key: 'co_executor', label: 'Соисполнитель' }
 			]

@@ -67,7 +67,7 @@
 		role: 'оператор' as string,
 		executor_name: ''
 	});
-	const ROLES = ['администратор', 'специалист', 'менеджер', 'оператор', 'работник'];
+	const ROLES = ['администратор', 'специалист', 'менеджер', 'оператор', 'работник', 'заказчик'];
 
 	const deptOptions = $derived([...new Set(users.map((u) => u.dept).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru')));
 	const localeOptions = $derived([...new Set(users.map((u) => u.locale).filter((v): v is string => !!v))].sort((a, b) => a.localeCompare(b, 'ru')));
@@ -232,7 +232,7 @@
 				dept: createForm.dept.trim(),
 				locale: createForm.locale.trim(),
 				position: createForm.position.trim(),
-				role: (createForm.role as 'администратор' | 'специалист' | 'менеджер' | 'оператор' | 'работник') || null,
+				role: (createForm.role as 'администратор' | 'специалист' | 'менеджер' | 'оператор' | 'работник' | 'заказчик') || null,
 				executor_name: createForm.executor_name.trim()
 			});
 			tempPasswordUser = createForm.full_name.trim();

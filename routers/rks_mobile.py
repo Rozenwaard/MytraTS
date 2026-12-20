@@ -26,6 +26,7 @@ from deps import get_current_user, require_auth
 from services.rks import (ALCOR_TITLE, DICT_KINDS, PHOTOS_DIR, STATUS_ASSIGNED,
                           STATUS_CREATED, STATUS_DONE, STATUS_IN_WORK, STATUS_MP,
                           STATUS_SENT, resolve_short)
+from services.rks_uploads import ensure_rks_upload_schema
 
 ADMIN_ROLES = ("администратор", "специалист")
 FIELD_WORKER_POSITIONS = ("Инженер 1 категории", "Инженер 2 категории", "Контролёр")
@@ -41,7 +42,7 @@ REPORT_FIELDS = [
     "readings_impossible", "meter_high", "instrumental_conclusion",
     "instrumental_violation", "instrumental_violation_type", "instrumental_phase",
     "instrumental_coefficient",
-    "seals", "last_verification_date", "meter_ownership", "meter_model", "meter_type",
+    "seals", "last_verification_date", "mpi", "meter_ownership", "meter_model", "meter_type",
     "has_current_transformer", "has_voltage_transformer", "violations", "violation_type", "acts",
     "done_day", "co_executor", "task_report", "lat", "lng", "h3_res12", "satellites", "is_mock", "comment",
     "additional_works", "contract", "result", "seal_place", "seal_type", "seal_number",
@@ -82,6 +83,18 @@ def _now() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
+def _parse_tags(raw) -> list[str]:
+    if not raw:
+        return []
+    try:
+        tags = json.loads(raw) if isinstance(raw, str) else raw
+    except Exception:
+        tags = str(raw)
+    if not isinstance(tags, list):
+        tags = str(tags).split(",")
+    return [str(tag).strip() for tag in tags if str(tag).strip()]
+
+
 def _phase_key(value) -> str | None:
     """'3' / '3,00' / '3ф' → '3ф', '1' → '1ф'; иначе None."""
     if value is None:
@@ -103,6 +116,7 @@ async def _ensure_report_columns(sand_session) -> None:
     added = False
     new_columns = {
         "final_photos": "TEXT",
+        "mpi": "TEXT",
         "instrumental_violation": "TEXT",
         "instrumental_violation_type": "TEXT",
         "instrumental_phase": "TEXT",
@@ -310,6 +324,7 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
         if auth is None:
             return Response(content=json.dumps({"error": "Не авторизовано"}, ensure_ascii=False),
                             media_type="application/json", status_code=401)
+        await ensure_rks_upload_schema(sand_session)
         full_name = auth["user"]["full_name"]
         position = (auth["user"].get("position") or "").strip()
         dept = (auth["user"].get("dept") or "").strip()
@@ -451,7 +466,8 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
         return _phase_key(row["phase"]) or model_phase.get((row["meter_model"] or "").strip().lower())
 
     tasks = [{
-        "task_number": r["task_number"], "task_source": "rks", "work_type": r["work_type"], "customer": "РЛЭ",
+        "task_number": r["task_number"], "task_source": "rks", "work_type": r["work_type"],
+        "customer": r["customer"] or "РЛЭ",
         "task_type": r["task_type"], "phase": task_phase(r),
         "due_date": r["due_date"], "status": r["status"],
         "subscriber_name": r["consumer_name"], "address": r["address"],
@@ -464,7 +480,8 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
         "contract_number": r["contract_number"], "energy_object_code": r["energy_object_code"], "fl_yul": r["fl_yul"], "phone": r["phone"],
         "last_result": r["last_result"], "nedopusk_count": r["nedopusk_count"],
         "letter_number": r["letter_number"], "note": r["note"],
-        "tags": [],
+        "task_text": r["task_text"] if "task_text" in r else None,
+        "tags": _parse_tags(r["tag"] if "tag" in r else None),
         "norm": base_by_short.get(resolve_short(r["work_type"], r["task_type"], task_phase(r)), 0),
     } for r in rows]
 

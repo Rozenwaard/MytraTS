@@ -15,7 +15,7 @@ export const TOP_NAV: NavItem[] = [
 	{ href: '/archive', label: 'Архив' },
 	{ href: '/admin', label: 'Админ' },
 	{ href: '/help', label: 'Помощь' },
-	{ href: '/rks/execution', label: 'РКС' },
+	{ href: '/rks', label: 'РКС' },
 	{ href: '/mytrago', label: 'MytraGo' }
 ];
 

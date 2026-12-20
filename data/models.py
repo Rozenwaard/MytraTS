@@ -2,7 +2,7 @@ from typing import Optional
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy import Float, Text, Integer, LargeBinary
 
-ROLES = ("администратор", "специалист", "менеджер", "оператор", "работник")
+ROLES = ("администратор", "специалист", "менеджер", "оператор", "работник", "заказчик")
 FIELD_ROLES = ("оператор", "работник")
 ADMIN_ROLES = ("администратор", "специалист")
 
@@ -369,8 +369,8 @@ class User(Base):
     full_name: Mapped[str] = mapped_column(Text)
     dept: Mapped[str] = mapped_column(Text)
     locale: Mapped[Optional[str]] = mapped_column(Text)
-    position: Mapped[str] = mapped_column(Text)
-    staff_id: Mapped[str] = mapped_column(Text)
+    position: Mapped[Optional[str]] = mapped_column(Text)
+    staff_id: Mapped[Optional[str]] = mapped_column(Text)
     password_hash: Mapped[Optional[str]] = mapped_column(Text)
     temp_password_hash: Mapped[Optional[str]] = mapped_column(Text)  # одноразовый пароль (A3)
     last_seen: Mapped[str] = mapped_column(Text)

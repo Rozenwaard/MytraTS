@@ -31,6 +31,12 @@ export type RksTask = {
 	task_type: string | null;
 	work_type_in_task: string | null;
 	created_at: string | null;
+	task_text?: string | null;
+	request_number?: string | null;
+	upload_id?: number | null;
+	upload_created_at?: string | null;
+	planned_at?: string | null;
+	planned_end?: string | null;
 	due_date: string | null;
 	customer: string | null;
 	visit_reason: string | null;
@@ -41,6 +47,7 @@ export type RksTask = {
 	personal_account: string | null;
 	service_object_type: string | null;
 	subscriber_name: string | null;
+	phone: string | null;
 	address: string | null;
 	admin_district: string | null;
 	h3_res12: string | null;
@@ -51,6 +58,7 @@ export type RksTask = {
 	meter_serial_number: string | null;
 	violations: string | null;
 	meter_type: string | null;
+	mpi: string | null;
 	has_current_transformer: string | null;
 	meter_status: string | null;
 	executor: string | null;
@@ -89,6 +97,69 @@ export function assignmentLabel(value: string | null | undefined): string {
 	return ASSIGNMENT_LABELS[value] ?? value;
 }
 
+export type RksUploadNewResult = {
+	success: boolean;
+	upload_id: number;
+	rows_imported: number;
+	rows_skipped: number;
+	errors: { row?: number; error: string }[];
+};
+
+export type RksUploadBatch = {
+	id: number;
+	created_at: string | null;
+	created_by: number | null;
+	source_format: string | null;
+	source_filename: string | null;
+	request_number: string | null;
+	letter_number: string | null;
+	work_type: string | null;
+	customer: string | null;
+	grid: string | null;
+	rows_total: number | null;
+	rows_imported: number | null;
+	rows_skipped: number | null;
+	errors: { row?: number; error: string }[];
+};
+
+export async function uploadRksNew(form: {
+	file: File;
+	fl_yul: 'ФЛ' | 'ЮЛ';
+	request_number: string;
+	letter_number: string;
+	work_type?: string;
+}): Promise<RksUploadNewResult> {
+	const body = new FormData();
+	body.append('file', form.file);
+	body.append('fl_yul', form.fl_yul);
+	body.append('request_number', form.request_number);
+	body.append('letter_number', form.letter_number);
+	if (form.work_type) body.append('work_type', form.work_type);
+	const res = await fetch('/api/rks/uploads', { method: 'POST', credentials: 'include', body });
+	if (!res.ok) {
+		const payload = (await res.json().catch(() => ({}))) as {
+			error?: string;
+			errors?: { row?: number; error: string }[];
+		};
+		throw new Error(payload.error ?? 'Ошибка загрузки');
+	}
+	return res.json();
+}
+
+export async function fetchRksUploads(limit = 50): Promise<{ items: RksUploadBatch[] }> {
+	const res = await fetch(`/api/rks/uploads?limit=${limit}`, { credentials: 'include' });
+	if (!res.ok) throw new Error('Не удалось получить историю загрузок');
+	return res.json();
+}
+
+export function rksExportUrl(uploadId?: number | null): string {
+	return uploadId ? `/api/rks/uploads/export?upload_id=${uploadId}` : '/api/rks/uploads/export';
+}
+
+export function rksReadingsUrl(): string {
+	return '/api/rks/uploads/readings';
+}
+
 export async function uploadRks(file: File, ulrFile: File | null, taskType: string): Promise<RksUploadResult> {
 	const form = new FormData();
 	form.append('file', file);
@@ -120,6 +191,83 @@ export async function fetchRksExecution(query?: { reestr?: string }): Promise<{ 
 	const suffix = params.toString() ? `?${params.toString()}` : '';
 	const res = await fetch(`/api/rks/execution${suffix}`, { credentials: 'include' });
 	if (!res.ok) throw new Error('Не удалось получить список');
+	return res.json();
+}
+
+export type RksTimeSlot = {
+	start: string;
+	end: string;
+	available: boolean;
+};
+
+export type RksTimeSlots = {
+	task_number: string;
+	date: string;
+	work_type: string | null;
+	duration_hours: number;
+	assignees: string[];
+	planned_at: string | null;
+	planned_end: string | null;
+	slots: RksTimeSlot[];
+};
+
+export async function fetchRksTimeSlots(
+	taskNumber: string,
+	date: string,
+	executors?: string[]
+): Promise<RksTimeSlots> {
+	const params = new URLSearchParams({ task_number: taskNumber, date });
+	if (executors?.length) params.set('executors', executors.join(','));
+	const res = await fetch(`/api/rks/execution/time-slots?${params.toString()}`, {
+		credentials: 'include'
+	});
+	if (!res.ok) {
+		const body = (await res.json().catch(() => ({}))) as { error?: string };
+		throw new Error(body.error ?? 'Не удалось получить слоты');
+	}
+	return res.json();
+}
+
+export async function setRksTime(
+	taskNumber: string,
+	plannedAt: string | null,
+	executors?: string[] | null
+): Promise<{ success: boolean; planned_at: string | null; planned_end: string | null }> {
+	const payload: Record<string, unknown> = { task_number: taskNumber, planned_at: plannedAt };
+	if (executors !== undefined) payload.executors = executors;
+	const res = await fetch('/api/rks/execution/time', {
+		method: 'PATCH',
+		credentials: 'include',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify(payload)
+	});
+	if (!res.ok) {
+		const body = (await res.json().catch(() => ({}))) as { error?: string };
+		throw new Error(body.error ?? 'Не удалось сохранить время');
+	}
+	return res.json();
+}
+
+export async function fetchRksExecutorShortlist(): Promise<{ assignees: string[]; available: string[] }> {
+	const res = await fetch('/api/rks/execution/executor-shortlist', { credentials: 'include' });
+	if (!res.ok) {
+		const body = (await res.json().catch(() => ({}))) as { error?: string };
+		throw new Error(body.error ?? 'Не удалось получить шортлист исполнителей');
+	}
+	return res.json();
+}
+
+export async function saveRksExecutorShortlist(assignees: string[]): Promise<{ success: boolean; assignees: string[] }> {
+	const res = await fetch('/api/rks/execution/executor-shortlist', {
+		method: 'PUT',
+		credentials: 'include',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ assignees })
+	});
+	if (!res.ok) {
+		const body = (await res.json().catch(() => ({}))) as { error?: string };
+		throw new Error(body.error ?? 'Не удалось сохранить шортлист исполнителей');
+	}
 	return res.json();
 }
 

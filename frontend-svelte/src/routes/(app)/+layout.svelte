@@ -19,6 +19,7 @@
 
 	const navItems = $derived.by(() =>
 		TOP_NAV.filter((item) => {
+			if (user?.role === 'заказчик') return false;
 			if (item.href === '/reports') return user?.role === 'администратор';
 			if (item.href === '/admin') return user?.role === 'администратор';
 			if (item.href === '/rks') {
@@ -32,6 +33,15 @@
 			return true;
 		})
 	);
+
+	$effect(() => {
+		if (user?.role === 'заказчик') {
+			const path = page.url.pathname;
+			if (!path.startsWith('/rks') || path === '/rks/reestr' || path.startsWith('/rks/reestr/')) {
+				if (path !== '/change-password') goto('/rks');
+			}
+		}
+	});
 
 	const currentSection = $derived(
 		Object.keys(SUB_NAV).find(
@@ -55,6 +65,9 @@
 		}
 		if (currentSection === '/dashboard' && user?.role !== 'администратор') {
 			return tabs.filter((t) => t.href !== '/dashboard/priorities');
+		}
+		if (currentSection === '/rks' && user?.role === 'заказчик') {
+			return tabs.filter((t) => t.href !== '/rks/reestr');
 		}
 		return tabs;
 	});
@@ -89,7 +102,7 @@
 	<header
 		class="flex h-14 shrink-0 items-center justify-between gap-4 border-b bg-sidebar px-4 text-sidebar-foreground"
 	>
-		<a href="/dashboard" class="flex items-center gap-2">
+		<a href={user?.role === 'заказчик' ? '/rks' : '/dashboard'} class="flex items-center gap-2">
 			<Logo />
 			<span class="text-lg font-bold">MYTRA</span>
 		</a>

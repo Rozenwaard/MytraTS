@@ -9,7 +9,7 @@ from litestar import Router
 from litestar.connection import Request
 from litestar.exceptions import NotAuthorizedException
 from litestar.enums import RequestEncodingType
-from litestar.handlers import get, patch, post
+from litestar.handlers import get, patch, post, put
 from litestar.params import Body
 from litestar.response import Response
 from sqlalchemy import text
@@ -19,12 +19,48 @@ from data.config import async_session_factory, sand_session_factory
 from deps import get_current_user, require_auth
 from services.rks import (PHOTOS_DIR, STATUS_ASSIGNED, STATUS_CREATED, STATUS_DONE, STATUS_SENT,
                           WORK_TYPES, ingest_rks, parse_rks, parse_rks_ulr)
+from services.rks_uploads import RKS_OBJECT_TYPE, ensure_rks_upload_schema
+from services.rks_slots import (
+    available_slots,
+    planned_end,
+    parse_planned_at,
+    slot_available,
+    slot_hours,
+    task_assignees,
+    validate_slot,
+)
 from services.print_forms import build_registry_xlsx
 from services.reestr import max_reestr_seq, reestr_code
 
 ADMIN_ROLES = ("администратор", "специалист")
+SCHEDULE_ROLES = ("администратор", "специалист")
+_TIME_SLOT_LOCK = asyncio.Lock()
 # Работники (оператор/работник) этих отделений тоже видят раздел РКС.
 RKS_WORKER_DEPTS = ("Всеволожское отделение", "Сертоловское отделение")
+RKS_EXTERNAL_ROLE = "заказчик"
+
+
+async def _require_rks_viewer(request: Request, db_session: AsyncSession):
+    """Чтение раздела РКС: внутренние роли + внешняя роль РКС."""
+    user = await get_current_user(request, db_session)
+    if not user:
+        raise NotAuthorizedException()
+    if user.effective_role in ADMIN_ROLES or user.effective_role == RKS_EXTERNAL_ROLE:
+        return user
+    if user.effective_role in ("оператор", "работник", "менеджер") and user.dept in RKS_WORKER_DEPTS:
+        return user
+    raise NotAuthorizedException()
+
+
+async def _external_rks_task_allowed(user, task_number: str, sand_session) -> bool:
+    if not user or user.effective_role != RKS_EXTERNAL_ROLE:
+        return True
+    await ensure_rks_upload_schema(sand_session)
+    row = (await sand_session.execute(text(
+        "SELECT 1 FROM rks_task t JOIN rks_upload u ON u.id = t.upload_id "
+        "WHERE t.task_number = :tn AND u.created_by = :uid LIMIT 1"),
+        {"tn": task_number, "uid": user.id})).scalar()
+    return bool(row)
 
 
 async def _require_admin(request: Request, db_session: AsyncSession) -> None:
@@ -37,6 +73,21 @@ async def _require_admin(request: Request, db_session: AsyncSession) -> None:
     if user.effective_role in ("оператор", "работник", "менеджер") and user.dept in RKS_WORKER_DEPTS:
         return
     raise NotAuthorizedException()
+
+
+async def _require_schedule_editor(request: Request, db_session: AsyncSession):
+    user = await get_current_user(request, db_session)
+    if not user or user.effective_role not in SCHEDULE_ROLES:
+        raise NotAuthorizedException()
+    return user
+
+
+async def _executor_options(db_session: AsyncSession) -> list[str]:
+    rows = await db_session.execute(text(
+        "SELECT full_name FROM users WHERE position IN "
+        "('Инженер 1 категории','Инженер 2 категории','Контролёр') "
+        "AND dept IN ('Всеволожское отделение', 'Сертоловское отделение') ORDER BY full_name"))
+    return [r[0] for r in rows]
 
 
 @post("/rks/upload", guards=[require_auth])
@@ -133,6 +184,20 @@ async def api_rks_tasks(request: Request, db_session: AsyncSession,
                     media_type="application/json")
 
 
+def _parse_task_tags(raw) -> list[str]:
+    if not raw:
+        return []
+    if isinstance(raw, list):
+        return [str(tag).strip() for tag in raw if str(tag).strip()]
+    try:
+        tags = json.loads(raw)
+        if isinstance(tags, list):
+            return [str(tag).strip() for tag in tags if str(tag).strip()]
+        return [str(tags)] if str(tags).strip() else []
+    except Exception:
+        return [tag.strip() for tag in str(raw).split(",") if tag.strip()]
+
+
 def _compute_status(executor, done_day, work_type, co_executor, co_required, reestr_number) -> str:
     if reestr_number:
         return STATUS_SENT
@@ -160,29 +225,38 @@ async def _set_assignees(sand_session, task_number: str, executors: list[str]) -
 
 @get("/rks/execution", guards=[require_auth])
 async def api_rks_execution(request: Request, db_session: AsyncSession) -> Response:
-    await _require_admin(request, db_session)
+    user = await _require_rks_viewer(request, db_session)
 
-    exec_rows = await db_session.execute(text(
-        "SELECT full_name FROM users WHERE position IN "
-        "('Инженер 1 категории','Инженер 2 категории','Контролёр') "
-        "AND dept IN ('Всеволожское отделение', 'Сертоловское отделение') ORDER BY full_name"))
-    executor_options = [r[0] for r in exec_rows]
+    executor_options = await _executor_options(db_session)
     work_type_options = [{"id": None, "short": w, "needs_co": False} for w in WORK_TYPES]
     reestr_filter = (request.query_params.get("reestr") or "").strip()
-    reestr_where = " WHERE t.reestr_number = :reestr" if reestr_filter else ""
+    where_parts: list[str] = []
+    query_params: dict = {}
+    if reestr_filter:
+        where_parts.append("t.reestr_number = :reestr")
+        query_params["reestr"] = reestr_filter
+    if user.effective_role == RKS_EXTERNAL_ROLE:
+        where_parts.append("t.upload_id IN (SELECT id FROM rks_upload WHERE created_by = :rks_uid)")
+        query_params["rks_uid"] = user.id
+    where_sql = (" WHERE " + " AND ".join(where_parts)) if where_parts else ""
 
     async with sand_session_factory() as sand_session:
+        await ensure_rks_upload_schema(sand_session)
         result = await sand_session.execute(text(
-            "SELECT t.*, p.address, p.admin_district, p.meter_serial, p.meter_model, p.h3_res12, p.lat, p.lng, "
-            "c.contract_number, c.energy_object_code, c.consumer_name, c.fl_yul, c.department, "
+            "SELECT t.*, p.address, p.admin_district, p.object_type, p.apartment, p.meter_serial, p.meter_model, p.phase, p.h3_res12, p.lat, p.lng, "
+            "c.contract_number, c.energy_object_code, c.consumer_name, c.fl_yul, c.department, c.phone, "
+            "u.request_number, u.created_at AS upload_created_at, "
             "(SELECT r.done_day FROM rks_mobile_reports r WHERE r.task_number = t.task_number "
             " ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1) AS last_done_day, "
             "(SELECT r.norm FROM rks_mobile_reports r WHERE r.task_number = t.task_number "
-            " ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1) AS last_norm "
+            " ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1) AS last_norm, "
+            "(SELECT r.mpi FROM rks_mobile_reports r WHERE r.task_number = t.task_number "
+            " ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1) AS last_mpi "
             "FROM rks_task t "
             "JOIN rks_consumer_point p ON p.id = t.point_id "
-            "JOIN rks_consumer c ON c.id = p.consumer_id" + reestr_where + " ORDER BY t.id"),
-            {"reestr": reestr_filter} if reestr_filter else {})
+            "JOIN rks_consumer c ON c.id = p.consumer_id "
+            "LEFT JOIN rks_upload u ON u.id = t.upload_id" + where_sql + " ORDER BY t.id"),
+            query_params)
         assignees_rows = (await sand_session.execute(text(
             "SELECT task_number, assignee FROM rks_task_assignees ORDER BY id"))).mappings().all()
         assignees_map: dict = {}
@@ -193,20 +267,32 @@ async def api_rks_execution(request: Request, db_session: AsyncSession) -> Respo
             rows.append({
                 "task_number": r["task_number"], "task_source": "rks", "task_type": r["task_type"],
                 "work_type_in_task": r["work_type"], "created_at": r["created_at"],
-                "due_date": r["due_date"], "customer": "РЛЭ",
-                "visit_reason": r["letter_number"], "subscriber_type": r["fl_yul"],
-                "grid": "СЭС", "personal_account": r["energy_object_code"] or r["contract_number"],
-                "service_object_type": None, "subscriber_name": r["consumer_name"],
+                "task_text": r["task_text"] if "task_text" in r else None,
+                "planned_at": r["planned_at"] if "planned_at" in r else None,
+                "planned_end": planned_end(r["planned_at"] if "planned_at" in r else None, r["work_type"]),
+                "due_date": r["due_date"], "customer": r["customer"] or "РЛЭ",
+                "visit_reason": r["letter_number"], "request_number": r["request_number"],
+                "upload_id": r["upload_id"] if "upload_id" in r else None,
+                "upload_created_at": r["upload_created_at"],
+                "subscriber_type": r["fl_yul"],
+                "grid": r["grid"] or ("СЭС" if not r["upload_id"] else None),
+                "personal_account": r["energy_object_code"] or r["contract_number"],
+                "service_object_type": RKS_OBJECT_TYPE,
+                "apartment": None,
+                "subscriber_name": r["consumer_name"], "phone": r["phone"],
                 "address": r["address"], "admin_district": r["admin_district"], "h3_res12": r["h3_res12"], "lat": r["lat"], "lng": r["lng"],
                 "meter_model": r["meter_model"],
                 "meter_installation_place": None, "meter_serial_number": r["meter_serial"],
-                "violations": r["violations"], "meter_type": None,
+                "violations": r["violations"], "meter_type": r["phase"],
                 "has_current_transformer": None, "meter_status": None,
                 "executor": r["assignee"], "assignees": assignees_map.get(r["task_number"], []),
                 "executor_organization": r["executor_organization"],
                 "co_executor": r["co_executor"], "task_report": r["work_type"] if r["status"] in (STATUS_DONE, STATUS_SENT) else None,
                 "done_day": r["work_date"] or r["last_done_day"], "reestr_number": r["reestr_number"],
-                "status": r["status"], "contract_status": None, "norm": r["last_norm"],
+                "status": r["status"], "contract_status": None,
+                "norm": None if user.effective_role == RKS_EXTERNAL_ROLE else r["last_norm"],
+                "mpi": r["last_mpi"],
+                "tags": _parse_task_tags(r["tag"] if "tag" in r else None),
                 "work_type_options": work_type_options,
                 "executor_options": executor_options,
                 "co_executor_required": False,
@@ -284,7 +370,11 @@ async def api_rks_download_reestr(request: Request, db_session: AsyncSession,
 @get("/rks/tasks/{task_number:str}/report", guards=[require_auth])
 async def api_rks_task_report_get(request: Request, task_number: str,
                                   db_session: AsyncSession) -> Response:
+    user = await get_current_user(request, db_session)
     async with sand_session_factory() as sand_session:
+        if not await _external_rks_task_allowed(user, task_number, sand_session):
+            return Response(content=json.dumps({"error": "Задание не найдено"}, ensure_ascii=False),
+                            media_type="application/json", status_code=404)
         row = (await sand_session.execute(text(
             "SELECT * FROM rks_mobile_reports WHERE task_number = :tn "
             "ORDER BY submitted_at DESC, rowid DESC LIMIT 1"), {"tn": task_number})).mappings().first()
@@ -294,6 +384,8 @@ async def api_rks_task_report_get(request: Request, task_number: str,
     report = {}
     for key, value in dict(row).items():
         report[key] = value.isoformat() if hasattr(value, "isoformat") else value
+    if user and user.effective_role == RKS_EXTERNAL_ROLE:
+        report.pop("norm", None)
     return Response(content=json.dumps({"report": report}, ensure_ascii=False),
                     media_type="application/json")
 
@@ -301,7 +393,11 @@ async def api_rks_task_report_get(request: Request, task_number: str,
 @get("/rks/tasks/{task_number:str}/photos", guards=[require_auth])
 async def api_rks_task_photos(request: Request, task_number: str,
                               db_session: AsyncSession) -> Response:
+    user = await get_current_user(request, db_session)
     async with sand_session_factory() as sand_session:
+        if not await _external_rks_task_allowed(user, task_number, sand_session):
+            return Response(content=json.dumps({"error": "Задание не найдено"}, ensure_ascii=False),
+                            media_type="application/json", status_code=404)
         cols = {r[1] for r in (await sand_session.execute(text(
             "PRAGMA table_info('rks_mobile_photos')"))).all()}
         if 'caption' not in cols:
@@ -324,9 +420,13 @@ async def api_rks_task_photos(request: Request, task_number: str,
 @get("/rks/photos/{photo_id:int}", guards=[require_auth])
 async def api_rks_photo(request: Request, photo_id: int,
                         db_session: AsyncSession) -> Response:
+    user = await get_current_user(request, db_session)
     async with sand_session_factory() as sand_session:
         row = (await sand_session.execute(text(
-            "SELECT path FROM rks_mobile_photos WHERE id = :id"), {"id": photo_id})).mappings().first()
+            "SELECT path, task_number FROM rks_mobile_photos WHERE id = :id"),
+            {"id": photo_id})).mappings().first()
+        if row and not await _external_rks_task_allowed(user, row["task_number"], sand_session):
+            return Response(content=b"", media_type="image/jpeg", status_code=404)
     if not row or not row["path"]:
         return Response(content=b"", media_type="image/jpeg", status_code=404)
     base = Path(PHOTOS_DIR).resolve()
@@ -386,12 +486,238 @@ async def api_rks_update_execution(
                     media_type="application/json")
 
 
+@get("/rks/execution/time-slots", guards=[require_auth])
+async def api_rks_time_slots(
+    request: Request,
+    db_session: AsyncSession,
+) -> Response:
+    await _require_schedule_editor(request, db_session)
+
+    task_number = (request.query_params.get("task_number") or "").strip()
+    date_str = (request.query_params.get("date") or "").strip()
+    explicit = [
+        name.strip()
+        for name in (request.query_params.get("executors") or "").split(",")
+        if name.strip()
+    ]
+    if not task_number or not date_str:
+        return Response(content=json.dumps({"error": "Нужны task_number и date"}, ensure_ascii=False),
+                        media_type="application/json", status_code=400)
+    try:
+        datetime.strptime(date_str, "%Y-%m-%d")
+    except ValueError:
+        return Response(content=json.dumps({"error": "Дата должна быть ГГГГ-ММ-ДД"}, ensure_ascii=False),
+                        media_type="application/json", status_code=400)
+
+    async with sand_session_factory() as sand_session:
+        await ensure_rks_upload_schema(sand_session)
+        task = (await sand_session.execute(text(
+            "SELECT task_number, assignee, work_type, planned_at, status "
+            "FROM rks_task WHERE task_number = :tn"),
+            {"tn": task_number})).mappings().first()
+        if task is None:
+            return Response(content=json.dumps({"error": "Задание не найдено"}, ensure_ascii=False),
+                            media_type="application/json", status_code=404)
+        names = await task_assignees(sand_session, task_number, task["assignee"])
+        if task["status"] == STATUS_CREATED and explicit:
+            names = list(dict.fromkeys(explicit))
+        slots = await available_slots(
+            sand_session,
+            date_str=date_str,
+            work_type=task["work_type"],
+            assignees=names,
+            exclude_task_number=task_number,
+        )
+
+    return Response(content=json.dumps({
+        "task_number": task["task_number"],
+        "date": date_str,
+        "work_type": task["work_type"],
+        "duration_hours": slot_hours(task["work_type"]),
+        "assignees": names,
+        "planned_at": task["planned_at"],
+        "planned_end": planned_end(task["planned_at"], task["work_type"]),
+        "slots": slots,
+    }, ensure_ascii=False), media_type="application/json")
+
+
+@patch("/rks/execution/time", guards=[require_auth])
+async def api_rks_set_planned_time(
+    request: Request,
+    db_session: AsyncSession,
+    data: dict = Body(media_type=RequestEncodingType.JSON),
+) -> Response:
+    await _require_schedule_editor(request, db_session)
+
+    task_number = (data.get("task_number") or "").strip()
+    planned = data.get("planned_at")
+    executors_provided = data.get("executors") is not None
+    executors: list[str] = []
+    if executors_provided:
+        raw_executors = data.get("executors")
+        if not isinstance(raw_executors, list):
+            return Response(content=json.dumps({"error": "executors должен быть списком"},
+                                               ensure_ascii=False), media_type="application/json",
+                            status_code=400)
+        executors = list(dict.fromkeys(
+            str(name).strip() for name in raw_executors if str(name or "").strip()
+        ))
+    if not task_number:
+        return Response(content=json.dumps({"error": "Не указан номер задания"}, ensure_ascii=False),
+                        media_type="application/json", status_code=400)
+
+    async with sand_session_factory() as sand_session:
+        await ensure_rks_upload_schema(sand_session)
+        task = (await sand_session.execute(text(
+            "SELECT task_number, assignee, work_type, planned_at, status, work_date, "
+            "co_executor, reestr_number FROM rks_task WHERE task_number = :tn"),
+            {"tn": task_number})).mappings().first()
+        if task is None:
+            return Response(content=json.dumps({"error": "Задание не найдено"}, ensure_ascii=False),
+                            media_type="application/json", status_code=404)
+
+        if executors_provided:
+            if task["status"] != STATUS_CREATED:
+                return Response(content=json.dumps({
+                    "error": "Исполнителя можно назначить только для задания в статусе «Создано»",
+                }, ensure_ascii=False), media_type="application/json", status_code=400)
+            if not executors:
+                return Response(content=json.dumps({"error": "Выберите исполнителя"},
+                                                   ensure_ascii=False), media_type="application/json",
+                                status_code=400)
+            allowed = set(await _executor_options(db_session))
+            unknown = [name for name in executors if name not in allowed]
+            if unknown:
+                return Response(content=json.dumps({"error": "Неизвестный исполнитель: " + ", ".join(unknown)},
+                                                   ensure_ascii=False), media_type="application/json",
+                                status_code=400)
+
+        if planned is None or str(planned).strip() == "":
+            async with _TIME_SLOT_LOCK:
+                if executors_provided:
+                    await _set_assignees(sand_session, task_number, executors)
+                    status = _compute_status(
+                        executors[0], task["work_date"], task["work_type"],
+                        task["co_executor"], False, task["reestr_number"],
+                    )
+                    await sand_session.execute(text(
+                        "UPDATE rks_task SET planned_at = NULL, status = :status WHERE task_number = :tn"),
+                        {"status": status, "tn": task_number})
+                else:
+                    await sand_session.execute(text(
+                        "UPDATE rks_task SET planned_at = NULL WHERE task_number = :tn"), {"tn": task_number})
+                await sand_session.commit()
+            return Response(content=json.dumps({"success": True, "planned_at": None, "planned_end": None},
+                                               ensure_ascii=False), media_type="application/json")
+
+        try:
+            dt = parse_planned_at(str(planned))
+            validate_slot(dt, task["work_type"])
+        except ValueError as exc:
+            return Response(content=json.dumps({"error": str(exc)}, ensure_ascii=False),
+                            media_type="application/json", status_code=400)
+
+        names = executors if executors_provided else await task_assignees(
+            sand_session, task_number, task["assignee"])
+        if not names:
+            return Response(content=json.dumps({"error": "Сначала назначьте исполнителя"}, ensure_ascii=False),
+                            media_type="application/json", status_code=400)
+
+        planned_at = dt.strftime("%Y-%m-%d %H:%M")
+        async with _TIME_SLOT_LOCK:
+            ok = await slot_available(
+                sand_session,
+                date_str=dt.strftime("%Y-%m-%d"),
+                start_time=dt.strftime("%H:%M"),
+                work_type=task["work_type"],
+                assignees=names,
+                exclude_task_number=task_number,
+            )
+            if not ok:
+                return Response(content=json.dumps({
+                    "error": "В этом часу у исполнителя уже 2 назначения",
+                }, ensure_ascii=False), media_type="application/json", status_code=409)
+            if executors_provided:
+                await _set_assignees(sand_session, task_number, executors)
+                status = _compute_status(
+                    executors[0], task["work_date"], task["work_type"],
+                    task["co_executor"], False, task["reestr_number"],
+                )
+                await sand_session.execute(text(
+                    "UPDATE rks_task SET planned_at = :planned_at, status = :status WHERE task_number = :tn"),
+                    {"planned_at": planned_at, "status": status, "tn": task_number})
+            else:
+                await sand_session.execute(text(
+                    "UPDATE rks_task SET planned_at = :planned_at WHERE task_number = :tn"),
+                    {"planned_at": planned_at, "tn": task_number})
+            await sand_session.commit()
+
+    return Response(content=json.dumps({
+        "success": True,
+        "planned_at": planned_at,
+        "planned_end": planned_end(planned_at, task["work_type"]),
+    }, ensure_ascii=False), media_type="application/json")
+
+
+@get("/rks/execution/executor-shortlist", guards=[require_auth])
+async def api_rks_executor_shortlist(
+    request: Request,
+    db_session: AsyncSession,
+) -> Response:
+    await _require_schedule_editor(request, db_session)
+    available = await _executor_options(db_session)
+    async with sand_session_factory() as sand_session:
+        await ensure_rks_upload_schema(sand_session)
+        selected = (await sand_session.execute(text(
+            "SELECT assignee FROM rks_duty_executors ORDER BY sort_order, assignee"))).scalars().all()
+    allowed = set(available)
+    return Response(content=json.dumps({
+        "assignees": [name for name in selected if name in allowed],
+        "available": available,
+    }, ensure_ascii=False), media_type="application/json")
+
+
+@put("/rks/execution/executor-shortlist", guards=[require_auth])
+async def api_rks_save_executor_shortlist(
+    request: Request,
+    db_session: AsyncSession,
+    data: dict = Body(media_type=RequestEncodingType.JSON),
+) -> Response:
+    await _require_schedule_editor(request, db_session)
+    raw = data.get("assignees")
+    if not isinstance(raw, list):
+        return Response(content=json.dumps({"error": "assignees должен быть списком"}, ensure_ascii=False),
+                        media_type="application/json", status_code=400)
+    names = list(dict.fromkeys(str(name).strip() for name in raw if str(name or "").strip()))
+    if not names:
+        return Response(content=json.dumps({"error": "Выберите хотя бы одного исполнителя"},
+                                           ensure_ascii=False), media_type="application/json",
+                        status_code=400)
+    allowed = set(await _executor_options(db_session))
+    unknown = [name for name in names if name not in allowed]
+    if unknown:
+        return Response(content=json.dumps({"error": "Неизвестный исполнитель: " + ", ".join(unknown)},
+                                           ensure_ascii=False), media_type="application/json", status_code=400)
+    async with sand_session_factory() as sand_session:
+        await ensure_rks_upload_schema(sand_session)
+        await sand_session.execute(text("DELETE FROM rks_duty_executors"))
+        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        for index, name in enumerate(names):
+            await sand_session.execute(text(
+                "INSERT INTO rks_duty_executors (assignee, sort_order, updated_at) "
+                "VALUES (:name, :order, :ts)"),
+                {"name": name, "order": index, "ts": now})
+        await sand_session.commit()
+    return Response(content=json.dumps({"success": True, "assignees": names}, ensure_ascii=False),
+                    media_type="application/json")
+
+
 @get("/rks/options", guards=[require_auth])
 async def api_rks_options(request: Request, db_session: AsyncSession) -> Response:
-    await _require_admin(request, db_session)
+    await _require_rks_viewer(request, db_session)
     work_types = [{"short": w, "title": w, "customer": None} for w in WORK_TYPES]
     return Response(content=json.dumps(
-        {"customers": [], "subdivisions": {}, "work_types": work_types, "assignment_types": {}},
+        {"customers": ["РКС", "РЛЭ"], "subdivisions": {}, "work_types": work_types, "assignment_types": {}},
         ensure_ascii=False), media_type="application/json")
 
 
@@ -743,8 +1069,11 @@ async def api_rks_recall(request: Request, db_session: AsyncSession,
 
 
 rks_router = Router("/api", route_handlers=[
-    api_rks_upload, api_rks_summary, api_rks_consumers, api_rks_tasks,
-    api_rks_execution, api_rks_update_execution, api_rks_bulk_assign, api_rks_options,
+    # Старый 12-колоночный /rks/upload архивирован: заявки идут через /rks/uploads.
+    api_rks_summary, api_rks_consumers, api_rks_tasks,
+    api_rks_execution, api_rks_update_execution, api_rks_time_slots, api_rks_set_planned_time,
+    api_rks_executor_shortlist, api_rks_save_executor_shortlist,
+    api_rks_bulk_assign, api_rks_options,
     api_rks_reestr, api_rks_reestr_reset, api_rks_reestr_list, api_rks_download_reestr,
     api_rks_task_report, api_rks_task_report_get,
     api_rks_task_photos, api_rks_photo,

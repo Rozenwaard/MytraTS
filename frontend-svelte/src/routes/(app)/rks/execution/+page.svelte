@@ -2,7 +2,7 @@
 	import { createQuery } from '@tanstack/svelte-query';
 	import { toStore, fromStore } from 'svelte/store';
 	import { queryClient } from '$lib/query';
-	import { fetchRksExecution, updateRksExecution, bulkAssign, createRksReestr, resetRksReestr, tagRksTasks, recallRksTasks, fetchRksTags, changeRksTaskReport, fetchRksOptions, fetchObjectPoints, addPoint, removeControl, assignmentLabel, fetchRksTaskReport, fetchRksTaskPhotos, type RksTask, type RksOptions, type ObjectPoint, type RksTaskReport, type RksTaskPhoto } from '$lib/api/rks';
+	import { fetchRksExecution, updateRksExecution, bulkAssign, createRksReestr, resetRksReestr, tagRksTasks, recallRksTasks, fetchRksTags, changeRksTaskReport, fetchRksOptions, fetchObjectPoints, addPoint, removeControl, assignmentLabel, fetchRksTaskReport, fetchRksTaskPhotos, rksExportUrl, rksReadingsUrl, fetchRksTimeSlots, setRksTime, fetchRksExecutorShortlist, saveRksExecutorShortlist, type RksTask, type RksOptions, type ObjectPoint, type RksTaskReport, type RksTaskPhoto, type RksTimeSlot } from '$lib/api/rks';
 	import {
 		Table,
 		TableBody,
@@ -17,7 +17,8 @@
 	import { toast } from '$lib/store/toast.svelte';
 	import { auth } from '$lib/store/auth.svelte';
 	import { copyText } from '$lib/clipboard';
-	import Coins from '@lucide/svelte/icons/coins';
+	import CalendarCheck from '@lucide/svelte/icons/calendar-check';
+	import CalendarClock from '@lucide/svelte/icons/calendar-clock';
 	import ListChecks from '@lucide/svelte/icons/list-checks';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
@@ -35,19 +36,19 @@
 
 	const HEADER_ICONS: Partial<Record<keyof RksTask, Component>> = {
 		reestr_number: ListChecks,
-		norm: Coins
+		planned_at: CalendarCheck
 	};
 
 	const COLUMNS: { key: keyof RksTask; header: string; width: string }[] = [
 		{ key: 'customer', header: 'Заказчик', width: 'w-14' },
 		{ key: 'work_type_in_task', header: 'Поручение', width: 'w-32' },
 		{ key: 'due_date', header: 'Завершить', width: 'w-20' },
-		{ key: 'personal_account', header: 'Номер ТУ', width: 'w-24' },
+		{ key: 'personal_account', header: 'Номер ЭО', width: 'w-24' },
 		{ key: 'address', header: 'Адрес', width: 'w-60' },
 		{ key: 'executor', header: 'Исполнитель', width: 'w-40' },
 		{ key: 'status', header: 'Статус задания', width: 'w-24' },
 		{ key: 'reestr_number', header: 'Реестр', width: 'w-8' },
-		{ key: 'norm', header: 'Норматив', width: 'w-10' }
+		{ key: 'planned_at', header: 'Есть согласованная дата работ', width: 'w-10' }
 	];
 
 	type FieldDef = {
@@ -64,17 +65,18 @@
 				{ key: 'task_number', label: 'Номер задания' },
 				{ key: 'created_at', label: 'Создано' },
 				{ key: 'visit_reason', label: 'Основание' },
+				{ key: 'grid', label: 'Сеть' },
 				{ key: 'task_type', label: 'Вид задания' },
-				{ key: 'grid', label: 'Сеть' }
+				{ key: 'task_text', label: 'Комментарий' }
 			]
 		},
 		{
 			title: 'Потребитель',
 			fields: [
 				{ key: 'subscriber_name', label: 'Потребитель' },
+				{ key: 'phone', label: 'Телефон' },
 				{ key: 'subscriber_type', label: 'Тип потребителя' },
 				{ key: 'service_object_type', label: 'Объект' },
-				{ key: 'personal_account', label: 'Номер ЭО' },
 				{ key: 'meter_status', label: 'Номер ТУ' }
 			]
 		},
@@ -85,6 +87,7 @@
 				{ key: 'meter_model', label: 'Модель ПУ' },
 				{ key: 'meter_serial_number', label: 'Номер ПУ' },
 				{ key: 'meter_type', label: 'Тип ПУ' },
+				{ key: 'mpi', label: 'МПИ' },
 				{ key: 'has_current_transformer', label: 'Подключение ПУ' }
 			]
 		},
@@ -92,7 +95,7 @@
 			title: 'Исполнение',
 			fields: [
 				{ key: 'done_day', label: 'Дата работ' },
-				{ key: 'task_report', label: 'Вид работ' },
+				{ key: 'task_report', label: 'Вид работ в отчёте' },
 				{ key: 'violations', label: 'Составлен акт БУ' },
 				{ key: 'co_executor', label: 'Соисполнитель' }
 			]
@@ -158,6 +161,24 @@
 	let tagBusy = $state(false);
 	let tagLoading = $state(false);
 	let recallBusy = $state(false);
+	let timeOpen = $state(false);
+	let timeTask = $state<RksTask | null>(null);
+	let timeDate = $state('');
+	let timeSlots = $state<RksTimeSlot[]>([]);
+	let timeDuration = $state(1);
+	let timeAssignees = $state<string[]>([]);
+	let timeExecutors = $state<string[]>([]);
+	let timeSelected = $state('');
+	let timeLoading = $state(false);
+	let timeBusy = $state(false);
+	let timeError = $state('');
+	let executorShortlist = $state<string[]>([]);
+	let executorShortlistAvailable = $state<string[]>([]);
+	let executorShortlistLoaded = $state(false);
+	let shortlistOpen = $state(false);
+	let shortlistDraft = $state<string[]>([]);
+	let shortlistBusy = $state(false);
+	let shortlistError = $state('');
 
 	function resetFilters() {
 		searchQuery = '';
@@ -228,6 +249,15 @@
 	});
 
 	const executorList = $derived(rows[0]?.executor_options ?? []);
+	const shortlistChoices = $derived(
+		executorShortlistAvailable.length > 0 ? executorShortlistAvailable : executorList
+	);
+	const timeExecutorChoices = $derived.by(() => {
+		const source = executorShortlist.length > 0
+			? shortlistChoices.filter((name) => executorShortlist.includes(name))
+			: shortlistChoices;
+		return [...new Set([...source, ...timeExecutors])];
+	});
 
 	function toggleAssignExecutor(name: string) {
 		assignExecutors = assignExecutors.includes(name)
@@ -477,6 +507,7 @@
 		['violations', 'Нарушения'],
 		['violation_type', 'Тип нарушения'],
 		['acts', 'Акты'],
+		['mpi', 'МПИ'],
 		['norm', 'Норматив'],
 		['scenario_fail_reason', 'Сценарий не выполнен'],
 		['additional_works', 'Доп. работы'],
@@ -578,7 +609,172 @@
 		}
 	}
 
-	const isLocked = (row: RksTask) => !!row.reestr_number;
+	const isRksExternal = $derived(auth.user?.role === 'заказчик');
+	const isTimeEditor = $derived(
+		auth.user?.role === 'специалист' || auth.user?.role === 'администратор'
+	);
+	const visibleReportBars = $derived(isRksExternal
+		? REPORT_BARS.filter(([key]) => key !== 'norm')
+		: REPORT_BARS);
+	const isLocked = (row: RksTask) => isRksExternal || !!row.reestr_number;
+
+	function todayMoscow(): string {
+		return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Moscow' }).format(new Date());
+	}
+
+	function agreedTimeLabel(row: RksTask): string {
+		if (!row.planned_at) return 'Согласованное время: нет';
+		const [, month, day] = row.planned_at.slice(0, 10).split('-');
+		const start = row.planned_at.slice(11, 13);
+		const end = (row.planned_end ?? '').slice(11, 13);
+		return `Согласованное время: ${day}.${month} слот ${start}${end ? `-${end}` : ''}`;
+	}
+
+	async function loadExecutorShortlist(force = false) {
+		if (!isTimeEditor || (executorShortlistLoaded && !force)) return;
+		try {
+			const data = await fetchRksExecutorShortlist();
+			executorShortlist = data.assignees;
+			executorShortlistAvailable = data.available;
+			executorShortlistLoaded = true;
+		} catch (e) {
+			timeError = e instanceof Error ? e.message : 'Не удалось получить шортлист исполнителей';
+		}
+	}
+
+	async function loadTimeSlots() {
+		const tn = timeTask?.task_number ?? '';
+		if (!tn || !timeDate) return;
+		const isCreated = timeTask?.status === 'Создано';
+		if (isCreated && timeExecutors.length === 0) {
+			timeSlots = [];
+			timeAssignees = [];
+			timeError = '';
+			return;
+		}
+		timeLoading = true;
+		timeError = '';
+		try {
+			const data = await fetchRksTimeSlots(tn, timeDate, isCreated ? timeExecutors : undefined);
+			timeSlots = data.slots;
+			timeDuration = data.duration_hours;
+			timeAssignees = data.assignees;
+			if (timeSelected && !data.slots.some((s) => s.start === timeSelected)) {
+				timeSelected = '';
+			}
+		} catch (e) {
+			timeSlots = [];
+			timeError = e instanceof Error ? e.message : 'Не удалось получить слоты';
+		} finally {
+			timeLoading = false;
+		}
+	}
+
+	function openTimeDialog(row: RksTask) {
+		if (!isTimeEditor) return;
+		if (row.planned_at && !confirm('Изменить время проверки?')) return;
+		timeTask = row;
+		timeDate = row.planned_at ? row.planned_at.slice(0, 10) : todayMoscow();
+		timeSelected = row.planned_at ? row.planned_at.slice(11, 16) : '';
+		timeExecutors = row.status === 'Создано'
+			? (row.assignees?.length ? [row.assignees[0]] : (row.executor ? [row.executor] : []))
+			: [];
+		timeSlots = [];
+		timeAssignees = [];
+		timeDuration = 1;
+		timeError = '';
+		timeOpen = true;
+		void (async () => {
+			await loadExecutorShortlist();
+			await loadTimeSlots();
+		})();
+	}
+
+	function changeTimeDate(value: string) {
+		timeDate = value;
+		timeSelected = '';
+		void loadTimeSlots();
+	}
+
+	function selectTimeExecutor(name: string) {
+		timeExecutors = name ? [name] : [];
+		void loadTimeSlots();
+	}
+
+	async function openShortlistDialog() {
+		await loadExecutorShortlist(true);
+		const all = executorShortlistAvailable.length > 0 ? executorShortlistAvailable : executorList;
+		shortlistDraft = executorShortlist.length > 0 ? [...executorShortlist] : [...all];
+		shortlistError = '';
+		shortlistOpen = true;
+	}
+
+	function toggleShortlistExecutor(name: string) {
+		shortlistDraft = shortlistDraft.includes(name)
+			? shortlistDraft.filter((e) => e !== name)
+			: [...shortlistDraft, name];
+	}
+
+	async function saveShortlist() {
+		if (shortlistDraft.length === 0) {
+			shortlistError = 'Выберите хотя бы одного исполнителя';
+			return;
+		}
+		shortlistBusy = true;
+		shortlistError = '';
+		try {
+			const data = await saveRksExecutorShortlist(shortlistDraft);
+			executorShortlist = data.assignees;
+			executorShortlistLoaded = true;
+			timeExecutors = timeExecutors.filter((name) => data.assignees.includes(name));
+			shortlistOpen = false;
+			if (timeOpen) void loadTimeSlots();
+		} catch (e) {
+			shortlistError = e instanceof Error ? e.message : 'Не удалось сохранить шортлист';
+		} finally {
+			shortlistBusy = false;
+		}
+	}
+
+	async function saveTime() {
+		if (!timeTask?.task_number || timeBusy) return;
+		const isCreated = timeTask.status === 'Создано';
+		if (isCreated && timeExecutors.length === 0) {
+			timeError = 'Выберите исполнителя';
+			return;
+		}
+		if (!isCreated && !timeSelected) return;
+		timeBusy = true;
+		timeError = '';
+		try {
+			await setRksTime(
+				timeTask.task_number,
+				timeSelected ? `${timeDate} ${timeSelected}` : null,
+				isCreated ? timeExecutors : undefined
+			);
+			timeOpen = false;
+			await queryClient.invalidateQueries({ queryKey: ['rks-execution'] });
+		} catch (e) {
+			timeError = e instanceof Error ? e.message : 'Не удалось сохранить время';
+		} finally {
+			timeBusy = false;
+		}
+	}
+
+	async function clearTime() {
+		if (!timeTask?.task_number || timeBusy) return;
+		timeBusy = true;
+		timeError = '';
+		try {
+			await setRksTime(timeTask.task_number, null);
+			timeOpen = false;
+			await queryClient.invalidateQueries({ queryKey: ['rks-execution'] });
+		} catch (e) {
+			timeError = e instanceof Error ? e.message : 'Не удалось снять время';
+		} finally {
+			timeBusy = false;
+		}
+	}
 
 	async function save(
 		row: RksTask,
@@ -672,6 +868,7 @@
 	function cellTitle(row: RksTask, key: keyof RksTask): string {
 		if (key === 'work_type_in_task') return assignmentLabel(row.work_type_in_task);
 		if (key === 'executor') return (row.assignees ?? []).join(', ') || row.executor || '';
+		if (key === 'planned_at') return agreedTimeLabel(row);
 		const v = row[key];
 		return v == null ? '' : String(v);
 	}
@@ -764,6 +961,9 @@
 </script>
 
 <div class="flex h-full flex-col p-4">
+	{#if isRksExternal}
+		<div class="mb-2 text-xs text-muted-foreground">Показаны задания, загруженные вашей учётной записью</div>
+	{/if}
 	<div class="mb-3 flex flex-col gap-2">
 		<div class="order-last flex flex-wrap items-center gap-2">
 			<select bind:value={workTypeFilter} class="h-8 max-w-[300px] rounded-md border border-input bg-background px-2 text-sm">
@@ -778,12 +978,14 @@
 					<option value={s}>{s}</option>
 				{/each}
 			</select>
-			<select bind:value={executorFilter} class="h-8 max-w-[300px] rounded-md border border-input bg-background px-2 text-sm">
-				<option value="">Все исполнители</option>
-				{#each executorOptions as e}
-					<option value={e}>{e}</option>
-				{/each}
-			</select>
+			{#if !isRksExternal}
+				<select bind:value={executorFilter} class="h-8 max-w-[300px] rounded-md border border-input bg-background px-2 text-sm">
+					<option value="">Все исполнители</option>
+					{#each executorOptions as e}
+						<option value={e}>{e}</option>
+					{/each}
+				</select>
+			{/if}
 			<select bind:value={districtFilter} class="h-8 max-w-[300px] rounded-md border border-input bg-background px-2 text-sm">
 				<option value="">Все поселения</option>
 				{#each districtOptions as d}
@@ -801,7 +1003,7 @@
 			<Input type="date" bind:value={doneTo} aria-label="Дата работ по" class="h-8 w-[145px] bg-background" />
 		</div>
 		<div class="order-first flex flex-wrap items-center gap-2">
-			<div class="relative w-[300px]">
+			<div class="relative w-[340px]">
 				<Search class="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
 				<Input bind:value={searchQuery} placeholder="Основание, Потребитель, Адрес, №ЭО" class="bg-background pl-8" />
 			</div>
@@ -809,28 +1011,38 @@
 				Сбросить
 			</Button>
 			<div class="ml-auto flex flex-wrap items-center gap-2">
-			<Button variant="outline" size="sm" disabled={selected.size === 0} onclick={openNearby}>
-				Задания рядом
-			</Button>
-			<Button variant="default" size="sm" disabled={assignTarget.length === 0} onclick={() => (assignOpen = true)}>
-				Назначить
-			</Button>
-			<Button variant="outline" size="sm" disabled={selected.size === 0} onclick={openTagModal}>
-				Подписать
-			</Button>
-			<Button
-				variant="outline"
-				size="sm"
-				class="text-destructive"
-				disabled={selected.size === 0 || recallBusy}
-				onclick={recallSelected}
-			>
-				{recallBusy ? 'Отзыв…' : 'Отозвать'}
-			</Button>
-			<Button variant="default" size="sm" disabled={selected.size === 0} onclick={createReestrs}>
-				<ListChecks class="size-4" />
-				В реестр
-			</Button>
+			{#if !isRksExternal}
+				<Button variant="outline" size="sm" disabled={selected.size === 0} onclick={openNearby}>
+					Задания рядом
+				</Button>
+				<Button variant="default" size="sm" disabled={assignTarget.length === 0} onclick={() => (assignOpen = true)}>
+					Назначить
+				</Button>
+				<Button variant="outline" size="sm" disabled={selected.size === 0} onclick={openTagModal}>
+					Подписать
+				</Button>
+				<Button
+					variant="outline"
+					size="sm"
+					class="text-destructive"
+					disabled={selected.size === 0 || recallBusy}
+					onclick={recallSelected}
+				>
+					{recallBusy ? 'Отзыв…' : 'Отозвать'}
+				</Button>
+				<Button variant="default" size="sm" disabled={selected.size === 0} onclick={createReestrs}>
+					<ListChecks class="size-4" />
+					В реестр
+				</Button>
+			{/if}
+			{#if isRksExternal}
+				<a class="inline-flex h-8 items-center rounded-md border px-3 text-sm font-medium" href={rksExportUrl()}>
+					Скачать выполненные
+				</a>
+				<a class="inline-flex h-8 items-center rounded-md border px-3 text-sm font-medium" href={rksReadingsUrl()}>
+					Скачать реестр показаний
+				</a>
+			{/if}
 			</div>
 		</div>
 	</div>
@@ -920,9 +1132,11 @@
 		<Table class="table-fixed" containerClass="min-h-0 flex-1 overflow-auto">
 			<TableHeader>
 				<TableRow class="hover:bg-transparent">
-					<TableHead class="sticky top-0 z-10 w-8 bg-muted text-center">
-						<input type="checkbox" class="size-4 cursor-pointer accent-primary" checked={allSelected} onchange={toggleAll} />
-					</TableHead>
+					{#if !isRksExternal}
+						<TableHead class="sticky top-0 z-10 w-8 bg-muted text-center">
+							<input type="checkbox" class="size-4 cursor-pointer accent-primary" checked={allSelected} onchange={toggleAll} />
+						</TableHead>
+					{/if}
 					{#each COLUMNS as col (col.key)}
 						{@const Icon = HEADER_ICONS[col.key]}
 						<TableHead class="sticky top-0 z-10 cursor-pointer select-none truncate bg-muted text-center {col.width}" onclick={() => setSort(col.key)}>
@@ -940,7 +1154,7 @@
 				{#if loading}
 					{#each Array(6) as _}
 						<TableRow>
-							<TableCell><Skeleton class="h-4 w-4" /></TableCell>
+							{#if !isRksExternal}<TableCell><Skeleton class="h-4 w-4" /></TableCell>{/if}
 							{#each COLUMNS as _}
 								<TableCell><Skeleton class="h-4 w-full" /></TableCell>
 							{/each}
@@ -948,7 +1162,7 @@
 					{/each}
 				{:else if rows.length === 0}
 					<TableRow>
-						<TableCell colspan={COLUMNS.length + 1} class="h-24 text-center text-muted-foreground">
+						<TableCell colspan={COLUMNS.length + (isRksExternal ? 0 : 1)} class="h-24 text-center text-muted-foreground">
 							Нет данных
 						</TableCell>
 					</TableRow>
@@ -964,11 +1178,13 @@
 								copyText(id);
 							}}
 						>
-							<TableCell class="w-8 text-center" onclick={(e) => e.stopPropagation()}>
-								<input type="checkbox" class="size-4 cursor-pointer accent-primary" checked={selected.has(id)} onchange={() => toggleSelected(id)} />
-							</TableCell>
+							{#if !isRksExternal}
+								<TableCell class="w-8 text-center" onclick={(e) => e.stopPropagation()}>
+									<input type="checkbox" class="size-4 cursor-pointer accent-primary" checked={selected.has(id)} onchange={() => toggleSelected(id)} />
+								</TableCell>
+							{/if}
 							{#each COLUMNS as col (col.key)}
-								<TableCell class={`truncate text-sm ${col.width}${col.key === 'norm' ? ' text-center' : ''}`} title={cellTitle(row, col.key)}>
+								<TableCell class={`truncate text-sm ${col.width}${col.key === 'planned_at' ? ' text-center' : ''}`} title={cellTitle(row, col.key)}>
 									{#if col.key === 'reestr_number'}
 										{#if row.reestr_number === 'Отклонён'}
 											<span class="font-bold text-brand-reestr-rejected">Р</span>
@@ -981,6 +1197,8 @@
 										{assignmentLabel(row.work_type_in_task)}
 									{:else if col.key === 'executor'}
 										{(row.assignees ?? []).join(', ') || row.executor || '—'}
+									{:else if col.key === 'planned_at'}
+										{row.planned_at ? 'С' : '-'}
 									{:else}
 										{row[col.key] ?? ''}
 									{/if}
@@ -989,10 +1207,30 @@
 						</TableRow>
 						{#if expanded.has(id)}
 							<TableRow class="bg-muted hover:bg-muted">
-								<TableCell colspan={COLUMNS.length + 1}>
+								<TableCell colspan={COLUMNS.length + (isRksExternal ? 0 : 1)}>
 								<div class="grid grid-cols-1 gap-x-6 gap-y-4 py-2 sm:grid-cols-2 lg:grid-cols-4">
 										{#each GROUPS as group (group.title)}
 											<div class="space-y-2">
+												{#if group.title === 'Исполнение'}
+													<div class="mb-2">
+														{#if isTimeEditor}
+															<Button
+																size="sm"
+																variant="outline"
+																class="h-auto w-[calc(100%_-_40px)] justify-start whitespace-normal px-2 py-1.5 text-left text-sm"
+																onclick={(e) => {
+																	e.stopPropagation();
+																	openTimeDialog(row);
+																}}
+															>
+																<CalendarClock class="size-4 shrink-0" />
+																<span>{agreedTimeLabel(row)}</span>
+															</Button>
+														{:else}
+															<div class="text-sm text-muted-foreground">{agreedTimeLabel(row)}</div>
+														{/if}
+													</div>
+												{/if}
 												{#each group.fields as f (f.label)}													<div class="text-sm">
 														{#if f.edit === 'checkbox'}
 															<label class="flex items-center gap-1.5">
@@ -1042,13 +1280,13 @@
 										{/each}
 									</div>
 									<div class="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
-										{#if row.reestr_number && row.reestr_number !== 'Отклонён'}
+										{#if !isRksExternal && row.reestr_number && row.reestr_number !== 'Отклонён'}
 											<Button size="sm" variant="destructive" onclick={() => resetReestr(row)}>
 												<Trash2 class="size-4" />
 												Удалить из реестра
 											</Button>
 										{/if}
-									{#if row.work_type_in_task === 'КРО'}
+									{#if !isRksExternal && row.work_type_in_task === 'КРО'}
 										<Button size="sm" class="bg-brand-brown text-white hover:bg-brand-brown/80" onclick={() => handleRemoveControl(row)}>
 											<Ban class="size-4" />
 											Снять с контроля
@@ -1149,7 +1387,7 @@
 					<p class="text-sm text-muted-foreground">По этому заданию отчёта ещё нет.</p>
 				{:else}
 					<div class="space-y-1.5">
-						{#each REPORT_BARS as [key, label]}
+						{#each visibleReportBars as [key, label]}
 							{@const value = reportDisplay(key, reportData[key])}
 							{#if value}
 								<div class={`flex items-center justify-between gap-4 rounded-md border border-l-4 px-3 py-2 text-sm ${reportTone(key, reportData[key])}`}>
@@ -1160,6 +1398,162 @@
 						{/each}
 					</div>
 				{/if}
+			</div>
+		</div>
+	</div>
+{/if}
+
+{#if timeOpen && timeTask}
+	<button type="button" class="fixed inset-0 z-40 bg-black/50" aria-label="Закрыть согласование времени" onclick={() => (timeOpen = false)}></button>
+	<div class="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4">
+		<div class="pointer-events-auto w-full max-w-lg rounded-lg border bg-card shadow-lg" role="dialog" aria-modal="true">
+			<div class="flex items-center justify-between gap-2 border-b px-5 py-3">
+				<h2 class="text-lg font-semibold">Согласование времени проверки</h2>
+				<Button variant="ghost" size="sm" onclick={() => (timeOpen = false)} aria-label="Закрыть">
+					<X class="size-4" />
+				</Button>
+			</div>
+			<div class="space-y-3 p-5">
+				<div class="flex justify-end">
+					<Button variant="outline" size="sm" disabled={timeBusy} onclick={openShortlistDialog}>
+						Настроить список исполнителей
+					</Button>
+				</div>
+				<div class="text-sm text-muted-foreground">
+					Задание {timeTask.task_number} · {assignmentLabel(timeTask.work_type_in_task)} · {timeDuration} ч
+				</div>
+				{#if timeTask.status === 'Создано'}
+					<div class="space-y-1.5">
+						<div class="text-sm text-muted-foreground">Исполнители:</div>
+						{#if timeExecutorChoices.length === 0}
+							<p class="text-sm text-muted-foreground">Список исполнителей пуст — настройте его.</p>
+						{:else}
+							<select
+								class="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+								value={timeExecutors[0] ?? ''}
+								onchange={(e) => selectTimeExecutor((e.currentTarget as HTMLSelectElement).value)}
+							>
+								<option value="">— выберите исполнителя —</option>
+								{#each timeExecutorChoices as name (name)}
+									<option value={name}>{name}</option>
+								{/each}
+							</select>
+						{/if}
+						<p class="text-xs text-muted-foreground">При сохранении выбранный исполнитель будет назначен на задание.</p>
+					</div>
+				{:else}
+					<div class="text-sm">
+						<span class="text-muted-foreground">Исполнители:</span>{' '}
+						{timeAssignees.join(', ') || 'не назначены'}
+					</div>
+				{/if}
+				<label class="block text-sm">
+					<span class="text-muted-foreground">Дата:</span>
+					<input
+						type="date"
+						class="mt-1 h-9 w-full cursor-pointer rounded-md border border-input bg-background px-2 text-sm"
+						value={timeDate}
+						onclick={(e) => {
+							const input = e.currentTarget as HTMLInputElement;
+							if (typeof input.showPicker === 'function') {
+								try {
+									input.showPicker();
+								} catch {
+									/* браузер сам откроет календарь по клику */
+								}
+							}
+						}}
+						onchange={(e) => changeTimeDate((e.currentTarget as HTMLInputElement).value)}
+					/>
+				</label>
+				{#if timeTask.status === 'Создано' && timeExecutors.length === 0}
+					<p class="text-sm text-muted-foreground">Выберите исполнителя — после этого рассчитаем свободные слоты.</p>
+				{:else if timeLoading}
+					<p class="text-sm text-muted-foreground">Загрузка слотов…</p>
+				{:else if timeSlots.length === 0}
+					<p class="text-sm text-muted-foreground">На эту дату нет слотов.</p>
+				{:else}
+					<div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+						{#each timeSlots as slot (slot.start)}
+							<button
+								type="button"
+								disabled={!slot.available}
+								class={`rounded-md border px-2 py-2 text-sm transition ${timeSelected === slot.start ? 'border-primary bg-primary text-primary-foreground' : 'bg-background hover:bg-muted'} disabled:cursor-not-allowed disabled:opacity-40`}
+								onclick={() => (timeSelected = slot.start)}
+							>
+								{slot.start}–{slot.end}
+							</button>
+						{/each}
+					</div>
+					<p class="text-xs text-muted-foreground">На исполнителя — не более 2 активных назначений в час; двухчасовые задания занимают два часа.</p>
+				{/if}
+				{#if timeError}
+					<p class="text-sm text-destructive">{timeError}</p>
+				{/if}
+			</div>
+			<div class="flex flex-wrap items-center justify-between gap-2 border-t px-5 py-3">
+				<div>
+					{#if timeTask.planned_at}
+						<Button variant="outline" size="sm" disabled={timeBusy} onclick={clearTime}>Снять время</Button>
+					{/if}
+				</div>
+				<div class="flex gap-2">
+					<Button variant="outline" size="sm" disabled={timeBusy} onclick={() => (timeOpen = false)}>Отмена</Button>
+					<Button
+						size="sm"
+						disabled={timeBusy || timeLoading || (timeTask.status === 'Создано'
+							? timeExecutors.length === 0
+							: !timeSelected || timeAssignees.length === 0)}
+						onclick={saveTime}
+					>
+						{timeBusy ? 'Сохранение…' : 'Сохранить'}
+					</Button>
+				</div>
+			</div>
+		</div>
+	</div>
+{/if}
+
+{#if shortlistOpen}
+	<button type="button" class="fixed inset-0 z-[60] bg-black/50" aria-label="Закрыть настройку исполнителей" onclick={() => (shortlistOpen = false)}></button>
+	<div class="pointer-events-none fixed inset-0 z-[70] flex items-center justify-center p-4">
+		<div class="pointer-events-auto w-full max-w-md rounded-lg border bg-card shadow-lg" role="dialog" aria-modal="true">
+			<div class="flex items-center justify-between border-b px-5 py-3">
+				<h2 class="text-lg font-semibold">Список исполнителей</h2>
+				<Button variant="ghost" size="sm" onclick={() => (shortlistOpen = false)} aria-label="Закрыть">
+					<X class="size-4" />
+				</Button>
+			</div>
+			<div class="space-y-3 p-5">
+				<p class="text-sm text-muted-foreground">
+					Отметьте линейщиков, которых показывать в шортлисте дежурных для работ с согласованным временем.
+				</p>
+				{#if shortlistChoices.length === 0}
+					<p class="text-sm text-muted-foreground">Список линейных исполнителей не загружен.</p>
+				{:else}
+					<div class="grid max-h-72 grid-cols-1 gap-1 overflow-y-auto rounded-md border p-2 sm:grid-cols-2">
+						{#each shortlistChoices as name (name)}
+							<label class="flex items-center gap-2 py-0.5 text-sm">
+								<input
+									type="checkbox"
+									class="size-4 cursor-pointer accent-primary"
+									checked={shortlistDraft.includes(name)}
+									onchange={() => toggleShortlistExecutor(name)}
+								/>
+								<span>{name}</span>
+							</label>
+						{/each}
+					</div>
+				{/if}
+				{#if shortlistError}
+					<p class="text-sm text-destructive">{shortlistError}</p>
+				{/if}
+			</div>
+			<div class="flex justify-end gap-2 border-t px-5 py-3">
+				<Button variant="outline" size="sm" disabled={shortlistBusy} onclick={() => (shortlistOpen = false)}>Отмена</Button>
+				<Button size="sm" disabled={shortlistBusy || shortlistDraft.length === 0} onclick={saveShortlist}>
+					{shortlistBusy ? 'Сохранение…' : 'Сохранить'}
+				</Button>
 			</div>
 		</div>
 	</div>

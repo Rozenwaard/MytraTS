@@ -7,7 +7,7 @@ from litestar.enums import RequestEncodingType
 from litestar.handlers import get, post
 from litestar.params import Body
 from litestar.response import Response
-from sqlalchemy import select as sa_select, text
+from sqlalchemy import func, select as sa_select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from data.models import User
@@ -25,7 +25,14 @@ async def api_login(
         return Response(content=json.dumps({"ok": False, "error": "Введите табельный номер"}, ensure_ascii=False), media_type="application/json", status_code=400)
 
     result = await db_session.execute(sa_select(User).where(User.staff_id == staff_id))
-    user = result.scalar_one_or_none()
+    user = result.scalars().first()
+    if not user:
+        # Групповой заказчик создаётся без табельного номера: вход по его ФИО.
+        result = await db_session.execute(sa_select(User).where(
+            User.role == "заказчик",
+            func.lower(User.full_name) == staff_id.strip().lower(),
+        ))
+        user = result.scalars().first()
     if not user:
         return Response(content=json.dumps({"ok": False, "error": "Неверный логин или пароль"}, ensure_ascii=False), media_type="application/json", status_code=401)
 
@@ -40,6 +47,7 @@ async def api_login(
                 return Response(content=json.dumps({"ok": False, "error": "Неверный логин или пароль"}, ensure_ascii=False), media_type="application/json", status_code=401)
         request.session["user_id"] = user.id
         request.session["session_version"] = user.session_version
+        request.session["role"] = user.effective_role
         return Response(content=json.dumps({"ok": True, "change_password": True, "full_name": user.full_name, "role": user.effective_role}, ensure_ascii=False), media_type="application/json")
 
     if user.password_hash != hashlib.sha256(password.encode()).hexdigest():
@@ -47,6 +55,7 @@ async def api_login(
 
     request.session["user_id"] = user.id
     request.session["session_version"] = user.session_version
+    request.session["role"] = user.effective_role
     return Response(content=json.dumps({"ok": True, "change_password": False, "full_name": user.full_name, "role": user.effective_role}, ensure_ascii=False), media_type="application/json")
 
 

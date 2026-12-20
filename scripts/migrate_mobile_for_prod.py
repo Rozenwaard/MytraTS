@@ -34,6 +34,7 @@ COLUMNS = {
         'instrumental_phase': 'TEXT',
         'instrumental_coefficient': 'TEXT',
         'final_photos': 'TEXT',
+        'mpi': 'TEXT',
         'norm': 'INTEGER',
         'bypass': 'TEXT',
         'no_damage': 'TEXT',

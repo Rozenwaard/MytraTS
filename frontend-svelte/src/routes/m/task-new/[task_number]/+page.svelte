@@ -156,9 +156,16 @@
 		void clearLocalPhotosForTask(taskNumber).catch(() => {});
 	}
 	function persistedPhotos() {
-		const out: Record<string, Pick<TakenPhoto, 'sha256' | 'type' | 'id' | 'serverUrl'>> = {};
+		const out: Record<
+			string,
+			Pick<TakenPhoto, 'sha256' | 'type' | 'id' | 'serverUrl' | 'geo' | 'capturedAt'>
+		> = {};
 		for (const [tag, p] of Object.entries(photosByTag)) {
-			out[tag] = { sha256: p.sha256, type: p.type, id: p.id, serverUrl: p.serverUrl };
+			out[tag] = {
+				sha256: p.sha256, type: p.type, id: p.id, serverUrl: p.serverUrl,
+				geo: p.geo ? { ...p.geo } : null,
+				capturedAt: p.capturedAt
+			};
 		}
 		return out;
 	}
@@ -167,6 +174,7 @@
 			localStorage.setItem(progressKey(), JSON.stringify({
 				started: hasReportProgress,
 				clientOpId,
+				puLat, puLng, puAdjusted,
 				addrFound, present, connected, inspection, mkd, inOperation, domestic, seasonal,
 				inOperationTouched, domesticTouched,
 				noAccess, highPu, outcome, meterMatches, bypass, noDamage, sealsOk, freeAccess,
@@ -187,6 +195,9 @@
 		try {
 			const p = JSON.parse(raw);
 			if (typeof p.clientOpId === 'string' && p.clientOpId) clientOpId = p.clientOpId;
+			if (typeof p.puLat === 'number') puLat = p.puLat;
+			if (typeof p.puLng === 'number') puLng = p.puLng;
+			if (typeof p.puAdjusted === 'boolean') puAdjusted = p.puAdjusted;
 			if (typeof p.addrFound === 'boolean') addrFound = p.addrFound;
 			if (typeof p.present === 'boolean') present = p.present;
 			if (typeof p.connected === 'boolean') connected = p.connected;
@@ -239,7 +250,12 @@
 						url: typeof value.url === 'string' ? value.url : '',
 						id: typeof value.id === 'number' ? value.id : undefined,
 						serverUrl: typeof value.serverUrl === 'string' ? value.serverUrl : undefined,
-						type: typeof value.type === 'string' ? value.type : undefined
+						type: typeof value.type === 'string' ? value.type : undefined,
+						geo:
+							value.geo && typeof value.geo.lat === 'number' && typeof value.geo.lng === 'number'
+								? { lat: value.geo.lat, lng: value.geo.lng }
+								: undefined,
+						capturedAt: typeof value.capturedAt === 'number' ? value.capturedAt : undefined
 					};
 				}
 				photosByTag = restored;
@@ -310,7 +326,7 @@
 			if (noAccess) r.push('Нет доступа');
 			if (highPu) r.push('ПУ на высоте');
 			if (vpuNoRemote) r.push('ВПУ без пульта');
-			if (!noAccess && !highPu && !vpuNoRemote) r.push('Осмотр ПУ невозможен');
+			if (!noAccess && !highPu && !vpuNoRemote && !seasonal) r.push('Осмотр ПУ невозможен');
 		}
 		if (seasonal) r.push('Сезонное использование');
 		return r;
@@ -329,7 +345,7 @@
 			if (noAccess) t.push('Нет доступа');
 			if (highPu) t.push('ПУ на высоте');
 			if (vpuNoRemote) t.push('ВПУ без пульта');
-			if (!noAccess && !highPu && !vpuNoRemote) t.push('Осмотр ПУ невозможен');
+			if (!noAccess && !highPu && !vpuNoRemote && !seasonal) t.push('Осмотр ПУ невозможен');
 		}
 		if (!inOperation) t.push('Не эксплуатируется');
 		if (!domestic && isFl) t.push('Небытовое назначение');
@@ -571,6 +587,7 @@
 			}
 		}
 		restoreProgress();
+		seedSeasonalFromTask(task);
 		void hydratePhotosFromCache().then(() => rehydratePhotos());
 		if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 		try {
@@ -592,6 +609,7 @@
 			} else if (!task) {
 				error = 'Задание не найдено';
 			}
+			seedSeasonalFromTask(task);
 		} catch {
 			if (!task) error = 'Ошибка загрузки задания';
 		}
@@ -651,7 +669,10 @@
 								await cacheLocalPhoto(taskNumber, job.tag, blob);
 							}
 						);
-						if (p) photosByTag = { ...photosByTag, [job.tag]: p };
+						if (p) {
+							photosByTag = { ...photosByTag, [job.tag]: p };
+							saveProgress();
+						}
 					}
 				} catch {
 					/* камера/сеть не сработали — не блокируем остальные кадры */
@@ -717,6 +738,25 @@
 		photosByTag = next;
 		void deleteLocalPhoto(taskNumber, tag).catch(() => {});
 	}
+	// Срез нижестоящей ветки: показания и акт больше не относятся к текущему отчёту.
+	function clearReadingAndActPhotos() {
+		for (const tag of Object.keys(photosByTag)) {
+			if (tag.startsWith('Показания тариф ') || tag === 'Акт' || tag === 'Акт неучтённого потребления') {
+				clearPhoto(tag);
+			}
+		}
+		readingsCount = 0;
+		readingsValues = [];
+		readingsConfirmed = false;
+		readingsCollapsed = false;
+		readingOpen = false;
+		readingVal = '';
+		readingIdx = 0;
+		actSkipped = false;
+		actCollapsed = false;
+		actTypeManual = '';
+		actTypeDialog = false;
+	}
 	function setAddr(v: boolean) {
 		addrFound = v;
 		if (!v) { if (!photosByTag['Адрес не найден']) void takeTagPhoto('Адрес не найден'); } else clearPhoto('Адрес не найден');
@@ -737,9 +777,33 @@
 			clearPhoto('Нет доступа');
 			clearPhoto('ПУ на высоте');
 			clearPhoto('ВПУ без пульта');
+			clearPhoto('Сезонное использование');
 			noAccess = false;
 			highPu = false;
 			vpuNoRemote = false;
+			seasonal = false;
+		}
+	}
+	// Сезонник — разновидность недопуска. Если он уже отмечен, клик по выключенному
+	// «Осмотр ПУ возможен» открывает диалог с включённой сезонной пимпочкой.
+	function toggleInspection() {
+		if (!inspection && seasonal) {
+			offDialog = true;
+			return;
+		}
+		setInspection(!inspection);
+	}
+	let seasonalSeedChecked = false;
+	function seedSeasonalFromTask(t: MobileTask | null) {
+		if (seasonalSeedChecked || !t) return;
+		if (localStorage.getItem(progressKey())) {
+			seasonalSeedChecked = true;
+			return;
+		}
+		if (t.last_result === 'сезонное использование') {
+			seasonalSeedChecked = true;
+			seasonal = true;
+			inspection = false;
 		}
 	}
 	function setInOperation(v: boolean) {
@@ -760,6 +824,8 @@
 		noAccess = kind === 'noAccess';
 		highPu = kind === 'highPu';
 		vpuNoRemote = kind === 'vpu';
+		seasonal = false;
+		clearPhoto('Сезонное использование');
 		offDialog = false;
 		const all = { noAccess: 'Нет доступа', highPu: 'ПУ на высоте', vpu: 'ВПУ без пульта' } as const;
 		const tag = all[kind];
@@ -779,26 +845,40 @@
 		noAccess = false;
 		highPu = false;
 		vpuNoRemote = false;
+		seasonal = false;
 		clearPhoto('Нет доступа');
 		clearPhoto('ПУ на высоте');
 		clearPhoto('ВПУ без пульта');
+		clearPhoto('Сезонное использование');
+		saveProgress();
 	}
 
 	async function setSeasonal(v: boolean) {
 		if (!v) {
 			seasonal = false;
 			clearPhoto('Сезонное использование');
+			saveProgress();
 			return;
 		}
+		// Сезон — такой же недопуск: он взаимоисключается с остальными причинами.
+		inspection = false;
+		noAccess = false;
+		highPu = false;
+		vpuNoRemote = false;
+		clearPhoto('Нет доступа');
+		clearPhoto('ПУ на высоте');
+		clearPhoto('ВПУ без пульта');
 		seasonal = true;
 		if (!photosByTag['Сезонное использование']) {
 			await takeTagPhoto('Сезонное использование');
 		}
 		if (!photosByTag['Сезонное использование']) seasonal = false;
+		saveProgress();
 	}
 
 	async function startCheck() {
 		if (seasonal) {
+			resetAccountBranch();
 			if (!photosByTag['Сезонное использование']) {
 				await takeTagPhoto('Сезонное использование');
 				if (!photosByTag['Сезонное использование']) return;
@@ -807,11 +887,7 @@
 			return;
 		}
 		if (anyOff) {
-			accountOutcome = 'none';
-			readingsCount = 0;
-			readingsValues = [];
-			readingsConfirmed = false;
-			readingsCollapsed = false;
+			resetAccountBranch();
 		}
 		outcome = anyOff ? 'impossible' : 'ready';
 	}
@@ -881,6 +957,10 @@
 		}
 	}
 	function chooseMeterReason(r: string) {
+		// Смена ветки статуса учёта рубит нижестоящие показания/акт.
+		clearReadingAndActPhotos();
+		bankAcknowledged = false;
+		accountOutcome = 'none';
 		meterOffReason = r;
 		meterOffDialog = false;
 		if (r !== 'Установлен новый ПУ') denyReasons = [];
@@ -1063,6 +1143,138 @@
 	}
 
 	const DENY_REASONS = ['ПУ неисправен', 'Не соответствует ПП890', 'Истёк срок эксплуатации', 'Класс точности хуже 2.0', 'Не в реестре СИ'];
+
+	// Срез ветки учёта и всего, что выросло ниже неё (показания, инструменталка, акт).
+	function resetAccountBranch() {
+		const accountTags = new Set<string>([
+			...METER_OFF_OPTIONS, ...DENY_REASONS, ...DAMAGE_OPTIONS, ...SEAL_OPTIONS,
+			'Подключение в обход ПУ', 'Новый ПУ', 'допущен новый пу'
+		]);
+		for (const tag of Object.keys(photosByTag)) {
+			if (accountTags.has(tag) || tag.startsWith('Пломба')) clearPhoto(tag);
+		}
+		clearReadingAndActPhotos();
+
+		accountOutcome = 'none';
+		meterMatches = true;
+		bypass = false;
+		noDamage = true;
+		sealsOk = true;
+		freeAccess = true;
+		meterOffDialog = false;
+		meterOffReason = '';
+		damageDialog = false;
+		damageReasons = [];
+		sealDialog = false;
+		sealReason = '';
+		sealReasons = [];
+		bindingIncorrect = false;
+		restoreAccount = false;
+		sealInstallDialog = false;
+		sealRows = [{ place: '', type: '', number: '' }];
+		sealPick = null;
+		sealPhase = null;
+		newVpuStep = null;
+		vpuType = '';
+		newVpuAdmitted = false;
+		denyReasons = [];
+		vpuTypeChosen = false;
+		newVpuSerial = '';
+		newVpuReading = '';
+		instrViolation = false;
+		instrType = '';
+		instrPhase = '';
+		instrCoeff = '';
+		instrDialog = false;
+		instrPhaseDialog = false;
+		instrCollapsed = false;
+		instrSealDone = false;
+		bankAcknowledged = false;
+		bankPromptReady = false;
+		actTypeManual = '';
+		actTypeDialog = false;
+	}
+
+	// Куст проверки: координату даёт активная ветка, а не последний кадр вообще.
+	// Ручное «Уточнить» важнее; фото акта (часто уже из дома) координату не задаёт.
+	type PhotoGeoPoint = { tag: string; lat: number; lng: number; capturedAt: number };
+	const branchPhotoGeo = $derived.by(() => {
+		const entries: PhotoGeoPoint[] = [];
+		for (const [tag, p] of Object.entries(photosByTag)) {
+			if (p.geo && Number.isFinite(p.geo.lat) && Number.isFinite(p.geo.lng)) {
+				entries.push({
+					tag,
+					lat: p.geo.lat,
+					lng: p.geo.lng,
+					capturedAt: p.capturedAt ?? 0
+				});
+			}
+		}
+		const latest = (list: PhotoGeoPoint[]) =>
+			list.reduce<PhotoGeoPoint | null>((best, item) => {
+				if (!best) return item;
+				return item.capturedAt >= best.capturedAt ? item : best;
+			}, null);
+		const isAct = (tag: string) => tag === 'Акт' || tag === 'Акт неучтённого потребления';
+		const isBlocking = (tag: string) => {
+			if (isAct(tag)) return false;
+			return (
+				requiredTags.includes(tag) ||
+				DENY_REASONS.includes(tag) ||
+				METER_OFF_OPTIONS.includes(tag) ||
+				DAMAGE_OPTIONS.includes(tag) ||
+				SEAL_OPTIONS.includes(tag) ||
+				tag === 'Подключение в обход ПУ' ||
+				tag === 'Новый ПУ' ||
+				tag === 'допущен новый пу' ||
+				tag.startsWith('Пломба ')
+			);
+		};
+
+		if (outcome === 'seasonal') {
+			const seasonalPhoto = latest(entries.filter((e) => e.tag === 'Сезонное использование'));
+			if (seasonalPhoto) return seasonalPhoto;
+		}
+
+		// Если показания активны — берём самое свежее фото показаний.
+		const readingPhotos =
+			outcome === 'ready' && readingsCount > 0
+				? entries.filter((e) => {
+						const match = /^Показания тариф (\d+)$/.exec(e.tag);
+						return !!match && Number(match[1]) <= readingsCount;
+					})
+				: [];
+		if (readingPhotos.length) return latest(readingPhotos);
+
+		// Показаний нет — берём последнюю фотографию ветки, которая им мешает/их отменяет.
+		const blockers = entries.filter((e) => {
+			if (outcome === 'impossible') {
+				return requiredTags.includes(e.tag) && !isAct(e.tag);
+			}
+			return isBlocking(e.tag);
+		});
+		if (blockers.length) return latest(blockers);
+
+		// Последний резерв до предвычисленной точки задания, но без фото акта.
+		return latest(entries.filter((e) => !isAct(e.tag)));
+	});
+	const mapPoint = $derived.by(() => {
+		if (puAdjusted && puLat != null && puLng != null) {
+			return { lat: puLat, lng: puLng, adjusted: true, photoTag: '' };
+		}
+		if (branchPhotoGeo) {
+			return {
+				lat: branchPhotoGeo.lat,
+				lng: branchPhotoGeo.lng,
+				adjusted: false,
+				photoTag: branchPhotoGeo.tag
+			};
+		}
+		if (puLat != null && puLng != null) {
+			return { lat: puLat, lng: puLng, adjusted: false, photoTag: '' };
+		}
+		return null;
+	});
 	async function addSealRow() {
 		const row = sealRows[sealRows.length - 1];
 		if (row?.place) {
@@ -1130,6 +1342,11 @@
 	function cancelReading() {
 		readingOpen = false;
 		readingVal = '';
+		saveProgress();
+	}
+	// Редактирование показаний = сброс ветки показаний и всего, что выросло ниже (акт).
+	function editReadings() {
+		clearReadingAndActPhotos();
 		saveProgress();
 	}
 
@@ -1312,9 +1529,17 @@
 				<span class="rounded-full bg-muted px-2.5 py-1 text-[15px] font-medium text-muted-foreground">{taskNumber}</span>
 				<span class="rounded-full bg-muted px-2.5 py-1 text-[15px] font-medium text-muted-foreground">{displayWorkType(task.work_type)}</span>
 				<span class="rounded-full border border-[#85956e] bg-[#85956e] px-2.5 py-1 text-[15px] font-semibold text-white">{task.customer || 'РЛЭ'}</span>
+				{#if task.last_result === 'сезонное использование' || seasonal}
+					<span title="Сезонное использование" class="rounded-full bg-violet-600 px-2.5 py-1 text-[15px] font-bold text-white">С</span>
+				{/if}
 			</div>
 			<div class="mt-2 text-base font-semibold">{task.subscriber_name ?? '—'}</div>
 			<div class="text-sm text-muted-foreground">{task.address ?? '—'}</div>
+			{#if task.task_text}
+				<div class="mt-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-sm font-medium text-slate-900">
+					{task.task_text}
+				</div>
+			{/if}
 			{#if task.energy_object_code}
 				<div class="mt-1 text-base font-medium text-muted-foreground">№ ЭО: {task.energy_object_code}</div>
 			{/if}
@@ -1350,16 +1575,10 @@
 									<span class="inline-block size-4 rounded-full bg-white shadow {connected ? 'translate-x-4' : 'translate-x-0.5'}"></span>
 								</span>
 							</button>
-							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {inspection ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50 text-slate-900'}" onclick={() => setInspection(!inspection)} aria-pressed={inspection}>
+							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {inspection ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50 text-slate-900'}" onclick={toggleInspection} aria-pressed={inspection}>
 								<span>Осмотр ПУ возможен</span>
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {inspection ? 'bg-[#85956e]' : 'bg-slate-300'}">
 									<span class="inline-block size-4 rounded-full bg-white shadow {inspection ? 'translate-x-4' : 'translate-x-0.5'}"></span>
-								</span>
-							</button>
-							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {seasonal ? 'border-violet-300 bg-violet-50 text-slate-900' : 'border-slate-300 bg-white text-slate-800'}" onclick={() => setSeasonal(!seasonal)} aria-pressed={seasonal}>
-								<span>Сезонное использование</span>
-								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {seasonal ? 'bg-violet-600' : 'bg-slate-300'}">
-									<span class="inline-block size-4 rounded-full bg-white shadow {seasonal ? 'translate-x-4' : 'translate-x-0.5'}"></span>
 								</span>
 							</button>
 						</div>
@@ -1422,14 +1641,16 @@
 				<div class="relative z-0 rounded-lg border p-3">
 					<div class="mb-1 flex items-center justify-between">
 						<span class="text-sm font-semibold">Место ПУ</span>
-						{#if puLat != null && puLng != null}
+						{#if mapPoint}
 							<button class="text-sm text-primary" onclick={() => (pickerOpen = true)}>Уточнить</button>
 						{/if}
 					</div>
-					{#if puLat != null && puLng != null}
-						<PointMap lat={puLat} lng={puLng} color={puAdjusted ? '#FEA201' : '#22c55e'} />
-						{#if puAdjusted}
+					{#if mapPoint}
+						<PointMap lat={mapPoint.lat} lng={mapPoint.lng} color={mapPoint.adjusted || mapPoint.photoTag ? '#FEA201' : '#22c55e'} />
+						{#if mapPoint.adjusted}
 							<div class="mt-1 text-xs text-amber-700">Точка уточнена</div>
+						{:else if mapPoint.photoTag}
+							<div class="mt-1 text-xs text-muted-foreground">Точка по фото: {mapPoint.photoTag}</div>
 						{/if}
 					{:else}
 						<div class="text-xs text-muted-foreground">Нет координат</div>
@@ -1578,7 +1799,7 @@
 					</div>
 				{:else if readingsCollapsed}
 					<div class="mt-2 flex h-[52px] items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3 text-slate-900" transition:slide={{ duration: 180 }}>
-						<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => { readingsCollapsed = false; readingsConfirmed = false; }}><NotebookPen class="size-5" /></button>
+						<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={editReadings}><NotebookPen class="size-5" /></button>
 						<span class="flex-1 whitespace-nowrap text-[16px] font-semibold">Показания Т1 · {readingsValues[0] || '—'}, Т2 · {readingsValues[1] || '—'}</span>
 					</div>
 				{:else}
@@ -1637,12 +1858,17 @@
 						<div class="relative z-0 rounded-lg border p-3">
 							<div class="mb-1 flex items-center justify-between">
 								<span class="text-sm font-semibold">Место ПУ</span>
-								{#if puLat != null && puLng != null}
+								{#if mapPoint}
 									<button class="text-sm text-primary" onclick={() => (pickerOpen = true)}>Уточнить</button>
 								{/if}
 							</div>
-							{#if puLat != null && puLng != null}
-								<PointMap lat={puLat} lng={puLng} color={puAdjusted ? '#FEA201' : '#22c55e'} />
+							{#if mapPoint}
+								<PointMap lat={mapPoint.lat} lng={mapPoint.lng} color={mapPoint.adjusted || mapPoint.photoTag ? '#FEA201' : '#22c55e'} />
+								{#if mapPoint.adjusted}
+									<div class="mt-1 text-xs text-amber-700">Точка уточнена</div>
+								{:else if mapPoint.photoTag}
+									<div class="mt-1 text-xs text-muted-foreground">Точка по фото: {mapPoint.photoTag}</div>
+								{/if}
 							{:else}
 								<div class="text-xs text-muted-foreground">Нет координат</div>
 							{/if}
@@ -1684,7 +1910,16 @@
 						<span class="inline-block size-4 rounded-full bg-white shadow {vpuNoRemote ? 'translate-x-4' : 'translate-x-0.5'}"></span>
 					</span>
 				</button>
+				<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {seasonal ? 'border-violet-300 bg-violet-50 text-slate-900' : ''}" onclick={() => void setSeasonal(!seasonal)} aria-pressed={seasonal}>
+					<span>Сезонное использование</span>
+					<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {seasonal ? 'bg-violet-600' : 'bg-slate-300'}">
+						<span class="inline-block size-4 rounded-full bg-white shadow {seasonal ? 'translate-x-4' : 'translate-x-0.5'}"></span>
+					</span>
+				</button>
 			</div>
+			{#if seasonal}
+				<button class="mt-3 w-full rounded-lg border border-violet-300 bg-violet-50 px-3 py-3 text-base font-semibold text-slate-900" onclick={() => { offDialog = false; saveProgress(); }}>Готово</button>
+			{/if}
 			<button class="mt-3 w-full rounded-lg border px-3 py-3 text-base" onclick={closeDialog}>Отмена</button>
 		</div>
 	</div>
@@ -1830,15 +2065,16 @@
 	</div>
 {/if}
 
-{#if pickerOpen && puLat != null && puLng != null}
+{#if pickerOpen && mapPoint}
 	<PointPicker
-		lat={puLat}
-		lng={puLng}
+		lat={mapPoint.lat}
+		lng={mapPoint.lng}
 		onSave={(a, b) => {
 			puLat = a;
 			puLng = b;
 			puAdjusted = true;
 			pickerOpen = false;
+			saveProgress();
 		}}
 		onClose={() => (pickerOpen = false)}
 	/>

@@ -11,6 +11,9 @@ export interface TakenPhoto {
 	type?: string;
 	id?: number;
 	serverUrl?: string;
+	// Геометка момента съёмки (та же, что ушла в EXIF/плашку). Нужна для точки на карте.
+	geo?: { lat: number; lng: number } | null;
+	capturedAt?: number;
 }
 
 export interface PhotoContext {
@@ -44,6 +47,8 @@ export async function takePhoto(
 	}
 
 	const url = URL.createObjectURL(blob);
+	const capturedAt = Date.now();
+	const geoPoint = geo ? { lat: geo.lat, lng: geo.lng } : null;
 	if (onCaptured) {
 		try {
 			await onCaptured(blob);
@@ -53,7 +58,10 @@ export async function takePhoto(
 	}
 	try {
 		const uploaded = await uploadPhotoBlob(clientOpId, taskNumber, blob, photoType, caption);
-		return { sha256: uploaded.sha256, url, id: uploaded.id, serverUrl: uploaded.url };
+		return {
+			sha256: uploaded.sha256, url, id: uploaded.id, serverUrl: uploaded.url,
+			geo: geoPoint, capturedAt
+		};
 	} catch {
 		await enqueuePhoto({
 			client_op_id: clientOpId,
@@ -62,7 +70,7 @@ export async function takePhoto(
 			photo_type: photoType,
 			caption
 		});
-		return { sha256: 'pending', url };
+		return { sha256: 'pending', url, geo: geoPoint, capturedAt };
 	}
 }
 

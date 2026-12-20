@@ -1,6 +1,6 @@
 import { api } from './client';
 
-export type Role = 'администратор' | 'специалист' | 'менеджер' | 'оператор' | 'работник';
+export type Role = 'администратор' | 'специалист' | 'менеджер' | 'оператор' | 'работник' | 'заказчик';
 
 export interface AdminUser {
 	id: number;
