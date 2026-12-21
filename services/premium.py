@@ -29,7 +29,8 @@ _IN_CHUNK = 32500
 
 # ─── 1С-файл (вкладка «1С» отчёта по нормативам) ───
 # TDSheet («Полная выгрузка из 1С УЛР»): «Дата работ» (9/J),
-# «Поручение контрагента» (5/F), «Непосредственный исполнитель1/2» (15/16 P/Q),
+# «Поручение контрагента» (5/F), «Непосредственные исполнители» (15/P,
+# несколько ФИО через `;`; старый формат — отдельные колонки 15/16),
 # «Заказчик.Входит в группу» (3/D, первый токен, ЛЭ ≡ РЛЭ / ПСК),
 # «Проект строка» (1/B).
 COL_1C_DATE = 9
@@ -128,6 +129,15 @@ def _1c_customer(value) -> str:
     return "РЛЭ" if first == "ЛЭ" else first
 
 
+def _has_second_executor(work: str) -> bool:
+    """Бригадный второй исполнитель допустим только на этих работах."""
+    if work in ("Допуск ПУ", "Допуск ПУ 3ф"):
+        return True
+    if work.startswith("Инструментальная проверка"):
+        return "1ф" not in work
+    return False
+
+
 def _read_1c_sheet(content: bytes) -> list[list]:
     """Читает TDSheet из 1С-файла (calamine, fallback openpyxl)."""
     try:
@@ -179,6 +189,18 @@ async def build_1c_rows(db_session: AsyncSession, content: bytes, period: str = 
             if name:
                 staff_by_name[_norm_name(name)] = staff_id
 
+    header = [str(v or "").strip().lower() for v in (sheet[0] if sheet else [])]
+
+    def header_col(*names: str) -> int | None:
+        for i, value in enumerate(header):
+            if value in names:
+                return i
+        return None
+
+    combined_executor_col = header_col("непосредственные исполнители")
+    executor1_col = header_col("непосредственный исполнитель1") or COL_1C_EXECUTOR1
+    executor2_col = header_col("непосредственный исполнитель2") or COL_1C_EXECUTOR2
+
     counts: dict[tuple[str, str], int] = defaultdict(int)
     norm_by_work: dict[str, int] = {}
     for row in sheet[1:]:
@@ -208,12 +230,24 @@ async def build_1c_rows(db_session: AsyncSession, content: bytes, period: str = 
             title, norm = carte_map.get(work, (work, 0))
 
         norm_by_work[title] = norm
+        if combined_executor_col is not None:
+            executor_names = [
+                name.strip()
+                for name in _cell(row, combined_executor_col).split(";")
+                if name.strip()
+            ]
+        else:
+            executor_names = [
+                _cell(row, executor1_col),
+                _cell(row, executor2_col),
+            ]
+        executor_names = [name for name in executor_names if name]
+        # Второй исполнитель допустим только на бригадных работах;
+        # операторы могли ошибочно указать его и на остальных.
+        executor_names = executor_names[:2] if _has_second_executor(work) else executor_names[:1]
         # Если в строке 1С указаны два исполнителя, каждый выполнял эту работу:
         # каждому — отдельная строка с тем же количеством и нормативом.
-        executor_names = {_cell(row, COL_1C_EXECUTOR1)}
-        executor_names.add(_cell(row, COL_1C_EXECUTOR2))
-        executor_names.discard("")
-        for executor in executor_names:
+        for executor in dict.fromkeys(executor_names):
             counts[(executor, title)] += 1
 
     if not counts:
