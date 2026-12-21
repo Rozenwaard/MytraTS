@@ -5,6 +5,7 @@
 	import { getToken } from '$lib/mobile/auth.svelte';
 	import { mobileApi, MobileApiError } from '$lib/mobile/client';
 	import { fetchPhotoBlobUrl } from '$lib/mobile/photo-upload';
+	import { cacheLocalPhoto, localPhotosForTask } from '$lib/mobile/queue';
 	import { getDoneTasks, markActPhotoUploaded } from '$lib/mobile/doneCache';
 	import { takePhoto } from '$lib/mobile/photo';
 	import { getPosition, warmPosition } from '$lib/mobile/geo';
@@ -237,11 +238,40 @@
 		photoOffsetY = Math.min(800, Math.max(-800, photoOffsetY - e.deltaY));
 	}
 
+	async function loadLocalReport(): Promise<boolean> {
+		const entry = getDoneTasks().find((d) => d.task_number === taskNumber);
+		if (!entry?.report) return false;
+		report = entry.report as Report;
+		try {
+			const rows = await localPhotosForTask(taskNumber);
+			for (const u of Object.values(photoSrc)) {
+				try {
+					URL.revokeObjectURL(u);
+				} catch {
+					/* ignore */
+				}
+			}
+			const next: Record<number, string> = {};
+			photos = rows.map((row, i) => {
+				const id = i + 1;
+				next[id] = URL.createObjectURL(row.blob);
+				return { id, photo_type: 'general', caption: row.caption, url: '' };
+			});
+			photoSrc = next;
+		} catch {
+			photos = [];
+			photoSrc = {};
+		}
+		return true;
+	}
+
 	async function uploadActPhoto() {
 		actUploading = true;
 		try {
 			const geo = await getPosition();
-			const p = await takePhoto(crypto.randomUUID(), taskNumber, doneEntry?.task ?? null, geo, 'act');
+			const p = await takePhoto(crypto.randomUUID(), taskNumber, doneEntry?.task ?? null, geo, 'act', '', async (blob) => {
+				await cacheLocalPhoto(taskNumber, 'Акт', blob);
+			});
 			if (p) {
 				markActPhotoUploaded(taskNumber);
 				try {
@@ -268,19 +298,29 @@
 		// Прогреваем гео и CameraX заранее: фото акта с отчёта должно открываться быстрее.
 		warmPosition();
 		void CameraStream.prewarm().catch(() => {});
+		const entry = getDoneTasks().find((d) => d.task_number === taskNumber);
+		const localLoaded = await loadLocalReport();
+		if (localLoaded) loading = false;
+		if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+			if (!localLoaded) error = 'Связи нет, а локальная копия отчёта ещё не сохранена';
+			loading = false;
+			if (entry?.actPhotoMissing) actPrompt = true;
+			return;
+		}
 		try {
 			const [rep, ph] = await Promise.all([
 				mobileApi<{ report: Report | null }>(`/api/m/1/tasks/${encodeURIComponent(taskNumber)}/report`),
 				mobileApi<{ photos: Photo[] }>(`/api/m/1/tasks/${encodeURIComponent(taskNumber)}/photos`)
 			]);
-			report = rep.report;
-			photos = ph.photos ?? [];
-			void loadPhotoBlobs();
+			if (rep.report) report = rep.report;
+			if ((ph.photos ?? []).length > 0) {
+				photos = ph.photos ?? [];
+				void loadPhotoBlobs();
+			}
 		} catch (err) {
-			error = err instanceof MobileApiError ? err.message : 'Ошибка загрузки отчёта';
+			if (!localLoaded) error = err instanceof MobileApiError ? err.message : 'Ошибка загрузки отчёта';
 		} finally {
 			loading = false;
-			const entry = getDoneTasks().find((d) => d.task_number === taskNumber);
 			if (entry?.actPhotoMissing) actPrompt = true;
 		}
 	});

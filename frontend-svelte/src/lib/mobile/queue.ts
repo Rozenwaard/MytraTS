@@ -191,6 +191,7 @@ export async function queueCount(): Promise<{ reports: number; photos: number }>
 let flushing = false;
 
 export async function flushQueue(): Promise<{ reports: number; photos: number }> {
+	if (typeof navigator !== 'undefined' && navigator.onLine === false) return { reports: 0, photos: 0 };
 	if (flushing) return { reports: 0, photos: 0 };
 	flushing = true;
 	try {
@@ -243,9 +244,6 @@ async function flushQueueInner(): Promise<{ reports: number; photos: number }> {
 export function setupAutoFlush(): void {
 	if (typeof window === 'undefined') return;
 	window.addEventListener('online', () => {
-		void flushQueue();
-	});
-	window.addEventListener('focus', () => {
 		void flushQueue();
 	});
 	document.addEventListener('visibilitychange', () => {

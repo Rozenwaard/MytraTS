@@ -60,8 +60,29 @@ check(
 );
 check(
 	'Новая карточка: офлайн-отчёт ставится в очередь и прогресс очищается',
-	newCard.includes('enqueueReport(payload)') && newCard.includes('function clearProgress()'),
+	newCard.includes('enqueueReport(payload)') && newCard.includes('function clearProgress('),
 	'new card submitReport должен ставить сетевую ошибку/офлайн в enqueueReport и чистить прогресс'
+);
+check(
+	'Офлайн: фото и API не ждут сетевой таймаут',
+	photoUpload.includes("navigator.onLine === false") &&
+		read('frontend-svelte/src/lib/mobile/client.ts').includes("navigator.onLine === false"),
+	'photo-upload.ts и client.ts должны быстро завершать вызов при navigator.onLine === false'
+);
+check(
+	'Офлайн: flushQueue не уходит в сеть',
+	queue.includes("navigator.onLine === false"),
+	'flushQueue должен возвращаться без сетевых попыток при выключенной сети'
+);
+check(
+	'Офлайн: локальный архив отчёта доступен в календаре',
+	reportPage.includes('loadLocalReport') && doneCache.includes('report?: Record<string, unknown>'),
+	'doneCache/report page должны хранить и показывать payload отчёта без связи'
+);
+check(
+	'Допуск ПУ: тег фото и резюме',
+	newCard.includes("'Допущен новый ПУ'") && newCard.includes('dopuskSealSummary'),
+	'фото нового ПУ должно иметь тег «Допущен новый ПУ», а резюме пломб — использовать dopuskSealSummary'
 );
 check(
 	'client_op_id сохраняется в прогрессе обеих карточек',

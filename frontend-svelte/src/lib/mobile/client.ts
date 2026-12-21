@@ -22,6 +22,9 @@ export function mobileApiUrl(path: string): string {
 type RawResponse = { status: number; text: string };
 
 async function rawRequest(url: string, init?: RequestInit): Promise<RawResponse> {
+	if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+		throw new Error('Нет сети');
+	}
 	if (Capacitor.isNativePlatform()) {
 		// Нативный HTTP (OkHttp) — обходит CORS и WebView-сетку (лечит «Failed to fetch»).
 		const res = await CapacitorHttp.request({

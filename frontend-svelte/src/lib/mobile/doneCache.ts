@@ -12,6 +12,8 @@ export interface DoneTask {
 	minutes?: number;
 	/** Результат отчёта; старые записи (без поля) считаем успешными. */
 	result?: string;
+	/** Снимок payload отчёта для офлайн-архива (сегодня/вчера). */
+	report?: Record<string, unknown>;
 }
 
 const KEY = 'rks.cache.done';
@@ -71,10 +73,24 @@ function persistStats(stats: Record<string, DayStats>) {
 	}
 }
 
-export function addDoneTask(task: MobileTask, minutes = 0, actPhotoMissing = false, result = 'успешно') {
+export function addDoneTask(
+	task: MobileTask,
+	minutes = 0,
+	actPhotoMissing = false,
+	result = 'успешно',
+	report?: Record<string, unknown>
+) {
 	if (!task?.task_number || result !== 'успешно') return;
 	const items = loadDoneTasks().filter((e) => e.task_number !== task.task_number);
-	items.push({ task_number: task.task_number, completed_at: new Date().toISOString(), task, actPhotoMissing, minutes, result });
+	items.push({
+		task_number: task.task_number,
+		completed_at: new Date().toISOString(),
+		task,
+		actPhotoMissing,
+		minutes,
+		result,
+		report
+	});
 	persist(items);
 
 	const stats = loadStats();
@@ -111,7 +127,9 @@ export function getDoneTasks(): DoneTask[] {
 	const cutoff = startOfYesterday();
 	const items = loadDoneTasks().filter((e) => {
 		const t = new Date(e.completed_at).getTime();
-		if (Number.isNaN(t) || t < cutoff) return false;
+		if (Number.isNaN(t)) return false;
+		// Отчёт без фото акта держим до тех пор, пока фото акта не добавят.
+		if (!e.actPhotoMissing && t < cutoff) return false;
 		// Недопуск/сезонники в календарь выполненных не попадают.
 		return !e.result || e.result === 'успешно';
 	});

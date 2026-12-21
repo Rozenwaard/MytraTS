@@ -42,6 +42,9 @@ export async function uploadPhotoBlob(
 	photoType: string,
 	caption = ''
 ): Promise<UploadedPhoto> {
+	if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+		throw new Error('Нет сети');
+	}
 	const token = getToken();
 	const authHeaders: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
 	const ext = blob.type === 'image/webp' ? 'webp' : 'jpg';

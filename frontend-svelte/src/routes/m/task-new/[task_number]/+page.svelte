@@ -36,12 +36,8 @@
 	let error = $state('');
 	let clientOpId = $state('');
 
-	// Демо-согласование для тестовой карточки, пока прод не отдаёт planned_at.
-	const DEMO_PLANNED_TASK = 'TEST-UL-02';
-	const DEMO_PLANNED_AT = '2026-12-23 12:00';
 	function taskPlannedAt(t: MobileTask | null): string | null {
-		if (!t) return null;
-		return t.planned_at ?? (t.task_number === DEMO_PLANNED_TASK ? DEMO_PLANNED_AT : null);
+		return t?.planned_at ?? null;
 	}
 	function shortPlannedDate(t: MobileTask | null): string {
 		const planned = taskPlannedAt(t);
@@ -148,6 +144,7 @@
 	let sealPhase = $state<{ short: string; row: number } | null>(null);
 	let newVpuStep = $state<'ask' | 'deny' | 'admit' | null>(null);
 	let dopuskAnswer = $state<'none' | 'yes' | 'no'>('none');
+	let dopuskSealsOpen = $state(false);
 	let vpuType = $state('');
 	let newVpuAdmitted = $state(false);
 	let denyReasons = $state<string[]>([]);
@@ -169,13 +166,13 @@
 	let workers = $state<MobileWorker[]>([]);
 
 	const progressKey = () => `mytra.progress.${taskNumber}`;
-	function clearProgress() {
+	function clearProgress(keepPhotos = false) {
 		try {
 			localStorage.removeItem(progressKey());
 		} catch {
 			/* ignore */
 		}
-		void clearLocalPhotosForTask(taskNumber).catch(() => {});
+		if (!keepPhotos) void clearLocalPhotosForTask(taskNumber).catch(() => {});
 	}
 	function persistedPhotos() {
 		const out: Record<
@@ -201,6 +198,7 @@
 				inOperationTouched, domesticTouched,
 				noAccess, highPu, outcome, meterMatches, bypass, noDamage, sealsOk, freeAccess,
 				bindingIncorrect, restoreAccount, mpiExpired, sealReasons, denyReasons, newVpuAdmitted, dopuskAnswer,
+				dopuskSealsOpen, vpuType, newVpuSerial, newVpuReading, sealRows,
 				meterOffReason, damageReasons, sealReason, accountOutcome,
 				instrViolation, instrType, instrPhase, instrCoeff, instrCollapsed, instrSealDone,
 				coExecutor,
@@ -248,6 +246,17 @@
 			if (Array.isArray(p.denyReasons)) denyReasons = p.denyReasons;
 			if (typeof p.newVpuAdmitted === 'boolean') newVpuAdmitted = p.newVpuAdmitted;
 			if (p.dopuskAnswer === 'none' || p.dopuskAnswer === 'yes' || p.dopuskAnswer === 'no') dopuskAnswer = p.dopuskAnswer;
+			if (typeof p.dopuskSealsOpen === 'boolean') dopuskSealsOpen = p.dopuskSealsOpen;
+			if (typeof p.vpuType === 'string') vpuType = p.vpuType;
+			if (typeof p.newVpuSerial === 'string') newVpuSerial = p.newVpuSerial;
+			if (typeof p.newVpuReading === 'string') newVpuReading = p.newVpuReading;
+			if (Array.isArray(p.sealRows)) {
+				sealRows = p.sealRows.map((r: any) => ({
+					place: String(r?.place ?? ''),
+					type: String(r?.type ?? ''),
+					number: String(r?.number ?? '')
+				}));
+			}
 			if (typeof p.sealReason === 'string') sealReason = p.sealReason;
 			if (p.accountOutcome === 'confirmed' || p.accountOutcome === 'violation') accountOutcome = p.accountOutcome;
 			if (typeof p.instrViolation === 'boolean') instrViolation = p.instrViolation;
@@ -410,7 +419,7 @@
 	);
 	const dopuskSealSummary = $derived.by(() => {
 		if (dopuskSealNumbers.length === 1) return `Наложена пломба ${dopuskSealNumbers[0]}`;
-		if (dopuskSealNumbers.length > 1) return `Наложены пломбы ${dopuskSealNumbers.join(', ')}`;
+		if (dopuskSealNumbers.length > 1) return `Наложены пломбы ${dopuskSealNumbers[0]}, ...`;
 		return sealRows.some((r) => r.place || r.type || r.number) ? 'Наложена пломба —' : '';
 	});
 	const dopuskRejectReason = $derived(
@@ -422,7 +431,7 @@
 	const dopuskAdmitSummary = $derived(vpuType.trim() ? `Допущен ПУ ${vpuType.trim()}` : 'Допущен ПУ');
 	const dopuskReady = $derived(
 		dopuskAnswer === 'yes'
-			? newVpuAdmitted && !newVpuStep && !sealInstallDialog
+			? newVpuAdmitted && !newVpuStep && !sealInstallDialog && !dopuskSealsOpen
 			: dopuskAnswer === 'no'
 				? denyReasons.length > 0 && !newVpuStep && !damageDialog
 				: false
@@ -952,7 +961,7 @@
 	// --- Этап «Состояние учёта» ---
 	function clearAccountFailurePhotos() {
 		for (const r of [...METER_OFF_OPTIONS, ...DENY_REASONS]) clearPhoto(r);
-		clearPhoto('допущен новый пу');
+		clearPhoto('Допущен новый ПУ');
 	}
 	function setMeterMatches(v: boolean) {
 		meterMatches = v;
@@ -964,7 +973,7 @@
 			clearAccountFailurePhotos();
 			for (const r of DENY_REASONS) clearPhoto(r);
 			for (const r of METER_OFF_OPTIONS) clearPhoto(r);
-			clearPhoto('допущен новый пу');
+			clearPhoto('Допущен новый ПУ');
 			clearPhoto('Новый ПУ');
 			if (meterOffReason) clearPhoto(meterOffReason);
 			meterOffReason = '';
@@ -975,6 +984,7 @@
 			vpuType = '';
 			denyReasons = [];
 			dopuskAnswer = 'none';
+			dopuskSealsOpen = false;
 			// При возврате в «ПУ соответствует» ветка нового ПУ/пломб должна полностью исчезнуть.
 			for (const tag of Object.keys(photosByTag)) {
 				if (tag === 'Пломба' || tag.startsWith('Пломба ') || SEAL_OPTIONS.includes(tag)) clearPhoto(tag);
@@ -1221,7 +1231,7 @@
 	function resetAccountBranch() {
 		const accountTags = new Set<string>([
 			...METER_OFF_OPTIONS, ...DENY_REASONS, ...DAMAGE_OPTIONS, ...SEAL_OPTIONS,
-			'Подключение в обход ПУ', 'Новый ПУ', 'допущен новый пу', 'Вышел срок МПИ'
+			'Подключение в обход ПУ', 'Новый ПУ', 'Допущен новый ПУ', 'Вышел срок МПИ'
 		]);
 		for (const tag of Object.keys(photosByTag)) {
 			if (accountTags.has(tag) || tag.startsWith('Пломба')) clearPhoto(tag);
@@ -1253,6 +1263,7 @@
 		newVpuAdmitted = false;
 		denyReasons = [];
 		dopuskAnswer = 'none';
+		dopuskSealsOpen = false;
 		vpuTypeChosen = false;
 		newVpuSerial = '';
 		newVpuReading = '';
@@ -1301,7 +1312,7 @@
 				SEAL_OPTIONS.includes(tag) ||
 				tag === 'Подключение в обход ПУ' ||
 				tag === 'Новый ПУ' ||
-				tag === 'допущен новый пу' ||
+				tag === 'Допущен новый ПУ' ||
 				tag === 'Вышел срок МПИ' ||
 				tag.startsWith('Пломба ')
 			);
@@ -1374,7 +1385,7 @@
 			...SEAL_OPTIONS,
 			'Подключение в обход ПУ',
 			'Новый ПУ',
-			'допущен новый пу',
+			'Допущен новый ПУ',
 			'Вышел срок МПИ'
 		]);
 		for (const tag of Object.keys(photosByTag)) {
@@ -1382,6 +1393,7 @@
 		}
 		newVpuAdmitted = false;
 		newVpuStep = v === 'yes' ? 'admit' : 'deny';
+		dopuskSealsOpen = false;
 		vpuType = '';
 		vpuTypeChosen = false;
 		newVpuSerial = '';
@@ -1397,11 +1409,12 @@
 	}
 
 	async function saveNewVpu() {
-		await takeTagPhoto('допущен новый пу');
-		if (!photosByTag['допущен новый пу']) return;
+		await takeTagPhoto('Допущен новый ПУ');
+		if (!photosByTag['Допущен новый ПУ']) return;
 		newVpuAdmitted = true;
 		newVpuStep = null;
-		sealInstallDialog = true;
+		dopuskSealsOpen = isDopuskPu;
+		sealInstallDialog = !isDopuskPu;
 	}
 	async function saveDeny() {
 		const reasons = [...denyReasons];
@@ -1429,6 +1442,7 @@
 			if (!photosByTag[tag]) await takeTagPhoto(tag);
 		}
 		sealInstallDialog = false;
+		if (isDopuskPu) dopuskSealsOpen = false;
 		if (isInstrumental && instrCollapsed) instrSealDone = true;
 		if (!isInstrumental) restoreAccount = meterMatches && rows.length > 0;
 	}
@@ -1561,15 +1575,15 @@
 		if (typeof navigator !== 'undefined' && navigator.onLine === false) {
 			// Офлайн: отчёт в очередь; фото уже в своей очереди и уйдут раньше отчёта.
 			await enqueueReport(payload);
-			if (outcome === 'ready') addDoneTask(task, normTotal, actPhotoMissing); else removeDoneTask(taskNumber);
-			clearProgress();
+			if (outcome === 'ready') addDoneTask(task, normTotal, actPhotoMissing, 'успешно', payload); else removeDoneTask(taskNumber);
+			clearProgress(outcome === 'ready');
 			await goto('/m/tasks');
 			return;
 		}
 		try {
 			await mobileApi('/api/m/1/reports', { method: 'POST', body: JSON.stringify(payload) });
-			if (outcome === 'ready') addDoneTask(task, normTotal, actPhotoMissing); else removeDoneTask(taskNumber);
-			clearProgress();
+			if (outcome === 'ready') addDoneTask(task, normTotal, actPhotoMissing, 'успешно', payload); else removeDoneTask(taskNumber);
+			clearProgress(outcome === 'ready');
 			await goto('/m/tasks');
 		} catch (e) {
 			if (e instanceof MobileApiError) {
@@ -1579,8 +1593,8 @@
 			} else {
 				// Сетевая ошибка — не теряем отчёт: кладём в офлайн-очередь.
 				await enqueueReport(payload);
-				if (outcome === 'ready') addDoneTask(task, normTotal, actPhotoMissing); else removeDoneTask(taskNumber);
-				clearProgress();
+				if (outcome === 'ready') addDoneTask(task, normTotal, actPhotoMissing, 'успешно', payload); else removeDoneTask(taskNumber);
+				clearProgress(outcome === 'ready');
 				await goto('/m/tasks');
 			}
 		}
@@ -1803,12 +1817,12 @@
 					<div class="p-3">
 						<div class="space-y-1">
 							{#if isDopuskPu}
-								<div class="rounded-lg border border-green-300 bg-green-50 p-3 text-slate-900">
-									<div class="text-base font-semibold">ПУ может быть допущен?</div>
-									<div class="mt-2 grid grid-cols-2 gap-2">
+								<div class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border border-green-300 bg-green-50 px-2 text-left text-base leading-tight text-slate-900">
+									<span class="min-w-0 flex-1 truncate">ПУ может быть допущен?</span>
+									<div class="flex shrink-0 gap-1">
 										<button
 											type="button"
-											class={`h-12 rounded-lg border text-base font-semibold transition ${dopuskAnswer === 'yes' ? 'border-primary bg-primary text-primary-foreground' : 'border-green-300 bg-white text-slate-900'}`}
+											class={`h-8 rounded-md border px-3 text-sm font-semibold transition ${dopuskAnswer === 'yes' ? 'border-primary bg-primary text-primary-foreground' : 'border-green-300 bg-white text-slate-900'}`}
 											onclick={() => chooseDopusk('yes')}
 											aria-pressed={dopuskAnswer === 'yes'}
 										>
@@ -1816,7 +1830,7 @@
 										</button>
 										<button
 											type="button"
-											class={`h-12 rounded-lg border text-base font-semibold transition ${dopuskAnswer === 'no' ? 'border-red-400 bg-red-500 text-white' : 'border-green-300 bg-white text-slate-900'}`}
+											class={`h-8 rounded-md border px-3 text-sm font-semibold transition ${dopuskAnswer === 'no' ? 'border-red-400 bg-red-500 text-white' : 'border-green-300 bg-white text-slate-900'}`}
 											onclick={() => chooseDopusk('no')}
 											aria-pressed={dopuskAnswer === 'no'}
 										>
@@ -1824,6 +1838,47 @@
 										</button>
 									</div>
 								</div>
+								{#if newVpuAdmitted}
+									<div class="mt-1 flex min-h-14 items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3 text-slate-900">
+										<span class="flex-1 text-left text-[16px] font-semibold">{dopuskAdmitSummary}</span>
+									</div>
+									{#if dopuskSealsOpen}
+										<div class="mt-1 rounded-lg border border-green-300 bg-green-50 p-2 text-slate-900">
+											<div class="px-1 pb-1 text-sm font-semibold">Опломбировка</div>
+											<div class="space-y-2">
+												{#each sealRows as row, i (i)}
+													<div class="rounded-lg border bg-background p-2">
+														{#if i < sealRows.length - 1}
+															<div class="text-sm"><span class="text-muted-foreground">Пломба:</span> {row.place || '—'} · {row.type || '—'} · {row.number || '—'}</div>
+														{:else}
+															<div class="space-y-2">
+																<button type="button" class="flex h-10 w-full items-center justify-between rounded-md border px-2 text-left text-sm" onclick={() => (sealPick = { row: i, field: 'place' })}>
+																	<span class={row.place ? '' : 'text-muted-foreground'}>{row.place || 'Место'}</span><span class="text-muted-foreground">▾</span>
+																</button>
+																<button type="button" class="flex h-10 w-full items-center justify-between rounded-md border px-2 text-left text-sm" onclick={() => (sealPick = { row: i, field: 'type' })}>
+																	<span class={row.type ? '' : 'text-muted-foreground'}>{row.type || 'Тип'}</span><span class="text-muted-foreground">▾</span>
+																</button>
+																<input value={row.number} oninput={(e) => (sealRows[i] = { ...sealRows[i], number: e.currentTarget.value })} placeholder="Номер пломбы" class="h-10 w-full rounded-md border px-2 text-sm" />
+															</div>
+														{/if}
+													</div>
+												{/each}
+											</div>
+											<div class="mt-2 flex gap-2">
+												<button class="h-10 flex-1 rounded-lg border text-sm" onclick={addSealRow}>Ещё пломба</button>
+												<button class="h-10 flex-1 rounded-lg border border-primary bg-primary text-sm font-semibold text-primary-foreground" onclick={installSeal}>Готово</button>
+											</div>
+										</div>
+									{:else if dopuskSealSummary}
+										<div class="mt-1 flex min-h-14 items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3 text-slate-900">
+											<span class="flex-1 text-left text-[16px] font-semibold">{dopuskSealSummary}</span>
+										</div>
+									{/if}
+								{:else if dopuskAnswer === 'no' && denyReasons.length > 0}
+									<div class="mt-1 flex min-h-14 items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3 text-slate-900">
+										<span class="flex-1 text-left text-[16px] font-semibold">{dopuskRejectSummary}</span>
+									</div>
+								{/if}
 							{:else}
 								<button type="button" class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {meterMatches ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50 text-slate-900'}" onclick={() => setMeterMatches(!meterMatches)} aria-pressed={meterMatches}>
 									<span>ПУ соответствует</span>

@@ -1,6 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import { mobileAuth } from './auth.svelte';
-import { enqueuePhoto } from './queue';
+import { cacheLocalPhoto, enqueuePhoto } from './queue';
 import { uploadPhotoBlob } from './photo-upload';
 import { CameraStream, dataUrlToBlob } from './camera';
 import type { GeoResult } from './geo';
@@ -55,6 +55,8 @@ export async function takePhoto(
 		} catch {
 			/* локальный кэш превью не критичен для отправки */
 		}
+	} else {
+		await cacheLocalPhoto(taskNumber, caption, blob).catch(() => {});
 	}
 	try {
 		const uploaded = await uploadPhotoBlob(clientOpId, taskNumber, blob, photoType, caption);

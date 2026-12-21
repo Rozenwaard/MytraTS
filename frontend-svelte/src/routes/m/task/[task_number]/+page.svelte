@@ -873,7 +873,7 @@
 		if (typeof navigator !== 'undefined' && navigator.onLine === false) {
 			// Офлайн: сразу в очередь, не ждём сеть.
 			await enqueueReport(payload);
-			if (task && result === 'успешно') addDoneTask(task, normTotal, actPhotoSkipped);
+			if (task && result === 'успешно') addDoneTask(task, normTotal, actPhotoSkipped, 'успешно', payload);
 			clearProgress();
 			submitting = false;
 			await goto('/m/tasks');
@@ -881,7 +881,7 @@
 		}
 		try {
 			await mobileApi('/api/m/1/reports', { method: 'POST', body: JSON.stringify(payload) });
-			if (task && result === 'успешно') addDoneTask(task, normTotal, actPhotoSkipped);
+			if (task && result === 'успешно') addDoneTask(task, normTotal, actPhotoSkipped, 'успешно', payload);
 			clearProgress();
 			await goto('/m/tasks');
 		} catch (err) {
@@ -896,7 +896,7 @@
 			} else {
 				// сетевая ошибка — сохраняем в офлайн-очередь
 				await enqueueReport(payload);
-				if (task && result === 'успешно') addDoneTask(task, normTotal, actPhotoSkipped);
+				if (task && result === 'успешно') addDoneTask(task, normTotal, actPhotoSkipped, 'успешно', payload);
 				submitting = false;
 				await goto('/m/tasks');
 			}
@@ -908,13 +908,8 @@
 		return m ? `${m[3]}.${m[2]}` : value;
 	}
 
-	const DEMO_PLANNED_TASK = 'TEST-UL-02';
-	const DEMO_PLANNED_AT = '2026-12-23 12:00';
-
 	function taskDisplayDate(task: MobileTask | null): string | null {
-		const planned = task?.planned_at ?? (
-			task?.task_number === DEMO_PLANNED_TASK ? DEMO_PLANNED_AT : null
-		);
+		const planned = task?.planned_at ?? null;
 		return planned ? planned.slice(0, 10) : (task?.due_date ?? null);
 	}
 

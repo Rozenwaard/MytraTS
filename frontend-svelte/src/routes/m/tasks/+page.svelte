@@ -105,15 +105,12 @@
 			(t) => t.last_result !== 'успешно' && t.status !== 'Выполнено' && t.status !== 'Отправлено'
 		)
 	);
-	const DEMO_PLANNED_AT = '2026-12-23 12:00';
-	const DEMO_PLANNED_END = '2026-12-23 13:00';
-
 	function taskPlannedAt(t: MobileTask): string | null {
-		return t.planned_at ?? (!!demoPlannedTask && t.task_number === demoPlannedTask ? DEMO_PLANNED_AT : null);
+		return t.planned_at ?? null;
 	}
 
 	function taskPlannedEnd(t: MobileTask): string | null {
-		return t.planned_end ?? (!!demoPlannedTask && t.task_number === demoPlannedTask ? DEMO_PLANNED_END : null);
+		return t.planned_end ?? null;
 	}
 
 	function isTaskPlanned(t: MobileTask): boolean {
@@ -236,13 +233,6 @@
 		if (pa.apt !== pb.apt) return pa.apt - pb.apt;
 		return (a.task_number ?? '').localeCompare(b.task_number ?? '');
 	}
-
-	// Для показа на эмуляторе: если в данных ещё нет согласованного времени,
-	// временно подсвечиваем первую карточку в отсортированном списке.
-	const demoPlannedTask = $derived.by(() => {
-		if (visibleTasks.some((t) => !!t.planned_at)) return null;
-		return [...visibleTasks].sort(cmpAddress)[0]?.task_number ?? null;
-	});
 
 	const filtered = $derived.by(() => {
 		const q = search.trim().toLowerCase();
