@@ -15,7 +15,7 @@ export const TOP_NAV: NavItem[] = [
 	{ href: '/archive', label: 'Архив' },
 	{ href: '/admin', label: 'Админ' },
 	{ href: '/help', label: 'Помощь' },
-	{ href: '/rks', label: 'РКС' },
+	{ href: '/rks/execution', label: 'РКС' },
 	{ href: '/mytrago', label: 'MytraGo' }
 ];
 
@@ -31,8 +31,8 @@ export const SUB_NAV: Record<string, SubTab[]> = {
 		{ href: '/main-afl/list', label: 'Список' }
 	],
 	'/rks': [
-		{ href: '/rks', label: 'Регистрация' },
 		{ href: '/rks/execution', label: 'Выполнение' },
+		{ href: '/rks', label: 'Регистрация' },
 		{ href: '/rks/reestr', label: 'Реестры' }
 	],
 	'/reports': [

@@ -22,11 +22,12 @@
 			if (user?.role === 'заказчик') return false;
 			if (item.href === '/reports') return user?.role === 'администратор';
 			if (item.href === '/admin') return user?.role === 'администратор';
-			if (item.href === '/rks') {
+			if (item.href === '/rks/execution') {
 				return (
 					user?.role === 'администратор' ||
 					user?.role === 'специалист' ||
-					((user?.role === 'оператор' || user?.role === 'работник' || user?.role === 'менеджер') &&
+					user?.role === 'работник' ||
+					((user?.role === 'оператор' || user?.role === 'менеджер') &&
 						['Всеволожское отделение', 'Сертоловское отделение'].includes(user.dept))
 				);
 			}
@@ -38,7 +39,7 @@
 		if (user?.role === 'заказчик') {
 			const path = page.url.pathname;
 			if (!path.startsWith('/rks') || path === '/rks/reestr' || path.startsWith('/rks/reestr/')) {
-				if (path !== '/change-password') goto('/rks');
+				if (path !== '/change-password') goto('/rks/execution');
 			}
 		}
 	});
@@ -68,6 +69,9 @@
 		}
 		if (currentSection === '/rks' && user?.role === 'заказчик') {
 			return tabs.filter((t) => t.href !== '/rks/reestr');
+		}
+		if (currentSection === '/rks' && user?.role === 'работник') {
+			return tabs.filter((t) => t.href === '/rks/execution');
 		}
 		return tabs;
 	});
@@ -102,7 +106,7 @@
 	<header
 		class="flex h-14 shrink-0 items-center justify-between gap-4 border-b bg-sidebar px-4 text-sidebar-foreground"
 	>
-		<a href={user?.role === 'заказчик' ? '/rks' : '/dashboard'} class="flex items-center gap-2">
+		<a href={user?.role === 'заказчик' ? '/rks/execution' : '/dashboard'} class="flex items-center gap-2">
 			<Logo />
 			<span class="text-lg font-bold">MYTRA</span>
 		</a>

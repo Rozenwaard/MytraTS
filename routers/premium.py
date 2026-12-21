@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from urllib.parse import quote
 
 from deps import get_current_user, require_auth
-from services.premium import aggregate_utalo, build_1c_rows, generate_premium_xlsx_bytes
+from services.premium import aggregate_utalo, best_full_name, build_1c_rows, generate_premium_xlsx_bytes
 
 MAN_DAY_MINUTES = 480  # 8 часов в человеко-дне
 
@@ -255,18 +255,18 @@ async def api_premium_upload_1c(
     await aggregate_utalo(db_session)
 
     line_result = await db_session.execute(text(
-        "SELECT t.staff_id, COALESCE(u.executor_name, t.name), t.position, u.dept, t.minutes "
+        "SELECT t.staff_id, t.name, u.full_name, u.executor_name, t.position, u.dept, t.minutes "
         "FROM tabel t LEFT JOIN users u ON u.staff_id = t.staff_id "
         "WHERE t.period = :p ORDER BY t.staff_id"
     ), {"p": period})
     line_rows = []
     for r in line_result:
-        if not _is_line_position(r[2]):
+        if not _is_line_position(r[4]):
             continue
-        minutes = r[4]
+        minutes = r[6]
         if isinstance(minutes, float) and minutes.is_integer():
             minutes = int(minutes)
-        line_rows.append([r[0], r[1], r[2], r[3], minutes])
+        line_rows.append([r[0], best_full_name(r[1], r[2], r[3]), r[4], r[5], minutes])
 
     alcor_rows = (await db_session.execute(text(
         "SELECT full_name, position, dept, task_report, count, norm_sum FROM utalo "

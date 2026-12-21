@@ -78,6 +78,21 @@ def _norm_name(name):
     return (name or "").strip().replace("ё", "е").replace("Ё", "Е")
 
 
+def best_full_name(*names) -> str:
+    """Выбрать самое полное ФИО из доступных вариантов.
+
+    В users.full_name и users.executor_name встречаются и полные ФИО, и
+    сокращённые «Фамилия И. О.». Предпочитаем вариант без инициалов.
+    """
+    candidates = [str(name).strip() for name in names if name and str(name).strip()]
+    if not candidates:
+        return ""
+    def score(name: str):
+        has_initials = bool(re.search(r'(?:^|\s)[А-ЯЁA-Z]\.', name))
+        return (0 if has_initials else 1, len(name.split()), len(name))
+    return max(candidates, key=score)
+
+
 def _cell(row, idx) -> str:
     """Значение ячейки как строка (пустая, если нет/пусто)."""
     if idx < len(row) and row[idx] is not None and row[idx] != "":
@@ -111,18 +126,6 @@ def _1c_customer(value) -> str:
     """«ПСК, ЦОДК, ПСК» → «ПСК»; «ЛЭ, СЭС» → «РЛЭ»."""
     first = (str(value or "").strip()).split(",")[0].strip()
     return "РЛЭ" if first == "ЛЭ" else first
-
-
-def _has_second_executor(work: str) -> bool:
-    """Считаем второго только у «Допуск ПУ (3ф)» и инструменталки без пометки 1ф.
-
-    «Допуск ПУ ИЖС/БП/1ф» и все остальные виды — только первый исполнитель.
-    """
-    if work in ("Допуск ПУ", "Допуск ПУ 3ф"):
-        return True
-    if work.startswith("Инструментальная проверка"):
-        return "1ф" not in work
-    return False
 
 
 def _read_1c_sheet(content: bytes) -> list[list]:
@@ -171,7 +174,7 @@ async def build_1c_rows(db_session: AsyncSession, content: bytes, period: str = 
     staff_by_name: dict[str, str] = {}
     for staff_id, full_name, executor_name, position, dept in users:
         if staff_id:
-            user_by_staff[staff_id] = (full_name or "", position or "", dept or "")
+            user_by_staff[staff_id] = (best_full_name(full_name, executor_name), position or "", dept or "")
         for name in (full_name, executor_name):
             if name:
                 staff_by_name[_norm_name(name)] = staff_id
@@ -205,12 +208,10 @@ async def build_1c_rows(db_session: AsyncSession, content: bytes, period: str = 
             title, norm = carte_map.get(work, (work, 0))
 
         norm_by_work[title] = norm
-        # Второго считаем только у допуска/инструменталки без пометки 1ф;
-        # у всех остальных видов работ — только первый исполнитель.
-        skip_e2 = not _has_second_executor(work)
+        # Если в строке 1С указаны два исполнителя, каждый выполнял эту работу:
+        # каждому — отдельная строка с тем же количеством и нормативом.
         executor_names = {_cell(row, COL_1C_EXECUTOR1)}
-        if not skip_e2:
-            executor_names.add(_cell(row, COL_1C_EXECUTOR2))
+        executor_names.add(_cell(row, COL_1C_EXECUTOR2))
         executor_names.discard("")
         for executor in executor_names:
             counts[(executor, title)] += 1
