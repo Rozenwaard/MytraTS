@@ -47,22 +47,13 @@ async def _require_rks_viewer(request: Request, db_session: AsyncSession):
         raise NotAuthorizedException()
     if user.effective_role in ADMIN_ROLES or user.effective_role == RKS_EXTERNAL_ROLE:
         return user
-    if user.effective_role == "работник":
-        return user
-    if user.effective_role in ("оператор", "менеджер") and user.dept in RKS_WORKER_DEPTS:
+    if user.effective_role in ("оператор", "работник", "менеджер") and user.dept in RKS_WORKER_DEPTS:
         return user
     raise NotAuthorizedException()
 
 
 async def _external_rks_task_allowed(user, task_number: str, sand_session) -> bool:
-    if not user:
-        return True
-    if user.effective_role == "работник":
-        await ensure_rks_upload_schema(sand_session)
-        return bool((await sand_session.execute(text(
-            "SELECT 1 FROM rks_task WHERE task_number = :tn AND customer = 'РКС' LIMIT 1"),
-            {"tn": task_number})).scalar())
-    if user.effective_role != RKS_EXTERNAL_ROLE:
+    if not user or user.effective_role != RKS_EXTERNAL_ROLE:
         return True
     await ensure_rks_upload_schema(sand_session)
     row = (await sand_session.execute(text(
@@ -247,9 +238,6 @@ async def api_rks_execution(request: Request, db_session: AsyncSession) -> Respo
     if user.effective_role == RKS_EXTERNAL_ROLE:
         where_parts.append("t.upload_id IN (SELECT id FROM rks_upload WHERE created_by = :rks_uid)")
         query_params["rks_uid"] = user.id
-    elif user.effective_role == "работник":
-        # Работники видят только задания заказчика РКС.
-        where_parts.append("t.customer = 'РКС'")
     where_sql = (" WHERE " + " AND ".join(where_parts)) if where_parts else ""
 
     async with sand_session_factory() as sand_session:

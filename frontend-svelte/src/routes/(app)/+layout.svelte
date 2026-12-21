@@ -26,8 +26,7 @@
 				return (
 					user?.role === 'администратор' ||
 					user?.role === 'специалист' ||
-					user?.role === 'работник' ||
-					((user?.role === 'оператор' || user?.role === 'менеджер') &&
+					((user?.role === 'оператор' || user?.role === 'работник' || user?.role === 'менеджер') &&
 						['Всеволожское отделение', 'Сертоловское отделение'].includes(user.dept))
 				);
 			}
@@ -69,9 +68,6 @@
 		}
 		if (currentSection === '/rks' && user?.role === 'заказчик') {
 			return tabs.filter((t) => t.href !== '/rks/reestr');
-		}
-		if (currentSection === '/rks' && user?.role === 'работник') {
-			return tabs.filter((t) => t.href === '/rks/execution');
 		}
 		return tabs;
 	});

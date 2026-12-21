@@ -611,18 +611,13 @@
 	}
 
 	const isRksExternal = $derived(auth.user?.role === 'заказчик');
-	const isRksReadOnly = $derived(
-		isRksExternal ||
-			(auth.user?.role === 'работник' &&
-				!['Всеволожское отделение', 'Сертоловское отделение'].includes(auth.user?.dept ?? ''))
-	);
 	const isTimeEditor = $derived(
 		auth.user?.role === 'специалист' || auth.user?.role === 'администратор'
 	);
 	const visibleReportBars = $derived(isRksExternal
 		? REPORT_BARS.filter(([key]) => key !== 'norm')
 		: REPORT_BARS);
-	const isLocked = (row: RksTask) => isRksReadOnly || !!row.reestr_number;
+	const isLocked = (row: RksTask) => isRksExternal || !!row.reestr_number;
 
 	function todayMoscow(): string {
 		return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Moscow' }).format(new Date());
@@ -984,7 +979,7 @@
 					<option value={s}>{s}</option>
 				{/each}
 			</select>
-			{#if !isRksReadOnly}
+			{#if !isRksExternal}
 				<select bind:value={executorFilter} class="h-8 max-w-[300px] rounded-md border border-input bg-background px-2 text-sm">
 					<option value="">Все исполнители</option>
 					{#each executorOptions as e}
@@ -1017,7 +1012,7 @@
 				Сбросить
 			</Button>
 			<div class="ml-auto flex flex-wrap items-center gap-2">
-			{#if !isRksReadOnly}
+			{#if !isRksExternal}
 				<Button variant="outline" size="sm" disabled={selected.size === 0} onclick={openNearby}>
 					Задания рядом
 				</Button>
@@ -1138,7 +1133,7 @@
 		<Table class="table-fixed" containerClass="min-h-0 flex-1 overflow-auto">
 			<TableHeader>
 				<TableRow class="hover:bg-transparent">
-					{#if !isRksReadOnly}
+					{#if !isRksExternal}
 						<TableHead class="sticky top-0 z-10 w-8 bg-muted text-center">
 							<input type="checkbox" class="size-4 cursor-pointer accent-primary" checked={allSelected} onchange={toggleAll} />
 						</TableHead>
@@ -1160,7 +1155,7 @@
 				{#if loading}
 					{#each Array(6) as _}
 						<TableRow>
-							{#if !isRksReadOnly}<TableCell><Skeleton class="h-4 w-4" /></TableCell>{/if}
+							{#if !isRksExternal}<TableCell><Skeleton class="h-4 w-4" /></TableCell>{/if}
 							{#each COLUMNS as _}
 								<TableCell><Skeleton class="h-4 w-full" /></TableCell>
 							{/each}
@@ -1168,7 +1163,7 @@
 					{/each}
 				{:else if rows.length === 0}
 					<TableRow>
-						<TableCell colspan={COLUMNS.length + (isRksReadOnly ? 0 : 1)} class="h-24 text-center text-muted-foreground">
+						<TableCell colspan={COLUMNS.length + (isRksExternal ? 0 : 1)} class="h-24 text-center text-muted-foreground">
 							Нет данных
 						</TableCell>
 					</TableRow>
@@ -1184,7 +1179,7 @@
 								copyText(id);
 							}}
 						>
-							{#if !isRksReadOnly}
+							{#if !isRksExternal}
 								<TableCell class="w-8 text-center" onclick={(e) => e.stopPropagation()}>
 									<input type="checkbox" class="size-4 cursor-pointer accent-primary" checked={selected.has(id)} onchange={() => toggleSelected(id)} />
 								</TableCell>
@@ -1213,7 +1208,7 @@
 						</TableRow>
 						{#if expanded.has(id)}
 							<TableRow class="bg-muted hover:bg-muted">
-								<TableCell colspan={COLUMNS.length + (isRksReadOnly ? 0 : 1)}>
+								<TableCell colspan={COLUMNS.length + (isRksExternal ? 0 : 1)}>
 								<div class="grid grid-cols-1 gap-x-6 gap-y-4 py-2 sm:grid-cols-2 lg:grid-cols-4">
 										{#each GROUPS as group (group.title)}
 											<div class="space-y-2">
@@ -1286,13 +1281,13 @@
 										{/each}
 									</div>
 									<div class="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
-										{#if !isRksReadOnly && row.reestr_number && row.reestr_number !== 'Отклонён'}
+										{#if !isRksExternal && row.reestr_number && row.reestr_number !== 'Отклонён'}
 											<Button size="sm" variant="destructive" onclick={() => resetReestr(row)}>
 												<Trash2 class="size-4" />
 												Удалить из реестра
 											</Button>
 										{/if}
-									{#if !isRksReadOnly && row.work_type_in_task === 'КРО'}
+									{#if !isRksExternal && row.work_type_in_task === 'КРО'}
 										<Button size="sm" class="bg-brand-brown text-white hover:bg-brand-brown/80" onclick={() => handleRemoveControl(row)}>
 											<Ban class="size-4" />
 											Снять с контроля
