@@ -300,9 +300,14 @@
 		void CameraStream.prewarm().catch(() => {});
 		const entry = getDoneTasks().find((d) => d.task_number === taskNumber);
 		const localLoaded = await loadLocalReport();
-		if (localLoaded) loading = false;
+		if (localLoaded) {
+			// Локальная копия — это исходный отчёт с телефона; серверный дубль не нужен.
+			loading = false;
+			if (entry?.actPhotoMissing) actPrompt = true;
+			return;
+		}
 		if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-			if (!localLoaded) error = 'Связи нет, а локальная копия отчёта ещё не сохранена';
+			error = 'Связи нет, а локальная копия отчёта ещё не сохранена';
 			loading = false;
 			if (entry?.actPhotoMissing) actPrompt = true;
 			return;
@@ -318,7 +323,7 @@
 				void loadPhotoBlobs();
 			}
 		} catch (err) {
-			if (!localLoaded) error = err instanceof MobileApiError ? err.message : 'Ошибка загрузки отчёта';
+			error = err instanceof MobileApiError ? err.message : 'Ошибка загрузки отчёта';
 		} finally {
 			loading = false;
 			if (entry?.actPhotoMissing) actPrompt = true;

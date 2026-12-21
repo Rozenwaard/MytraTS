@@ -144,6 +144,7 @@
 	let sealPhase = $state<{ short: string; row: number } | null>(null);
 	let newVpuStep = $state<'ask' | 'deny' | 'admit' | null>(null);
 	let dopuskAnswer = $state<'none' | 'yes' | 'no'>('none');
+	let dopuskPendingStep = $state<'admit' | 'deny' | null>(null);
 	let dopuskSealsOpen = $state(false);
 	let vpuType = $state('');
 	let newVpuAdmitted = $state(false);
@@ -198,7 +199,7 @@
 				inOperationTouched, domesticTouched,
 				noAccess, highPu, outcome, meterMatches, bypass, noDamage, sealsOk, freeAccess,
 				bindingIncorrect, restoreAccount, mpiExpired, sealReasons, denyReasons, newVpuAdmitted, dopuskAnswer,
-				dopuskSealsOpen, vpuType, newVpuSerial, newVpuReading, sealRows,
+				dopuskPendingStep, dopuskSealsOpen, vpuType, newVpuSerial, newVpuReading, sealRows,
 				meterOffReason, damageReasons, sealReason, accountOutcome,
 				instrViolation, instrType, instrPhase, instrCoeff, instrCollapsed, instrSealDone,
 				coExecutor,
@@ -246,6 +247,7 @@
 			if (Array.isArray(p.denyReasons)) denyReasons = p.denyReasons;
 			if (typeof p.newVpuAdmitted === 'boolean') newVpuAdmitted = p.newVpuAdmitted;
 			if (p.dopuskAnswer === 'none' || p.dopuskAnswer === 'yes' || p.dopuskAnswer === 'no') dopuskAnswer = p.dopuskAnswer;
+			if (p.dopuskPendingStep === 'admit' || p.dopuskPendingStep === 'deny') dopuskPendingStep = p.dopuskPendingStep;
 			if (typeof p.dopuskSealsOpen === 'boolean') dopuskSealsOpen = p.dopuskSealsOpen;
 			if (typeof p.vpuType === 'string') vpuType = p.vpuType;
 			if (typeof p.newVpuSerial === 'string') newVpuSerial = p.newVpuSerial;
@@ -420,7 +422,7 @@
 	const dopuskSealSummary = $derived.by(() => {
 		if (dopuskSealNumbers.length === 1) return `Наложена пломба ${dopuskSealNumbers[0]}`;
 		if (dopuskSealNumbers.length > 1) return `Наложены пломбы ${dopuskSealNumbers[0]}, ...`;
-		return sealRows.some((r) => r.place || r.type || r.number) ? 'Наложена пломба —' : '';
+		return 'Наложена пломба —';
 	});
 	const dopuskRejectReason = $derived(
 		[...new Set([...denyReasons, ...damageReasons].filter(Boolean))].join(', ')
@@ -1152,7 +1154,8 @@
 
 	// Сначала даём блоку «Статус учёта» свернуться (transition:slide), затем показываем напоминание про бланк.
 	$effect(() => {
-		if (accountOutcome === 'none' || bankAcknowledged) {
+		const needed = accountOutcome !== 'none' || (isDopuskPu && dopuskAnswer !== 'none');
+		if (!needed || bankAcknowledged) {
 			bankPromptReady = false;
 			return;
 		}
@@ -1160,6 +1163,13 @@
 			bankPromptReady = true;
 		}, 500);
 		return () => clearTimeout(timer);
+	});
+
+	$effect(() => {
+		if (isDopuskPu && bankAcknowledged && dopuskPendingStep) {
+			newVpuStep = dopuskPendingStep;
+			dopuskPendingStep = null;
+		}
 	});
 
 	function chooseReadings(n: number) {
@@ -1392,7 +1402,9 @@
 			if (branchTags.has(tag) || tag.startsWith('Пломба')) clearPhoto(tag);
 		}
 		newVpuAdmitted = false;
-		newVpuStep = v === 'yes' ? 'admit' : 'deny';
+		newVpuStep = null;
+		dopuskPendingStep = v === 'yes' ? 'admit' : 'deny';
+		bankPromptReady = false;
 		dopuskSealsOpen = false;
 		vpuType = '';
 		vpuTypeChosen = false;
@@ -1405,6 +1417,37 @@
 		sealRows = [{ place: '', type: '', number: '' }];
 		sealPick = null;
 		sealPhase = null;
+		saveProgress();
+	}
+
+	function editDopuskAdmit() {
+		newVpuAdmitted = false;
+		dopuskSealsOpen = false;
+		dopuskPendingStep = null;
+		newVpuStep = 'admit';
+		accountOutcome = 'none';
+		sealRows = [{ place: '', type: '', number: '' }];
+		saveProgress();
+	}
+
+	function editDopuskSeals() {
+		accountOutcome = 'none';
+		dopuskSealsOpen = true;
+		saveProgress();
+	}
+
+	function editDopuskReject() {
+		dopuskAnswer = 'none';
+		dopuskPendingStep = null;
+		newVpuStep = null;
+		newVpuAdmitted = false;
+		dopuskSealsOpen = false;
+		denyReasons = [];
+		damageReasons = [];
+		damageDialog = false;
+		accountOutcome = 'none';
+		bankAcknowledged = false;
+		bankPromptReady = false;
 		saveProgress();
 	}
 
@@ -1817,37 +1860,17 @@
 					<div class="p-3">
 						<div class="space-y-1">
 							{#if isDopuskPu}
-								<div class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border border-green-300 bg-green-50 px-2 text-left text-base leading-tight text-slate-900">
-									<span class="min-w-0 flex-1 truncate">ПУ может быть допущен?</span>
-									<div class="flex shrink-0 gap-1">
-										<button
-											type="button"
-											class={`h-8 rounded-md border px-3 text-sm font-semibold transition ${dopuskAnswer === 'yes' ? 'border-primary bg-primary text-primary-foreground' : 'border-green-300 bg-white text-slate-900'}`}
-											onclick={() => chooseDopusk('yes')}
-											aria-pressed={dopuskAnswer === 'yes'}
-										>
-											Да
-										</button>
-										<button
-											type="button"
-											class={`h-8 rounded-md border px-3 text-sm font-semibold transition ${dopuskAnswer === 'no' ? 'border-red-400 bg-red-500 text-white' : 'border-green-300 bg-white text-slate-900'}`}
-											onclick={() => chooseDopusk('no')}
-											aria-pressed={dopuskAnswer === 'no'}
-										>
-											Нет
-										</button>
-									</div>
-								</div>
 								{#if newVpuAdmitted}
 									<div class="mt-1 flex min-h-14 items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3 text-slate-900">
+										<button class="rounded p-1 text-muted-foreground" aria-label="Изменить допуск ПУ" onclick={editDopuskAdmit}><NotebookPen class="size-5" /></button>
 										<span class="flex-1 text-left text-[16px] font-semibold">{dopuskAdmitSummary}</span>
 									</div>
 									{#if dopuskSealsOpen}
-										<div class="mt-1 rounded-lg border border-green-300 bg-green-50 p-2 text-slate-900">
-											<div class="px-1 pb-1 text-sm font-semibold">Опломбировка</div>
-											<div class="space-y-2">
+										<div class="mt-2 rounded-xl border bg-white p-3 text-slate-900">
+											<div class="border-b pb-2 text-center text-lg font-semibold">Опломбировка</div>
+											<div class="space-y-2 pt-2">
 												{#each sealRows as row, i (i)}
-													<div class="rounded-lg border bg-background p-2">
+													<div class="rounded-lg border bg-white p-2">
 														{#if i < sealRows.length - 1}
 															<div class="text-sm"><span class="text-muted-foreground">Пломба:</span> {row.place || '—'} · {row.type || '—'} · {row.number || '—'}</div>
 														{:else}
@@ -1869,14 +1892,40 @@
 												<button class="h-10 flex-1 rounded-lg border border-primary bg-primary text-sm font-semibold text-primary-foreground" onclick={installSeal}>Готово</button>
 											</div>
 										</div>
-									{:else if dopuskSealSummary}
-										<div class="mt-1 flex min-h-14 items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3 text-slate-900">
+									{:else}
+										<div class="mt-2 flex min-h-14 items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3 text-slate-900">
+											<button class="rounded p-1 text-muted-foreground" aria-label="Изменить пломбы" onclick={editDopuskSeals}><NotebookPen class="size-5" /></button>
 											<span class="flex-1 text-left text-[16px] font-semibold">{dopuskSealSummary}</span>
 										</div>
+										<button class="mt-2 flex h-[52px] w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-base font-semibold text-foreground disabled:opacity-50" disabled={!dopuskReady} onclick={accountContinue}>Продолжить</button>
 									{/if}
 								{:else if dopuskAnswer === 'no' && denyReasons.length > 0}
 									<div class="mt-1 flex min-h-14 items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3 text-slate-900">
+										<button class="rounded p-1 text-muted-foreground" aria-label="Изменить отказ" onclick={editDopuskReject}><NotebookPen class="size-5" /></button>
 										<span class="flex-1 text-left text-[16px] font-semibold">{dopuskRejectSummary}</span>
+									</div>
+									<button class="mt-2 flex h-[52px] w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-base font-semibold text-foreground disabled:opacity-50" disabled={!dopuskReady} onclick={accountContinue}>Продолжить</button>
+								{:else}
+									<div class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border border-stone-300 bg-stone-100 px-2 text-left text-base leading-tight text-slate-900">
+										<span class="min-w-0 flex-1 truncate">ПУ может быть допущен?</span>
+										<div class="flex shrink-0 gap-1">
+											<button
+												type="button"
+												class={`h-8 rounded-md border px-3 text-sm font-semibold transition ${dopuskAnswer === 'yes' ? 'border-primary bg-primary text-primary-foreground' : 'border-stone-300 bg-white text-slate-900'}`}
+												onclick={() => chooseDopusk('yes')}
+												aria-pressed={dopuskAnswer === 'yes'}
+											>
+												Да
+											</button>
+											<button
+												type="button"
+												class={`h-8 rounded-md border px-3 text-sm font-semibold transition ${dopuskAnswer === 'no' ? 'border-red-400 bg-red-500 text-white' : 'border-stone-300 bg-white text-slate-900'}`}
+												onclick={() => chooseDopusk('no')}
+												aria-pressed={dopuskAnswer === 'no'}
+											>
+												Нет
+											</button>
+										</div>
 									</div>
 								{/if}
 							{:else}
@@ -1898,6 +1947,7 @@
 								</button>
 							{/if}
 						</div>
+						{#if !isDopuskPu || (!newVpuAdmitted && !(dopuskAnswer === 'no' && denyReasons.length > 0))}
 						<div class="mt-1 space-y-1 rounded-lg border-2 border-blue-300 bg-blue-50 text-slate-900 p-1.5">
 							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight" onclick={() => (freeAccess = !freeAccess)} aria-pressed={freeAccess}>
 								<span>ПУ в свободном доступе</span>
@@ -1930,23 +1980,25 @@
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {bindingIncorrect ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {bindingIncorrect ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
 							</button>
 						</div>
-						<button class="mt-2 flex h-[52px] w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-base font-semibold text-foreground disabled:opacity-50" disabled={isDopuskPu && !dopuskReady} onclick={accountContinue}>Продолжить</button>
+						{/if}
+						{#if !isDopuskPu}
+							<button class="mt-2 flex h-[52px] w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-base font-semibold text-foreground disabled:opacity-50" onclick={accountContinue}>Продолжить</button>
+						{/if}
 					</div>
 				</section>
 			{:else if isDopuskPu}
 				{#if newVpuAdmitted}
 					<div class="mt-2 flex min-h-14 items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3 text-slate-900">
-						<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (accountOutcome = 'none')}><NotebookPen class="size-5" /></button>
+						<button class="rounded p-1 text-muted-foreground" aria-label="Изменить допуск ПУ" onclick={editDopuskAdmit}><NotebookPen class="size-5" /></button>
 						<span class="flex-1 text-left text-[16px] font-semibold">{dopuskAdmitSummary}</span>
 					</div>
-					{#if dopuskSealSummary}
-						<div class="mt-2 flex min-h-14 items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3 text-slate-900">
-							<span class="flex-1 text-left text-[16px] font-semibold">{dopuskSealSummary}</span>
-						</div>
-					{/if}
+					<div class="mt-2 flex min-h-14 items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3 text-slate-900">
+						<button class="rounded p-1 text-muted-foreground" aria-label="Изменить пломбы" onclick={editDopuskSeals}><NotebookPen class="size-5" /></button>
+						<span class="flex-1 text-left text-[16px] font-semibold">{dopuskSealSummary}</span>
+					</div>
 				{:else}
 					<div class="mt-2 flex min-h-14 items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3 text-slate-900">
-						<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (accountOutcome = 'none')}><NotebookPen class="size-5" /></button>
+						<button class="rounded p-1 text-muted-foreground" aria-label="Изменить отказ" onclick={editDopuskReject}><NotebookPen class="size-5" /></button>
 						<span class="flex-1 text-left text-[16px] font-semibold">{dopuskRejectSummary}</span>
 					</div>
 				{/if}
@@ -2319,11 +2371,11 @@
 >
 	<ChevronLeft class="size-4" /> Назад
 </button>
-{#if accountOutcome !== 'none' && !bankAcknowledged && bankPromptReady}
+{#if (accountOutcome !== 'none' || (isDopuskPu && dopuskAnswer !== 'none')) && !bankAcknowledged && bankPromptReady}
 	<div class="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-4">
 		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
 			<p class="text-lg font-semibold leading-tight">Используйте бланк {task?.customer || 'РЛЭ'}</p>
-			<button class="mt-3 w-full rounded-lg border border-primary bg-primary px-3 py-3 text-base font-semibold text-primary-foreground" onclick={() => (bankAcknowledged = true)}>ОК</button>
+			<button class="mt-3 w-full rounded-lg border border-primary bg-primary px-3 py-3 text-base font-semibold text-primary-foreground" onclick={() => { bankAcknowledged = true; saveProgress(); }}>ОК</button>
 		</div>
 	</div>
 {/if}

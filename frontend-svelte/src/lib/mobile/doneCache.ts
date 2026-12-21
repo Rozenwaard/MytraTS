@@ -123,18 +123,37 @@ export function markActPhotoUploaded(taskNumber: string) {
 	persist(items);
 }
 
-export function getDoneTasks(): DoneTask[] {
+// Удаление старых записей выполняется отдельной сессией (при следующем запуске
+// приложения), а не в момент добавления фото акта. Так отчёт без фото акта и
+// отчёт, к которому фото только что добавили, не исчезают в той же сессии.
+export function cleanupDoneCache(): void {
 	const cutoff = startOfYesterday();
-	const items = loadDoneTasks().filter((e) => {
+	const all = loadDoneTasks();
+	const keep: DoneTask[] = [];
+	const removed: DoneTask[] = [];
+	for (const e of all) {
 		const t = new Date(e.completed_at).getTime();
-		if (Number.isNaN(t)) return false;
-		// Отчёт без фото акта держим до тех пор, пока фото акта не добавят.
-		if (!e.actPhotoMissing && t < cutoff) return false;
-		// Недопуск/сезонники в календарь выполненных не попадают.
-		return !e.result || e.result === 'успешно';
-	});
-	persist(items);
-	return items.sort((a, b) => new Date(b.completed_at).getTime() - new Date(a.completed_at).getTime());
+		const old = Number.isNaN(t) || t < cutoff;
+		if (!old || e.actPhotoMissing) keep.push(e);
+		else removed.push(e);
+	}
+	if (removed.length === 0) return;
+	persist(keep);
+	const stats = loadStats();
+	for (const e of removed) {
+		const k = dayKey(new Date(e.completed_at));
+		const prev = stats[k];
+		if (!prev) continue;
+		prev.count = Math.max(0, prev.count - 1);
+		prev.minutes = Math.max(0, Math.round((prev.minutes - (e.minutes || 0)) * 100) / 100);
+	}
+	persistStats(stats);
+}
+
+export function getDoneTasks(): DoneTask[] {
+	return loadDoneTasks()
+		.filter((e) => !e.result || e.result === 'успешно')
+		.sort((a, b) => new Date(b.completed_at).getTime() - new Date(a.completed_at).getTime());
 }
 
 export function getStats(): Record<string, DayStats> {

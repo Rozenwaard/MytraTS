@@ -4,6 +4,7 @@
 	import { page } from '$app/state';
 	import { loadMobileAuth, mobileAuth, getToken } from '$lib/mobile/auth.svelte';
 	import { flushQueue, queueCount, setupAutoFlush } from '$lib/mobile/queue';
+	import { cleanupDoneCache } from '$lib/mobile/doneCache';
 	import { mobileApi } from '$lib/mobile/client';
 	import { AppUpdater, type AppVersionInfo } from '$lib/mobile/updater';
 	import { Capacitor } from '@capacitor/core';
@@ -84,6 +85,7 @@
 	}
 
 	onMount(() => {
+		cleanupDoneCache();
 		refreshVersion();
 		void checkAvailableUpdate();
 	});
