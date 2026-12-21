@@ -3,7 +3,7 @@
 	import { browser } from '$app/environment';
 	import { page } from '$app/state';
 	import { loadMobileAuth, mobileAuth, getToken } from '$lib/mobile/auth.svelte';
-	import { setupAutoFlush } from '$lib/mobile/queue';
+	import { flushQueue, queueCount, setupAutoFlush } from '$lib/mobile/queue';
 	import { mobileApi } from '$lib/mobile/client';
 	import { AppUpdater, type AppVersionInfo } from '$lib/mobile/updater';
 	import { Capacitor } from '@capacitor/core';
@@ -16,6 +16,10 @@
 	let appVersion = $state('');
 	let updateAvailable = $state<AppVersionInfo | null>(null);
 	let updateDismissed = $state(false);
+	let queueReports = $state(0);
+	let queuePhotos = $state(0);
+	let queueSending = $state(false);
+	let queueMessage = $state('');
 
 	async function refreshVersion() {
 		if (!Capacitor.isNativePlatform()) return;
@@ -37,6 +41,32 @@
 			}
 		} catch {
 			/* нет сети — не мешаем работе */
+		}
+	}
+
+	async function refreshQueue() {
+		try {
+			const counts = await queueCount();
+			queueReports = counts.reports;
+			queuePhotos = counts.photos;
+		} catch {
+			/* очередь недоступна — просто не показываем счётчик */
+		}
+	}
+
+	async function sendQueuedReports() {
+		if (queueSending) return;
+		queueSending = true;
+		queueMessage = '';
+		try {
+			const sent = await flushQueue();
+			await refreshQueue();
+			queueMessage = `Отправлено: ${sent.reports} отчётов, ${sent.photos} фото. Осталось: ${queueReports} отчётов, ${queuePhotos} фото`;
+		} catch (e) {
+			queueMessage = 'Ошибка отправки: ' + (e instanceof Error ? e.message : String(e));
+			await refreshQueue();
+		} finally {
+			queueSending = false;
 		}
 	}
 
@@ -99,7 +129,11 @@
 				<button
 					onclick={() => {
 						menuOpen = !menuOpen;
-						if (menuOpen) refreshVersion();
+						if (menuOpen) {
+							refreshVersion();
+							void refreshQueue();
+							queueMessage = '';
+						}
 					}}
 					class="rounded p-1 text-muted-foreground hover:text-foreground"
 					aria-label="Настройки"
@@ -141,6 +175,19 @@
 						<div class="border-t px-3 py-2 text-xs text-muted-foreground">
 							Версия {appVersion || '—'}
 						</div>
+						<button
+							class="w-full rounded px-3 py-2 text-left text-sm hover:bg-accent disabled:opacity-50"
+							disabled={queueSending || (queueReports === 0 && queuePhotos === 0)}
+							onclick={sendQueuedReports}
+						>
+							{queueSending ? 'Отправка…' : 'Отправить отчёты'}
+						</button>
+						<div class="px-3 pb-2 text-xs text-muted-foreground">
+							В очереди: {queueReports} отчётов, {queuePhotos} фото
+						</div>
+						{#if queueMessage}
+							<div class="px-3 pb-2 text-xs text-muted-foreground">{queueMessage}</div>
+						{/if}
 					</div>
 				{/if}
 			</header>
