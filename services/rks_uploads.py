@@ -19,7 +19,7 @@ from typing import Any
 from python_calamine import CalamineWorkbook
 from sqlalchemy import text
 
-from services.inbound import _default_due_date
+from services.inbound import _default_due_date, _upload_norm_addr
 from services.rks import STATUS_DONE, STATUS_SENT, _cell_to_str, _clean
 from services.rks_grids import resolve_grid, resolve_settlement
 
@@ -123,12 +123,24 @@ def _norm_header(value: Any) -> str:
     return " ".join(s.lower().split())
 
 
+_ADDRESS_TYPE_WORDS = frozenset(
+    "г город гор ул улица д дом кв квартира корп корпус стр строение пом помещение "
+    "оф офис № пр проспект пр-кт пр-д проезд пер переулок ш шоссе наб набережная "
+    "б-р бульвар пл площадь аллея линия мкр микрорайон тер территория пос поселок "
+    "посёлок дер деревня с село ст станица пгт гп кп снт кв-л квартал массив "
+    "остров уч х хутор".split()
+)
+
+
 def _address_key(value: Any) -> str:
-    """Ключ адреса для поиска активного дубля: регистр, пробелы, запятые, ё."""
-    s = (_clean(value) or "").lower().replace("ё", "е")
-    s = re.sub(r"\s*,\s*", ", ", s)
-    s = re.sub(r"\s+", " ", s).strip(" ,;")
-    return s
+    """Ключ адреса для поиска активного дубля.
+
+    Форматы загрузок различаются: «Всеволожск, Верхняя, д.11» и
+    «Всеволожск г, Верхняя ул, Дом № 11» должны давать один ключ.
+    """
+    s = _upload_norm_addr(value).lower().replace("ё", "е")
+    s = re.sub(r"[^0-9a-zа-я]+", " ", s)
+    return " ".join(part for part in s.split() if part not in _ADDRESS_TYPE_WORDS)
 
 
 def _header_index(header: list[Any], name: str) -> int | None:
