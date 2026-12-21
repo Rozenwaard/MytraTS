@@ -145,6 +145,7 @@
 	let newVpuStep = $state<'ask' | 'deny' | 'admit' | null>(null);
 	let dopuskAnswer = $state<'none' | 'yes' | 'no'>('none');
 	let dopuskPendingStep = $state<'admit' | 'deny' | null>(null);
+	let dopuskDenyBusy = $state(false);
 	let dopuskSealsOpen = $state(false);
 	let vpuType = $state('');
 	let newVpuAdmitted = $state(false);
@@ -1172,6 +1173,21 @@
 		}
 	});
 
+	$effect(() => {
+		if (!isDopuskPu || accountOutcome !== 'none') return;
+		if (newVpuAdmitted && !dopuskSealsOpen) {
+			accountOutcome = 'confirmed';
+		} else if (
+			dopuskAnswer === 'no' &&
+			denyReasons.length > 0 &&
+			!dopuskDenyBusy &&
+			!newVpuStep &&
+			!damageDialog
+		) {
+			accountOutcome = 'violation';
+		}
+	});
+
 	function chooseReadings(n: number) {
 		readingsCount = n;
 		readingsValues = Array.from({ length: n }, (_, i) => readingsValues[i] ?? '');
@@ -1461,11 +1477,17 @@
 	}
 	async function saveDeny() {
 		const reasons = [...denyReasons];
+		dopuskDenyBusy = true;
 		newVpuStep = null;
 		if (reasons.includes('ПУ неисправен')) damageDialog = true;
-		for (const r of reasons) {
-			if (r === 'ПУ неисправен') continue;
-			if (!photosByTag[r]) await takeTagPhoto(r);
+		try {
+			for (const r of reasons) {
+				if (r === 'ПУ неисправен') continue;
+				if (!photosByTag[r]) await takeTagPhoto(r);
+			}
+		} finally {
+			dopuskDenyBusy = false;
+			if (isDopuskPu) saveProgress();
 		}
 	}
 	function denyNewVpu(reason: string) {
@@ -1854,7 +1876,52 @@
 
 		<!-- Этап: Состояние учёта -->
 		{#if outcome === 'ready'}
-			{#if accountOutcome === 'none'}
+			{#if isDopuskPu && newVpuAdmitted}
+				<div class="mt-2 flex min-h-14 items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3 text-slate-900" transition:slide={{ duration: 180 }}>
+					<button class="rounded p-1 text-muted-foreground" aria-label="Изменить допуск ПУ" onclick={editDopuskAdmit}><NotebookPen class="size-5" /></button>
+					<span class="flex-1 text-left text-[16px] font-semibold">{dopuskAdmitSummary}</span>
+				</div>
+				{#if dopuskSealsOpen}
+					<section class="mt-2 rounded-xl border bg-white" transition:slide={{ duration: 180 }}>
+						<div class="border-b px-4 py-3 text-center text-base font-semibold">Опломбировка</div>
+						<div class="p-3">
+							<div class="space-y-2">
+								{#each sealRows as row, i (i)}
+									<div class="rounded-lg border bg-white p-2">
+										{#if i < sealRows.length - 1}
+											<div class="text-sm"><span class="text-muted-foreground">Пломба:</span> {row.place || '—'} · {row.type || '—'} · {row.number || '—'}</div>
+										{:else}
+											<div class="space-y-2">
+												<button type="button" class="flex h-10 w-full items-center justify-between rounded-md border px-2 text-left text-sm" onclick={() => (sealPick = { row: i, field: 'place' })}>
+													<span class={row.place ? '' : 'text-muted-foreground'}>{row.place || 'Место'}</span><span class="text-muted-foreground">▾</span>
+												</button>
+												<button type="button" class="flex h-10 w-full items-center justify-between rounded-md border px-2 text-left text-sm" onclick={() => (sealPick = { row: i, field: 'type' })}>
+													<span class={row.type ? '' : 'text-muted-foreground'}>{row.type || 'Тип'}</span><span class="text-muted-foreground">▾</span>
+												</button>
+												<input value={row.number} oninput={(e) => (sealRows[i] = { ...sealRows[i], number: e.currentTarget.value })} placeholder="Номер пломбы" class="h-10 w-full rounded-md border px-2 text-sm" />
+											</div>
+										{/if}
+									</div>
+								{/each}
+							</div>
+							<div class="mt-2 flex gap-2">
+								<button class="h-10 flex-1 rounded-lg border text-sm" onclick={addSealRow}>Ещё пломба</button>
+								<button class="h-10 flex-1 rounded-lg border border-primary bg-primary text-sm font-semibold text-primary-foreground" onclick={installSeal}>Готово</button>
+							</div>
+						</div>
+					</section>
+				{:else}
+					<div class="mt-2 flex min-h-14 items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3 text-slate-900" transition:slide={{ duration: 180 }}>
+						<button class="rounded p-1 text-muted-foreground" aria-label="Изменить пломбы" onclick={editDopuskSeals}><NotebookPen class="size-5" /></button>
+						<span class="flex-1 text-left text-[16px] font-semibold">{dopuskSealSummary}</span>
+					</div>
+				{/if}
+			{:else if isDopuskPu && dopuskAnswer === 'no' && denyReasons.length > 0}
+				<div class="mt-2 flex min-h-14 items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3 text-slate-900" transition:slide={{ duration: 180 }}>
+					<button class="rounded p-1 text-muted-foreground" aria-label="Изменить отказ" onclick={editDopuskReject}><NotebookPen class="size-5" /></button>
+					<span class="flex-1 text-left text-[16px] font-semibold">{dopuskRejectSummary}</span>
+				</div>
+			{:else if accountOutcome === 'none'}
 				<section class="mt-2 rounded-xl border bg-card" transition:slide={{ duration: 180 }}>
 					<div class="border-b px-4 py-3 text-center text-base font-semibold">Статус учёта</div>
 					<div class="p-3">
