@@ -337,6 +337,8 @@
 	const FAULT_DAMAGE = new Set([
 		'Не работает табло', 'Не работает импульсный индикатор', 'Счётчик сгорел', 'Нет связи с ВПУ'
 	]);
+	// Эти неисправности не позволяют снять показания; форма показаний не рисуется.
+	const NO_READINGS_DAMAGE = new Set(['Не работает табло', 'Счётчик сгорел', 'Нет связи с ВПУ']);
 	const INTERVENTION_DAMAGE = new Set([
 		'Нарушена целостность корпуса', 'Отсутствует клеммная крышка',
 		'Нарушена пломба госповерки', 'Нарушена пломба ЭСО'
@@ -396,7 +398,6 @@
 		'Нарушена целостность корпуса',
 		'Отсутствует клеммная крышка',
 		'Нарушена пломба госповерки',
-		'Нарушена пломба ЭСО',
 		'Не работает табло',
 		'Не работает импульсный индикатор',
 		'Счётчик сгорел',
@@ -417,6 +418,7 @@
 	let actTypeManual = $state('');
 	let actTypeDialog = $state(false);
 	const accountViolation = $derived(accountReasons.length > 0);
+	const readingsImpossibleByDamage = $derived(damageReasons.some((r) => NO_READINGS_DAMAGE.has(r)));
 	const dopuskSealNumbers = $derived(
 		sealRows.map((r) => (r.number ?? '').trim()).filter(Boolean)
 	);
@@ -2141,7 +2143,7 @@
 				{/if}
 
 				{#if !isInstrumental || (instrCollapsed && instrSealDone)}
-				{#if meterOffReason === 'ПУ отсутствует'}
+				{#if meterOffReason === 'ПУ отсутствует' || readingsImpossibleByDamage}
 					<div class="mt-2 flex h-[52px] items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3 text-slate-900" transition:slide={{ duration: 180 }}>
 						<button class="rounded p-1 text-muted-foreground" disabled aria-label="Изменить"><NotebookPen class="size-5" /></button>
 						<span class="flex-1 text-[16px] font-semibold">Невозможно снять показания</span>
