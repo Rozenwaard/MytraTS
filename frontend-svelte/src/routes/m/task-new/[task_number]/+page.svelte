@@ -147,6 +147,7 @@
 	let sealPick = $state<{ row: number; field: 'place' | 'type' } | null>(null);
 	let sealPhase = $state<{ short: string; row: number } | null>(null);
 	let newVpuStep = $state<'ask' | 'deny' | 'admit' | null>(null);
+	let dopuskAnswer = $state<'none' | 'yes' | 'no'>('none');
 	let vpuType = $state('');
 	let newVpuAdmitted = $state(false);
 	let denyReasons = $state<string[]>([]);
@@ -199,7 +200,7 @@
 				addrFound, present, connected, inspection, mkd, inOperation, domestic, seasonal,
 				inOperationTouched, domesticTouched,
 				noAccess, highPu, outcome, meterMatches, bypass, noDamage, sealsOk, freeAccess,
-				bindingIncorrect, restoreAccount, mpiExpired, sealReasons, denyReasons, newVpuAdmitted,
+				bindingIncorrect, restoreAccount, mpiExpired, sealReasons, denyReasons, newVpuAdmitted, dopuskAnswer,
 				meterOffReason, damageReasons, sealReason, accountOutcome,
 				instrViolation, instrType, instrPhase, instrCoeff, instrCollapsed, instrSealDone,
 				coExecutor,
@@ -246,6 +247,7 @@
 			if (Array.isArray(p.sealReasons)) sealReasons = p.sealReasons;
 			if (Array.isArray(p.denyReasons)) denyReasons = p.denyReasons;
 			if (typeof p.newVpuAdmitted === 'boolean') newVpuAdmitted = p.newVpuAdmitted;
+			if (p.dopuskAnswer === 'none' || p.dopuskAnswer === 'yes' || p.dopuskAnswer === 'no') dopuskAnswer = p.dopuskAnswer;
 			if (typeof p.sealReason === 'string') sealReason = p.sealReason;
 			if (p.accountOutcome === 'confirmed' || p.accountOutcome === 'violation') accountOutcome = p.accountOutcome;
 			if (typeof p.instrViolation === 'boolean') instrViolation = p.instrViolation;
@@ -293,6 +295,7 @@
 
 	const isFl = $derived(!(task?.fl_yul ?? '').includes('ЮЛ'));
 	const isInstrumental = $derived(/инструментальн/i.test(task?.work_type ?? ''));
+	const isDopuskPu = $derived(/^Допуск ПУ/i.test(task?.work_type ?? ''));
 
 	// Фазность ПУ: из задания, иначе из справочника моделей (meter_model_phase).
 	function normalizePhase(value: string | null | undefined): '' | '1ф' | '3ф' {
@@ -402,6 +405,28 @@
 	let actTypeManual = $state('');
 	let actTypeDialog = $state(false);
 	const accountViolation = $derived(accountReasons.length > 0);
+	const dopuskSealNumbers = $derived(
+		sealRows.map((r) => (r.number ?? '').trim()).filter(Boolean)
+	);
+	const dopuskSealSummary = $derived.by(() => {
+		if (dopuskSealNumbers.length === 1) return `Наложена пломба ${dopuskSealNumbers[0]}`;
+		if (dopuskSealNumbers.length > 1) return `Наложены пломбы ${dopuskSealNumbers.join(', ')}`;
+		return sealRows.some((r) => r.place || r.type || r.number) ? 'Наложена пломба —' : '';
+	});
+	const dopuskRejectReason = $derived(
+		[...new Set([...denyReasons, ...damageReasons].filter(Boolean))].join(', ')
+	);
+	const dopuskRejectSummary = $derived(
+		dopuskRejectReason ? `ПУ не допущен: ${dopuskRejectReason}` : 'ПУ не допущен'
+	);
+	const dopuskAdmitSummary = $derived(vpuType.trim() ? `Допущен ПУ ${vpuType.trim()}` : 'Допущен ПУ');
+	const dopuskReady = $derived(
+		dopuskAnswer === 'yes'
+			? newVpuAdmitted && !newVpuStep && !sealInstallDialog
+			: dopuskAnswer === 'no'
+				? denyReasons.length > 0 && !newVpuStep && !damageDialog
+				: false
+	);
 	const instrViolationLabel = $derived.by(() => {
 		if (!instrViolation) return '';
 		if (instrType === 'Неправильно установлен ТТ') {
@@ -949,6 +974,7 @@
 			newVpuReading = '';
 			vpuType = '';
 			denyReasons = [];
+			dopuskAnswer = 'none';
 			// При возврате в «ПУ соответствует» ветка нового ПУ/пломб должна полностью исчезнуть.
 			for (const tag of Object.keys(photosByTag)) {
 				if (tag === 'Пломба' || tag.startsWith('Пломба ') || SEAL_OPTIONS.includes(tag)) clearPhoto(tag);
@@ -1033,6 +1059,7 @@
 		else clearPhoto(r);
 	}
 	async function accountContinue() {
+		if (isDopuskPu && !dopuskReady) return;
 		if (accountViolation) {
 			accountOutcome = 'violation';
 			return;
@@ -1083,6 +1110,7 @@
 			bindingIncorrect ||
 			restoreAccount ||
 			mpiExpired ||
+			dopuskAnswer !== 'none' ||
 			!!meterOffReason ||
 			newVpuAdmitted ||
 			newVpuStep !== null ||
@@ -1224,6 +1252,7 @@
 		vpuType = '';
 		newVpuAdmitted = false;
 		denyReasons = [];
+		dopuskAnswer = 'none';
 		vpuTypeChosen = false;
 		newVpuSerial = '';
 		newVpuReading = '';
@@ -1329,6 +1358,42 @@
 			if (!photosByTag[tag]) await takeTagPhoto(tag);
 		}
 		sealRows = [...sealRows, { place: '', type: '', number: '' }];
+	}
+
+	function chooseDopusk(v: 'yes' | 'no') {
+		dopuskAnswer = v;
+		meterMatches = false;
+		meterOffReason = 'Установлен новый ПУ';
+		clearReadingAndActPhotos();
+		bankAcknowledged = false;
+		accountOutcome = 'none';
+		const branchTags = new Set<string>([
+			...METER_OFF_OPTIONS,
+			...DENY_REASONS,
+			...DAMAGE_OPTIONS,
+			...SEAL_OPTIONS,
+			'Подключение в обход ПУ',
+			'Новый ПУ',
+			'допущен новый пу',
+			'Вышел срок МПИ'
+		]);
+		for (const tag of Object.keys(photosByTag)) {
+			if (branchTags.has(tag) || tag.startsWith('Пломба')) clearPhoto(tag);
+		}
+		newVpuAdmitted = false;
+		newVpuStep = v === 'yes' ? 'admit' : 'deny';
+		vpuType = '';
+		vpuTypeChosen = false;
+		newVpuSerial = '';
+		newVpuReading = '';
+		denyReasons = [];
+		damageReasons = [];
+		damageDialog = false;
+		sealInstallDialog = false;
+		sealRows = [{ place: '', type: '', number: '' }];
+		sealPick = null;
+		sealPhase = null;
+		saveProgress();
 	}
 
 	async function saveNewVpu() {
@@ -1737,28 +1802,53 @@
 					<div class="border-b px-4 py-3 text-center text-base font-semibold">Статус учёта</div>
 					<div class="p-3">
 						<div class="space-y-1">
-							<button type="button" class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {meterMatches ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50 text-slate-900'}" onclick={() => setMeterMatches(!meterMatches)} aria-pressed={meterMatches}>
-								<span>ПУ соответствует</span>
-								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {meterMatches ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {meterMatches ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
-							</button>
-							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {bypass ? 'border-red-300 bg-red-50 text-slate-900' : 'border-[#85956e]/40 bg-[#85956e]/10'}" onclick={() => setBypass(!bypass)} aria-pressed={bypass}>
-								<span>Подключение в обход ПУ</span>
-								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {bypass ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {bypass ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
-							</button>
-							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {noDamage ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50 text-slate-900'}" onclick={() => setNoDamage(!noDamage)} aria-pressed={noDamage}>
-								<span>ПУ без повреждений</span>
-								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {noDamage ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {noDamage ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
-							</button>
-							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {sealsOk ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50 text-slate-900'}" onclick={() => setSealsOk(!sealsOk)} aria-pressed={sealsOk}>
-								<span>Пломбы в сохранности</span>
-								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {sealsOk ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {sealsOk ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
-							</button>
+							{#if isDopuskPu}
+								<div class="rounded-lg border border-green-300 bg-green-50 p-3 text-slate-900">
+									<div class="text-base font-semibold">ПУ может быть допущен?</div>
+									<div class="mt-2 grid grid-cols-2 gap-2">
+										<button
+											type="button"
+											class={`h-12 rounded-lg border text-base font-semibold transition ${dopuskAnswer === 'yes' ? 'border-primary bg-primary text-primary-foreground' : 'border-green-300 bg-white text-slate-900'}`}
+											onclick={() => chooseDopusk('yes')}
+											aria-pressed={dopuskAnswer === 'yes'}
+										>
+											Да
+										</button>
+										<button
+											type="button"
+											class={`h-12 rounded-lg border text-base font-semibold transition ${dopuskAnswer === 'no' ? 'border-red-400 bg-red-500 text-white' : 'border-green-300 bg-white text-slate-900'}`}
+											onclick={() => chooseDopusk('no')}
+											aria-pressed={dopuskAnswer === 'no'}
+										>
+											Нет
+										</button>
+									</div>
+								</div>
+							{:else}
+								<button type="button" class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {meterMatches ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50 text-slate-900'}" onclick={() => setMeterMatches(!meterMatches)} aria-pressed={meterMatches}>
+									<span>ПУ соответствует</span>
+									<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {meterMatches ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {meterMatches ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
+								</button>
+								<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {bypass ? 'border-red-300 bg-red-50 text-slate-900' : 'border-[#85956e]/40 bg-[#85956e]/10'}" onclick={() => setBypass(!bypass)} aria-pressed={bypass}>
+									<span>Подключение в обход ПУ</span>
+									<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {bypass ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {bypass ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
+								</button>
+								<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {noDamage ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50 text-slate-900'}" onclick={() => setNoDamage(!noDamage)} aria-pressed={noDamage}>
+									<span>ПУ без повреждений</span>
+									<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {noDamage ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {noDamage ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
+								</button>
+								<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {sealsOk ? 'border-[#85956e]/40 bg-[#85956e]/10' : 'border-red-200 bg-red-50 text-slate-900'}" onclick={() => setSealsOk(!sealsOk)} aria-pressed={sealsOk}>
+									<span>Пломбы в сохранности</span>
+									<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {sealsOk ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {sealsOk ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
+								</button>
+							{/if}
 						</div>
 						<div class="mt-1 space-y-1 rounded-lg border-2 border-blue-300 bg-blue-50 text-slate-900 p-1.5">
 							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight" onclick={() => (freeAccess = !freeAccess)} aria-pressed={freeAccess}>
 								<span>ПУ в свободном доступе</span>
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {freeAccess ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {freeAccess ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
 							</button>
+							{#if !isDopuskPu}
 							<button
 								class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight"
 								onclick={() => setMpiExpired(!mpiExpired)}
@@ -1779,14 +1869,32 @@
 									<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {restoreAccount ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {restoreAccount ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
 								</button>
 							{/if}
+							{/if}
 							<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight {bindingIncorrect ? 'border-red-300 bg-red-50 text-slate-900' : ''}" onclick={() => (bindingIncorrect = !bindingIncorrect)} aria-pressed={bindingIncorrect}>
 								<span>Некорректная привязка</span>
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {bindingIncorrect ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {bindingIncorrect ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
 							</button>
 						</div>
-						<button class="mt-2 flex h-[52px] w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-base font-semibold text-foreground" onclick={accountContinue}>Продолжить</button>
+						<button class="mt-2 flex h-[52px] w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-base font-semibold text-foreground disabled:opacity-50" disabled={isDopuskPu && !dopuskReady} onclick={accountContinue}>Продолжить</button>
 					</div>
 				</section>
+			{:else if isDopuskPu}
+				{#if newVpuAdmitted}
+					<div class="mt-2 flex min-h-14 items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3 text-slate-900">
+						<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (accountOutcome = 'none')}><NotebookPen class="size-5" /></button>
+						<span class="flex-1 text-left text-[16px] font-semibold">{dopuskAdmitSummary}</span>
+					</div>
+					{#if dopuskSealSummary}
+						<div class="mt-2 flex min-h-14 items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3 text-slate-900">
+							<span class="flex-1 text-left text-[16px] font-semibold">{dopuskSealSummary}</span>
+						</div>
+					{/if}
+				{:else}
+					<div class="mt-2 flex min-h-14 items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3 text-slate-900">
+						<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (accountOutcome = 'none')}><NotebookPen class="size-5" /></button>
+						<span class="flex-1 text-left text-[16px] font-semibold">{dopuskRejectSummary}</span>
+					</div>
+				{/if}
 			{:else if accountOutcome === 'confirmed'}
 				<div class="mt-2 flex h-14 items-center gap-2 rounded-lg border border-green-300 bg-green-50 text-slate-900 px-3">
 					<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => (accountOutcome = 'none')}><NotebookPen class="size-5" /></button>
