@@ -398,12 +398,16 @@
 		'Нарушена целостность корпуса',
 		'Отсутствует клеммная крышка',
 		'Нарушена пломба госповерки',
+		'Нарушена пломба ЭСО',
 		'Не работает табло',
 		'Не работает импульсный индикатор',
 		'Счётчик сгорел',
 		'Нет связи с ВПУ'
 	];
 	const SEAL_OPTIONS = ['Нарушена пломба госповерки', 'Нарушена пломба ЭСО'];
+	const damageOptions = $derived(
+		isDopuskPu ? DAMAGE_OPTIONS.filter((r) => r !== 'Нарушена пломба ЭСО') : DAMAGE_OPTIONS
+	);
 	const INSTR_OPTIONS = ['Неправильно установлен ТТ', 'Обратное чередование фаз'];
 
 	const accountReasons = $derived.by(() => {
@@ -2299,7 +2303,7 @@
 		<div class="w-full max-w-[364px] rounded-2xl border bg-background px-4 py-4 shadow-2xl" role="dialog" aria-modal="true">
 			<p class="text-lg font-semibold leading-tight">ПУ с повреждениями — отметьте все</p>
 			<div class="mt-3 space-y-1">
-				{#each DAMAGE_OPTIONS as r (r)}
+				{#each damageOptions as r (r)}
 					<button class="w-full rounded-lg border px-3 py-2 text-left text-sm {damageReasons.includes(r) ? 'border-red-300 bg-red-50 text-slate-900' : ''}" onclick={() => toggleDamageReason(r)}>{r}</button>
 				{/each}
 			</div>
