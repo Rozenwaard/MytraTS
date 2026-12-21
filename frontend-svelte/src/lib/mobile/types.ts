@@ -49,6 +49,8 @@ export interface MobileTask {
 	letter_number: string | null;
 	note: string | null;
 	task_text?: string | null;
+	planned_at?: string | null;
+	planned_end?: string | null;
 	tags: string[];
 	norm: number;
 }

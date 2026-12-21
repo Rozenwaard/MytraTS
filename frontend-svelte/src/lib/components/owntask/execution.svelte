@@ -581,6 +581,7 @@
 		['network_object_name', 'Сетевой объект'],
 		['meter_installation_place', 'Способ установки ПУ'],
 		['meter_installation_zone', 'Место установки ПУ'],
+		['mpi_expired', 'Вышел срок МПИ'],
 		['restore_account', 'Восстановить учёт'],
 		['bypass', 'Подключение в обход ПУ'],
 		['no_damage', 'ПУ без повреждений'],
@@ -665,7 +666,7 @@
 	function reportTone(key: string, value: unknown): string {
 		const s = reportText(value).toLowerCase().trim();
 		if (!s) return 'border-l-slate-300';
-		if (key === 'binding_incorrect' || key === 'bypass' || key === 'meter_absent') {
+		if (key === 'binding_incorrect' || key === 'bypass' || key === 'meter_absent' || key === 'mpi_expired') {
 			if (s.startsWith('да')) return 'border-l-rose-500 bg-rose-50/60';
 			if (s.startsWith('нет')) return 'border-l-emerald-500 bg-emerald-50/60';
 		}

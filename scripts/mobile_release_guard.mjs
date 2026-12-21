@@ -178,25 +178,33 @@ check(
 	'выполненные остаются в календаре и не должны дублироваться в списке заданий'
 );
 check(
-	'Список: фильтры запоминаются до кнопки «Сбросить»',
-	tasksPage.includes('localStorage.getItem(FILTER_KEY)') &&
-		tasksPage.includes('localStorage.setItem(') &&
-		tasksPage.includes('onlyInProgress') &&
-		tasksPage.includes('onlySeasonal') &&
-		tasksPage.includes('function clearAll()'),
-	'состояние поиска/фильтров должно читаться из localStorage и сбрасываться только кнопкой'
+	'Список: боковая панель фильтров и очистка поиска',
+	tasksPage.includes('sideFilterChips') &&
+		tasksPage.includes('sideFilterOpen') &&
+		tasksPage.includes("onclick={() => (search = '')}") &&
+		tasksPage.includes('filtered.length') &&
+		tasksPage.includes('isTaskPlanned'),
+	'фильтры должны применяться из боковой панели, поиск — очищаться отдельной кнопкой, счётчик — по filtered'
 );
 check(
-	'Список: маркеры «Р»/«С», фильтры «в работе»/«сезонные», код ЭО',
+	'Список: маркеры «Р»/«С», плашки согласования и код ЭО',
 	tasksPage.includes('unfinishedReportTaskNumbers') &&
 		tasksPage.includes('unfinishedReports.includes(t.task_number)') &&
 		tasksPage.includes('>Р</span>') &&
 		tasksPage.includes('isSeasonalTask(t)') &&
 		tasksPage.includes('>С</span>') &&
-		tasksPage.includes('Показать задания в работе') &&
-		tasksPage.includes('Сезонное использование') &&
+		tasksPage.includes('formatSlotTime') &&
 		tasksPage.indexOf('№ ЭО:') < tasksPage.indexOf('{t.subscriber_name'),
-	'маркеры отчёта/сезона, фильтры и код энергообъекта должны быть в карточке списка'
+	'маркеры отчёта/сезона, плашки согласования и код энергообъекта должны быть в карточке списка'
+);
+check(
+	'МПИ: бар, фото, отчёт и норматив',
+	newCard.includes('mpiExpired') &&
+		newCard.includes("takeTagPhoto('Вышел срок МПИ')") &&
+		newCard.includes('mpi_expired') &&
+		mobileApiServer.includes('"mpi_expired"') &&
+		mobileApiServer.includes('Вышел срок МПИ'),
+	'бар «Вышел срок МПИ» должен сохраняться в отчёт, вызывать фото и получать норматив из work_catalog'
 );
 check(
 	'Прогресс: незавершённый отчёт определяется по started, открытая карточка без действий не маркируется',

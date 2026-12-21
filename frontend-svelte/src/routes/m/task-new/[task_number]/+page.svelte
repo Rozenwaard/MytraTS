@@ -26,6 +26,8 @@
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 	import BookImage from '@lucide/svelte/icons/book-image';
 	import NotebookPen from '@lucide/svelte/icons/notebook-pen';
+	import CalendarDays from '@lucide/svelte/icons/calendar-days';
+	import Clock from '@lucide/svelte/icons/clock';
 
 	// Прототип новой карточки «Проверка»: этап «Состояние объекта».
 	const taskNumber = $derived(page.params.task_number ?? '');
@@ -33,6 +35,24 @@
 	let task = $state<MobileTask | null>(null);
 	let error = $state('');
 	let clientOpId = $state('');
+
+	// Демо-согласование для тестовой карточки, пока прод не отдаёт planned_at.
+	const DEMO_PLANNED_TASK = 'TEST-UL-02';
+	const DEMO_PLANNED_AT = '2026-12-23 12:00';
+	function taskPlannedAt(t: MobileTask | null): string | null {
+		if (!t) return null;
+		return t.planned_at ?? (t.task_number === DEMO_PLANNED_TASK ? DEMO_PLANNED_AT : null);
+	}
+	function shortPlannedDate(t: MobileTask | null): string {
+		const planned = taskPlannedAt(t);
+		if (!planned) return '';
+		const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(planned);
+		return m ? `${m[3]}.${m[2]}` : planned;
+	}
+	function plannedHour(t: MobileTask | null): string {
+		const planned = taskPlannedAt(t);
+		return planned ? `${planned.slice(11, 13)} часов` : '';
+	}
 	let puLat = $state<number | null>(null);
 	let puLng = $state<number | null>(null);
 	let puAdjusted = $state(false);
@@ -67,7 +87,7 @@
 	let models = $state<{ model: string; phase: string }[]>([]);
 	let alcor = $state(0);
 	const DEFAULT_BAR_NORMS: Record<string, number> = {
-		mkd: 1, in_operation: 1, domestic: 1, perimeter: 1, restore_account: 1, binding_incorrect: 15
+		mkd: 1, in_operation: 1, domestic: 1, perimeter: 1, restore_account: 1, mpi_expired: 2, binding_incorrect: 15
 	};
 	let barNorms = $state<Record<string, number>>({ ...DEFAULT_BAR_NORMS });
 	let seasonalNorm = $state(5);
@@ -121,6 +141,7 @@
 	let accountOutcome = $state<'none' | 'confirmed' | 'violation'>('none');
 	let bindingIncorrect = $state(false);
 	let restoreAccount = $state(false);
+	let mpiExpired = $state(false);
 	let sealInstallDialog = $state(false);
 	let sealRows = $state<{ place: string; type: string; number: string }[]>([{ place: '', type: '', number: '' }]);
 	let sealPick = $state<{ row: number; field: 'place' | 'type' } | null>(null);
@@ -178,7 +199,7 @@
 				addrFound, present, connected, inspection, mkd, inOperation, domestic, seasonal,
 				inOperationTouched, domesticTouched,
 				noAccess, highPu, outcome, meterMatches, bypass, noDamage, sealsOk, freeAccess,
-				bindingIncorrect, restoreAccount, sealReasons, denyReasons, newVpuAdmitted,
+				bindingIncorrect, restoreAccount, mpiExpired, sealReasons, denyReasons, newVpuAdmitted,
 				meterOffReason, damageReasons, sealReason, accountOutcome,
 				instrViolation, instrType, instrPhase, instrCoeff, instrCollapsed, instrSealDone,
 				coExecutor,
@@ -220,6 +241,7 @@
 			if (Array.isArray(p.damageReasons)) damageReasons = p.damageReasons;
 			if (typeof p.bindingIncorrect === 'boolean') bindingIncorrect = p.bindingIncorrect;
 			if (typeof p.restoreAccount === 'boolean') restoreAccount = p.restoreAccount;
+			if (typeof p.mpiExpired === 'boolean') mpiExpired = p.mpiExpired;
 			if (!meterMatches) restoreAccount = false;
 			if (Array.isArray(p.sealReasons)) sealReasons = p.sealReasons;
 			if (Array.isArray(p.denyReasons)) denyReasons = p.denyReasons;
@@ -521,6 +543,13 @@
 			const v = barNorm('perimeter');
 			if (v) {
 				parts.push({ label: 'ПУ в периметре потребителя', value: v });
+				extra += v;
+			}
+		}
+		if (mpiExpired) {
+			const v = barNorm('mpi_expired');
+			if (v) {
+				parts.push({ label: 'Вышел срок МПИ', value: v });
 				extra += v;
 			}
 		}
@@ -941,6 +970,14 @@
 			clearPhoto('Подключение в обход ПУ');
 		}
 	}
+	function setMpiExpired(v: boolean) {
+		mpiExpired = v;
+		if (v) {
+			if (!photosByTag['Вышел срок МПИ']) void takeTagPhoto('Вышел срок МПИ');
+		} else {
+			clearPhoto('Вышел срок МПИ');
+		}
+	}
 	function setNoDamage(v: boolean) {
 		noDamage = v;
 		if (!v) damageDialog = true;
@@ -1016,6 +1053,9 @@
 	let newVpuReading = $state('');
 	const knownTariffs = $derived(Number(task?.tariff_count || 0));
 	const readingsDone = $derived(readingsCount > 0 && readingsValues.slice(0, readingsCount).every((v) => !!v));
+	const readingsSummary = $derived(
+		Array.from({ length: Math.max(readingsCount, 1) }, (_, i) => `Т${i + 1} · ${readingsValues[i] || '—'}`).join(', ')
+	);
 	// «Отчёт начат» — для маркера Р в списке. Просто открытая и закрытая карточка
 	// не должна оставлять маркер; любое реальное действие (свич, фото, этап) — должна.
 	const hasReportProgress = $derived.by(
@@ -1042,6 +1082,7 @@
 			!freeAccess ||
 			bindingIncorrect ||
 			restoreAccount ||
+			mpiExpired ||
 			!!meterOffReason ||
 			newVpuAdmitted ||
 			newVpuStep !== null ||
@@ -1087,9 +1128,13 @@
 		readingsCount = n;
 		readingsValues = Array.from({ length: n }, (_, i) => readingsValues[i] ?? '');
 	}
+	function addSecondReading() {
+		if (readingsCount < 2) chooseReadings(2);
+	}
 	$effect(() => {
-		if (accountOutcome !== 'none' && bankAcknowledged && readingsCount === 0 && knownTariffs > 0) {
-			chooseReadings(knownTariffs);
+		// Если число тарифов неизвестно, начинаем с одного окна; второе добавляется плюсом.
+		if (accountOutcome !== 'none' && bankAcknowledged && readingsCount === 0) {
+			chooseReadings(knownTariffs > 0 ? knownTariffs : 1);
 		}
 	});
 
@@ -1148,7 +1193,7 @@
 	function resetAccountBranch() {
 		const accountTags = new Set<string>([
 			...METER_OFF_OPTIONS, ...DENY_REASONS, ...DAMAGE_OPTIONS, ...SEAL_OPTIONS,
-			'Подключение в обход ПУ', 'Новый ПУ', 'допущен новый пу'
+			'Подключение в обход ПУ', 'Новый ПУ', 'допущен новый пу', 'Вышел срок МПИ'
 		]);
 		for (const tag of Object.keys(photosByTag)) {
 			if (accountTags.has(tag) || tag.startsWith('Пломба')) clearPhoto(tag);
@@ -1170,6 +1215,7 @@
 		sealReasons = [];
 		bindingIncorrect = false;
 		restoreAccount = false;
+		mpiExpired = false;
 		sealInstallDialog = false;
 		sealRows = [{ place: '', type: '', number: '' }];
 		sealPick = null;
@@ -1227,6 +1273,7 @@
 				tag === 'Подключение в обход ПУ' ||
 				tag === 'Новый ПУ' ||
 				tag === 'допущен новый пу' ||
+				tag === 'Вышел срок МПИ' ||
 				tag.startsWith('Пломба ')
 			);
 		};
@@ -1347,6 +1394,9 @@
 	// Редактирование показаний = сброс ветки показаний и всего, что выросло ниже (акт).
 	function editReadings() {
 		clearReadingAndActPhotos();
+		// После редактирования снова начинаем с одного окна «Тариф 1».
+		readingsCount = 1;
+		readingsValues = [''];
 		saveProgress();
 	}
 
@@ -1395,6 +1445,7 @@
 			...(sealReasons.length ? { seal_reasons: sealReasons.join('; ') } : {}),
 			...(!isInstrumental && meterMatches && restoreAccount ? { restore_account: 'да' } : {}),
 			...(bindingIncorrect ? { binding_incorrect: 'да' } : {}),
+			...(mpiExpired ? { mpi_expired: 'да' } : {}),
 			...(meterOffReason === 'ПУ отсутствует' ? { meter_absent: 'да' } : {}),
 			...(newPuSelected || newVpuAdmitted ? { new_vpu_installed: 'да' } : {}),
 			...(newPuSelected
@@ -1526,6 +1577,14 @@
 		<!-- Шапка задания -->
 		<div class="mb-3">
 			<div class="flex flex-wrap items-center gap-1.5">
+				{#if taskPlannedAt(task)}
+					<span class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-[15px] font-medium leading-none text-amber-700">
+						<CalendarDays class="size-3.5 text-[#ae8d6e]" /> {shortPlannedDate(task)}
+					</span>
+					<span class="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2.5 py-1 text-[15px] font-medium leading-none text-sky-700" title="Согласованное время проверки">
+						<Clock class="size-3.5" /> {plannedHour(task)}
+					</span>
+				{/if}
 				<span class="rounded-full bg-muted px-2.5 py-1 text-[15px] font-medium text-muted-foreground">{taskNumber}</span>
 				<span class="rounded-full bg-muted px-2.5 py-1 text-[15px] font-medium text-muted-foreground">{displayWorkType(task.work_type)}</span>
 				<span class="rounded-full border border-[#85956e] bg-[#85956e] px-2.5 py-1 text-[15px] font-semibold text-white">{task.customer || 'РЛЭ'}</span>
@@ -1700,6 +1759,14 @@
 								<span>ПУ в свободном доступе</span>
 								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {freeAccess ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {freeAccess ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
 							</button>
+							<button
+								class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight"
+								onclick={() => setMpiExpired(!mpiExpired)}
+								aria-pressed={mpiExpired}
+							>
+								<span>Вышел срок МПИ</span>
+								<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {mpiExpired ? 'bg-[#85956e]' : 'bg-slate-300'}"><span class="inline-block size-4 rounded-full bg-white shadow {mpiExpired ? 'translate-x-4' : 'translate-x-0.5'}"></span></span>
+							</button>
 							{#if !isInstrumental}
 								<button
 									class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white px-2 text-left text-base leading-tight {restoreAccount ? 'border-[#85956e]/40 bg-[#85956e]/10' : ''} {!meterMatches ? 'opacity-50 cursor-not-allowed' : ''}"
@@ -1800,28 +1867,26 @@
 				{:else if readingsCollapsed}
 					<div class="mt-2 flex h-[52px] items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3 text-slate-900" transition:slide={{ duration: 180 }}>
 						<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={editReadings}><NotebookPen class="size-5" /></button>
-						<span class="flex-1 whitespace-nowrap text-[16px] font-semibold">Показания Т1 · {readingsValues[0] || '—'}, Т2 · {readingsValues[1] || '—'}</span>
+						<span class="flex-1 whitespace-nowrap text-[16px] font-semibold">Показания {readingsSummary}</span>
 					</div>
 				{:else}
 					<section class="mt-2 rounded-xl border bg-card" transition:slide={{ duration: 180 }}>
 						<div class="border-b px-4 py-3 text-center text-base font-semibold">Показания</div>
 						<div class="p-3">
-							{#if readingsCount === 0}
-								<div class="text-sm text-muted-foreground">Выберите число тарифов ПУ:</div>
+							<div class="space-y-1">
+								{#each Array(Math.max(readingsCount, 1)) as _, i}
+									<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {readingsValues[i] ? 'border-[#85956e]/40 bg-[#85956e]/10' : ''}" onclick={() => { readingIdx = i; readingVal = readingsValues[i] ?? ''; readingOpen = true; }}>
+										<span>Тариф {i + 1}</span>
+										<span class="text-sm text-muted-foreground">{readingsValues[i] || '—'}</span>
+									</button>
+								{/each}
+							</div>
+							{#if readingsCount === 1 && knownTariffs !== 1}
 								<div class="mt-2 flex gap-2">
-									{#each [1, 2] as n (n)}
-										<button class="h-12 flex-1 rounded-lg border text-base font-semibold" onclick={() => chooseReadings(n)}>{n}</button>
-									{/each}
+									<button class="flex h-[52px] w-1/5 shrink-0 items-center justify-center rounded-lg border border-[#85956e] bg-[#85956e] text-xl font-semibold text-white" aria-label="Добавить тариф 2" onclick={addSecondReading}>+</button>
+									<button class="flex h-[52px] flex-1 items-center justify-center rounded-lg border border-input bg-muted px-3 text-sm font-semibold disabled:opacity-50" disabled={!readingsDone} onclick={() => { readingsConfirmed = true; readingsCollapsed = true; }}>Продолжить</button>
 								</div>
 							{:else}
-								<div class="space-y-1">
-									{#each Array(readingsCount) as _, i}
-										<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {readingsValues[i] ? 'border-[#85956e]/40 bg-[#85956e]/10' : ''}" onclick={() => { readingIdx = i; readingVal = readingsValues[i] ?? ''; readingOpen = true; }}>
-											<span>Тариф {i + 1}</span>
-											<span class="text-sm text-muted-foreground">{readingsValues[i] || '—'}</span>
-										</button>
-									{/each}
-								</div>
 								<button class="mt-2 flex h-[52px] w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-sm font-semibold disabled:opacity-50" disabled={!readingsDone} onclick={() => { readingsConfirmed = true; readingsCollapsed = true; }}>Продолжить</button>
 							{/if}
 						</div>
@@ -1910,14 +1975,16 @@
 						<span class="inline-block size-4 rounded-full bg-white shadow {vpuNoRemote ? 'translate-x-4' : 'translate-x-0.5'}"></span>
 					</span>
 				</button>
-				<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {seasonal ? 'border-violet-300 bg-violet-50 text-slate-900' : ''}" onclick={() => void setSeasonal(!seasonal)} aria-pressed={seasonal}>
-					<span>Сезонное использование</span>
-					<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {seasonal ? 'bg-violet-600' : 'bg-slate-300'}">
-						<span class="inline-block size-4 rounded-full bg-white shadow {seasonal ? 'translate-x-4' : 'translate-x-0.5'}"></span>
-					</span>
-				</button>
+				{#if isFl}
+					<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {seasonal ? 'border-violet-300 bg-violet-50 text-slate-900' : ''}" onclick={() => void setSeasonal(!seasonal)} aria-pressed={seasonal}>
+						<span>Сезонное использование</span>
+						<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {seasonal ? 'bg-violet-600' : 'bg-slate-300'}">
+							<span class="inline-block size-4 rounded-full bg-white shadow {seasonal ? 'translate-x-4' : 'translate-x-0.5'}"></span>
+						</span>
+					</button>
+				{/if}
 			</div>
-			{#if seasonal}
+			{#if isFl && seasonal}
 				<button class="mt-3 w-full rounded-lg border border-violet-300 bg-violet-50 px-3 py-3 text-base font-semibold text-slate-900" onclick={() => { offDialog = false; saveProgress(); }}>Готово</button>
 			{/if}
 			<button class="mt-3 w-full rounded-lg border px-3 py-3 text-base" onclick={closeDialog}>Отмена</button>

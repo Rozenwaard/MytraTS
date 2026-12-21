@@ -13,7 +13,11 @@
 	import CalendarDays from '@lucide/svelte/icons/calendar-days';
 	import TagIcon from '@lucide/svelte/icons/tag';
 	import Ban from '@lucide/svelte/icons/ban';
-	import { Button } from '$lib/components/ui/button';
+	import UserCheck from '@lucide/svelte/icons/user-check';
+	import ClipboardList from '@lucide/svelte/icons/clipboard-list';
+	import MapPin from '@lucide/svelte/icons/map-pin';
+	import Clock from '@lucide/svelte/icons/clock';
+	import X from '@lucide/svelte/icons/x';
 
 	let tasks = $state<MobileTask[]>([]);
 	let unfinishedReports = $state<string[]>([]);
@@ -24,104 +28,27 @@
 	// Прототип новой карточки (только если сборка с VITE_NEW_TASK_CARD=1).
 	const newTaskCard = import.meta.env.VITE_NEW_TASK_CARD === '1';
 	let refreshing = $state(false);
-	const FILTER_KEY = 'rks.cache.task-filters';
-	type SavedFilters = {
-		search: string;
-		workFilter: string;
-		districtFilter: string;
-		tagFilter: string;
-		noNedopusk: boolean;
-		onlyInProgress: boolean;
-		onlySeasonal: boolean;
+	let search = $state('');
+
+	// Боковая панель фильтров.
+	const SIDE_WORK_OPTIONS = ['Проверка', 'Инструментальная проверка', 'Допуск'];
+	const SIDE_WORK_LABELS: Record<string, string> = {
+		'Проверка': 'Проверка',
+		'Инструментальная проверка': 'Инструменталка',
+		'Допуск': 'Допуск'
 	};
-	function readSavedFilters(): Partial<SavedFilters> {
-		try {
-			if (typeof localStorage === 'undefined') return {};
-			const raw = localStorage.getItem(FILTER_KEY);
-			if (!raw) return {};
-			const parsed = JSON.parse(raw) as Partial<SavedFilters> | null;
-			return parsed && typeof parsed === 'object' ? parsed : {};
-		} catch {
-			return {};
-		}
-	}
-	const savedFilters = readSavedFilters();
-	let search = $state(typeof savedFilters.search === 'string' ? savedFilters.search : '');
-	let workFilter = $state(typeof savedFilters.workFilter === 'string' ? savedFilters.workFilter : '');
-	let districtFilter = $state(typeof savedFilters.districtFilter === 'string' ? savedFilters.districtFilter : '');
-	let tagFilter = $state(typeof savedFilters.tagFilter === 'string' ? savedFilters.tagFilter : '');
-	let noNedopusk = $state(savedFilters.noNedopusk === true);
-	let onlyInProgress = $state(savedFilters.onlyInProgress === true);
-	let onlySeasonal = $state(savedFilters.onlySeasonal === true);
-	let filtersOpen = $state(false);
-	let draftWork = $state('');
-	let draftDistrict = $state('');
-	let draftTag = $state('');
-	let draftNoNedopusk = $state(false);
-	let draftOnlyInProgress = $state(false);
-	let draftOnlySeasonal = $state(false);
-
-	const activeFilterCount = $derived(
-		(workFilter ? 1 : 0) +
-			(districtFilter ? 1 : 0) +
-			(tagFilter ? 1 : 0) +
-			(noNedopusk ? 1 : 0) +
-			(onlyInProgress ? 1 : 0) +
-			(onlySeasonal ? 1 : 0)
-	);
-
-	$effect(() => {
-		try {
-			if (typeof localStorage === 'undefined') return;
-			localStorage.setItem(
-				FILTER_KEY,
-				JSON.stringify({
-					search,
-					workFilter,
-					districtFilter,
-					tagFilter,
-					noNedopusk,
-					onlyInProgress,
-					onlySeasonal
-				})
-			);
-		} catch {
-			/* квота/приватный режим — фильтры всё равно работают в памяти */
-		}
-	});
+	type SideNedopusk = 'all' | 'without' | 'only';
+	let sideFilterOpen = $state(false);
+	let sideAssigned = $state<'all' | 'assigned'>('all');
+	let sideWork = $state('');
+	let sideTag = $state('');
+	let sideDistrict = $state('');
+	let sideNedopusk = $state<SideNedopusk>('all');
+	let sideHandleStartX = 0;
+	let sideHandleTracking = $state(false);
 
 	function refreshUnfinishedReports() {
 		unfinishedReports = unfinishedReportTaskNumbers();
-	}
-
-	function openFilters() {
-		draftWork = workFilter;
-		draftDistrict = districtFilter;
-		draftTag = tagFilter;
-		draftNoNedopusk = noNedopusk;
-		draftOnlyInProgress = onlyInProgress;
-		draftOnlySeasonal = onlySeasonal;
-		filtersOpen = true;
-	}
-
-	function applyFilters() {
-		workFilter = draftWork;
-		districtFilter = draftDistrict;
-		tagFilter = draftTag;
-		noNedopusk = draftNoNedopusk;
-		onlyInProgress = draftOnlyInProgress;
-		onlySeasonal = draftOnlySeasonal;
-		filtersOpen = false;
-	}
-
-	function clearAll() {
-		search = '';
-		workFilter = '';
-		districtFilter = '';
-		tagFilter = '';
-		noNedopusk = false;
-		onlyInProgress = false;
-		onlySeasonal = false;
 	}
 
 	let lastSilentSync = 0;
@@ -179,6 +106,34 @@
 			(t) => t.last_result !== 'успешно' && t.status !== 'Выполнено' && t.status !== 'Отправлено'
 		)
 	);
+	const DEMO_PLANNED_AT = '2026-12-23 12:00';
+	const DEMO_PLANNED_END = '2026-12-23 13:00';
+
+	function taskPlannedAt(t: MobileTask): string | null {
+		return t.planned_at ?? (!!demoPlannedTask && t.task_number === demoPlannedTask ? DEMO_PLANNED_AT : null);
+	}
+
+	function taskPlannedEnd(t: MobileTask): string | null {
+		return t.planned_end ?? (!!demoPlannedTask && t.task_number === demoPlannedTask ? DEMO_PLANNED_END : null);
+	}
+
+	function isTaskPlanned(t: MobileTask): boolean {
+		return !!taskPlannedAt(t);
+	}
+
+	function formatSlotTime(start: string | null, _end: string | null): string {
+		if (!start) return '';
+		return `${start.slice(11, 13)} часов`;
+	}
+
+	function sideWorkMatches(workType: string | null | undefined, filter: string): boolean {
+		const wt = (workType ?? '').toLowerCase();
+		if (filter === 'Проверка') return wt === 'проверка';
+		if (filter === 'Инструментальная проверка') return wt.includes('инструменталь');
+		if (filter === 'Допуск') return wt.includes('допуск');
+		return true;
+	}
+
 	const workOptions = $derived(
 		[...new Set(visibleTasks.map((t) => t.work_type).filter((v): v is string => !!v))].sort((a, b) =>
 			a.localeCompare(b, 'ru')
@@ -194,16 +149,82 @@
 			a.localeCompare(b, 'ru')
 		)
 	);
-	const hasFilters = $derived(
-		!!search.trim() ||
-			!!workFilter ||
-			!!districtFilter ||
-			!!tagFilter ||
-			noNedopusk ||
-			onlyInProgress ||
-			onlySeasonal
-	);
-	const unfinishedCount = $derived(visibleTasks.length);
+	const sideFilterChips = $derived.by(() => {
+		const chips: { key: string; label: string }[] = [];
+		if (sideAssigned === 'assigned') chips.push({ key: 'assigned', label: 'Назначено' });
+		if (sideWork) {
+			chips.push({ key: 'work', label: `Поручение: ${SIDE_WORK_LABELS[sideWork] ?? sideWork}` });
+		}
+		if (sideTag) chips.push({ key: 'tag', label: `Тэги: ${sideTag}` });
+		if (sideDistrict) chips.push({ key: 'district', label: `Поселение: ${sideDistrict}` });
+		if (sideNedopusk === 'without') chips.push({ key: 'nedopusk', label: 'Недопуск: Без недопуска' });
+		if (sideNedopusk === 'only') chips.push({ key: 'nedopusk', label: 'Недопуск: Одни недопуски' });
+		return chips;
+	});
+
+	function clearSideChip(key: string) {
+		if (key === 'all') {
+			clearSideFilters();
+			return;
+		}
+		if (key === 'assigned') sideAssigned = 'all';
+		if (key === 'work') sideWork = '';
+		if (key === 'tag') sideTag = '';
+		if (key === 'district') sideDistrict = '';
+		if (key === 'nedopusk') sideNedopusk = 'all';
+	}
+
+	function nextSideOption(current: string, options: string[]): string {
+		return options[(options.indexOf(current) + 1) % options.length];
+	}
+
+	function cycleSideWork() {
+		sideWork = nextSideOption(sideWork, ['', ...SIDE_WORK_OPTIONS]);
+	}
+
+	function cycleSideTag() {
+		sideTag = nextSideOption(sideTag, ['', ...tagOptions]);
+	}
+
+	function cycleSideDistrict() {
+		sideDistrict = nextSideOption(sideDistrict, ['', ...districtOptions]);
+	}
+
+	function cycleSideNedopusk() {
+		sideNedopusk = sideNedopusk === 'all' ? 'without' : sideNedopusk === 'without' ? 'only' : 'all';
+	}
+
+	function clearSideFilters() {
+		sideAssigned = 'all';
+		sideWork = '';
+		sideTag = '';
+		sideDistrict = '';
+		sideNedopusk = 'all';
+	}
+
+	function startSideHandleDrag(e: PointerEvent) {
+		sideHandleTracking = true;
+		sideHandleStartX = e.clientX;
+		try {
+			(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+		} catch {
+			/* без capture drag всё равно обработается */
+		}
+	}
+
+	function moveSideHandleDrag(e: PointerEvent) {
+		if (!sideHandleTracking) return;
+		if (sideHandleStartX - e.clientX >= 20) {
+			sideFilterOpen = true;
+			sideHandleTracking = false;
+		}
+	}
+
+	function endSideHandleDrag() {
+		sideHandleTracking = false;
+	}
+
+
 
 	function formatShortDue(value: string | null): string {
 		if (!value) return '';
@@ -240,15 +261,22 @@
 		return (a.task_number ?? '').localeCompare(b.task_number ?? '');
 	}
 
+	// Для показа на эмуляторе: если в данных ещё нет согласованного времени,
+	// временно подсвечиваем первую карточку в отсортированном списке.
+	const demoPlannedTask = $derived.by(() => {
+		if (visibleTasks.some((t) => !!t.planned_at)) return null;
+		return [...visibleTasks].sort(cmpAddress)[0]?.task_number ?? null;
+	});
+
 	const filtered = $derived.by(() => {
 		const q = search.trim().toLowerCase();
 		const arr = visibleTasks.filter((t) => {
-			if (workFilter && t.work_type !== workFilter) return false;
-			if (districtFilter && t.admin_district !== districtFilter) return false;
-			if (tagFilter && !(t.tags ?? []).includes(tagFilter)) return false;
-			if (noNedopusk && (t.nedopusk_count ?? 0) > 0) return false;
-			if (onlyInProgress && !unfinishedReports.includes(t.task_number)) return false;
-			if (onlySeasonal && !isSeasonalTask(t)) return false;
+			if (sideAssigned === 'assigned' && !isTaskPlanned(t)) return false;
+			if (sideWork && !sideWorkMatches(t.work_type, sideWork)) return false;
+			if (sideTag && !(t.tags ?? []).includes(sideTag)) return false;
+			if (sideDistrict && t.admin_district !== sideDistrict) return false;
+			if (sideNedopusk === 'without' && (t.nedopusk_count ?? 0) > 0) return false;
+			if (sideNedopusk === 'only' && (t.nedopusk_count ?? 0) === 0) return false;
 			if (!q) return true;
 			return [t.address, t.task_number, t.energy_object_code, t.meter_serial]
 				.filter(Boolean)
@@ -329,7 +357,7 @@
 	<div class="mb-4 flex items-center justify-between">
 		<h1 class="text-lg font-semibold">
 			Мои задания
-			<span class="ml-1 rounded-full bg-primary/10 px-2 py-0.5 text-sm text-primary">{unfinishedCount}</span>
+			<span class="ml-1 rounded-full bg-primary/10 px-2 py-0.5 text-sm text-primary">{filtered.length}</span>
 			{#if offline}
 				<span class="ml-2 rounded-full bg-muted px-2 py-0.5 text-xs font-normal text-muted-foreground">офлайн</span>
 			{/if}
@@ -352,6 +380,24 @@
 		<p class="mb-3 rounded-md bg-amber-50 p-2 text-sm text-amber-700">{error}</p>
 	{/if}
 
+	{#if sideFilterChips.length > 0}
+		<div class="mb-3 flex flex-wrap items-center gap-2">
+			{#each sideFilterChips as chip (chip.key)}
+				<div class="inline-flex items-center gap-2 rounded-full border bg-card py-1.5 pl-4 pr-3 text-sm shadow-sm">
+					<span>{chip.label}</span>
+					<button
+						type="button"
+						class="shrink-0 rounded-full p-0.5 text-muted-foreground transition hover:bg-muted hover:text-foreground"
+						aria-label={`Очистить фильтр ${chip.label}`}
+						onclick={() => clearSideChip(chip.key)}
+					>
+						<X class="size-3.5" />
+					</button>
+				</div>
+			{/each}
+		</div>
+	{/if}
+
 	<div class="sticky top-0 z-20 -mx-4 mb-3 border-b bg-background/95 px-4 pb-2 pt-2 backdrop-blur">
 		<div class="flex gap-2">
 			<input
@@ -360,74 +406,15 @@
 				bind:value={search}
 			/>
 			<button
-				onclick={openFilters}
-				class="relative rounded-md border px-3 text-sm font-medium"
-				aria-label="Фильтры"
+				onclick={() => (search = '')}
+				class="rounded-md border px-3 text-sm font-medium disabled:opacity-50"
+				disabled={!search.trim()}
 			>
-				Фильтры
-				{#if activeFilterCount}
-					<span
-						class="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full bg-primary text-xs text-primary-foreground"
-					>
-						{activeFilterCount}
-					</span>
-				{/if}
+				Очистить
 			</button>
 		</div>
 
-		{#if workFilter || districtFilter || tagFilter || noNedopusk || onlyInProgress || onlySeasonal || search.trim()}
-			<div class="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
-				{#if search.trim()}
-					<span class="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1">
-						Поиск: {search}
-						<button onclick={() => (search = '')} aria-label="Убрать поиск">×</button>
-					</span>
-				{/if}
-				{#if workFilter}
-					<span class="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1">
-						{workFilter}
-						<button onclick={() => (workFilter = '')} aria-label="Убрать фильтр">×</button>
-					</span>
-				{/if}
-				{#if districtFilter}
-					<span class="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1">
-						{districtFilter}
-						<button onclick={() => (districtFilter = '')} aria-label="Убрать фильтр">×</button>
-					</span>
-				{/if}
-				{#if tagFilter}
-					<span class="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1">
-						{tagFilter}
-						<button onclick={() => (tagFilter = '')} aria-label="Убрать фильтр">×</button>
-					</span>
-				{/if}
-				{#if noNedopusk}
-					<span class="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1">
-						Без недопуска
-						<button onclick={() => (noNedopusk = false)} aria-label="Убрать фильтр">×</button>
-					</span>
-				{/if}
-				{#if onlyInProgress}
-					<span class="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1">
-						В работе
-						<button onclick={() => (onlyInProgress = false)} aria-label="Убрать фильтр">×</button>
-					</span>
-				{/if}
-				{#if onlySeasonal}
-					<span class="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1">
-						Сезонное использование
-						<button onclick={() => (onlySeasonal = false)} aria-label="Убрать фильтр">×</button>
-					</span>
-				{/if}
-				<button class="text-primary" onclick={clearAll}>Сбросить</button>
-			</div>
-		{/if}
 
-		{#if hasFilters}
-			<div class="mt-1 text-xs text-muted-foreground">
-				Найдено: {filtered.length} из {visibleTasks.length}
-			</div>
-		{/if}
 	</div>
 
 	{#if loading}
@@ -440,6 +427,9 @@
 		<div class="space-y-2">
 			{#each filtered as t (t.task_number)}
 				{@const phones = validPhones(t.phone)}
+				{@const plannedAt = taskPlannedAt(t)}
+				{@const plannedEnd = taskPlannedEnd(t)}
+				{@const displayDate = plannedAt ? plannedAt.slice(0, 10) : t.due_date}
 				<div
 					onclick={() => goto(`${newTaskCard ? '/m/task-new' : '/m/task'}/${encodeURIComponent(t.task_number)}`)}
 					onkeydown={(e) => {
@@ -450,44 +440,52 @@
 					}}
 					role="button"
 					tabindex="0"
-					class="cursor-pointer rounded-lg border bg-card p-3 transition-colors hover:bg-accent"
+					class={`cursor-pointer rounded-lg border p-3 transition-colors hover:bg-accent ${isTaskPlanned(t) ? 'bg-[#fee4c3]' : 'bg-card'}`}
 				>
 					<div class="flex flex-wrap items-center gap-1.5">
-						{#if t.due_date}
+						{#if displayDate}
 							<span
-								class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[12px] font-medium text-amber-700"
+								class="inline-flex h-6 items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[12px] font-medium leading-none text-amber-700"
 							>
-								<CalendarDays class="size-3 text-[#ae8d6e]" /> {formatShortDue(t.due_date)}
+								<CalendarDays class="size-3 text-[#ae8d6e]" /> {formatShortDue(displayDate)}
 							</span>
 						{/if}
-						<span class="rounded-full border border-[#85956e] bg-[#85956e] px-2 py-0.5 text-[12px] font-semibold text-white">
+						{#if plannedAt}
+							<span
+								class="inline-flex h-6 items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[12px] font-medium leading-none text-sky-700"
+								title="Согласованное время проверки"
+							>
+								<Clock class="size-3" /> {formatSlotTime(plannedAt, plannedEnd)}
+							</span>
+						{/if}
+						<span class="inline-flex h-6 items-center rounded-full border border-[#85956e] bg-[#85956e] px-2 py-0.5 text-[12px] font-semibold leading-none text-white">
 							{t.customer || 'РЛЭ'}
 						</span>
 						{#each t.tags ?? [] as tag (tag)}
-							<span class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[12px] {tagTone(tag)}">
+							<span class="inline-flex h-6 items-center gap-1 rounded-full border px-2 py-0.5 text-[12px] leading-none {tagTone(tag)}">
 								<TagIcon class="size-3 text-[#8f8740]" /> {tag}
 							</span>
 						{/each}
 						{#if unfinishedReports.includes(t.task_number)}
 							<span
 								title="Начатый отчёт не завершён"
-								class="rounded-full bg-blue-500 px-2 py-0.5 text-[12px] font-bold text-white"
+								class="inline-flex h-6 items-center justify-center rounded-full bg-blue-500 px-2 py-0.5 text-[12px] font-bold leading-none text-white"
 							>Р</span>
 						{/if}
 						{#if isSeasonalTask(t)}
 							<span
 								title="Сезонное использование"
-								class="rounded-full bg-violet-600 px-2 py-0.5 text-[12px] font-bold text-white"
+								class="inline-flex h-6 items-center justify-center rounded-full bg-violet-600 px-2 py-0.5 text-[12px] font-bold leading-none text-white"
 							>С</span>
 						{/if}
 					</div>
 					<div class="mt-2 flex min-w-0 flex-wrap items-center gap-1.5 border-t pt-2">
-						<span class="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[12px] text-muted-foreground">
+						<span class="inline-flex h-6 shrink-0 items-center rounded-full bg-muted px-2 py-0.5 text-[12px] leading-none text-muted-foreground">
 							{t.task_number}
 						</span>
 						<span class="min-w-0 text-[15px] font-semibold">{displayWorkType(t.work_type)}</span>
 						{#if t.nedopusk_count > 0}
-							<span class="ml-auto shrink-0 rounded-full border border-[#ae8d6e] bg-[#ae8d6e]/15 px-2 py-0.5 text-[12px] font-bold text-[#8a5f3a]">
+							<span class="ml-auto inline-flex h-6 shrink-0 items-center justify-center rounded-full border border-[#ae8d6e] bg-[#ae8d6e]/15 px-2 py-0.5 text-[12px] font-bold leading-none text-[#8a5f3a]">
 								Н
 							</span>
 						{/if}
@@ -515,152 +513,83 @@
 		</div>
 	{/if}
 
-	{#if filtersOpen}
-		<div
-			class="fixed inset-0 z-50 flex items-end bg-black/40"
-			role="button"
-			tabindex="-1"
-			onclick={(e) => {
-				if (e.target === e.currentTarget) filtersOpen = false;
-			}}
-			onkeydown={(e) => {
-				if (e.key === 'Escape') filtersOpen = false;
-			}}
-		>
-			<div class="max-h-[80vh] w-full overflow-y-auto rounded-t-2xl bg-background p-4 pb-6">
-				<div class="mb-3 flex items-center justify-between">
-					<span class="text-base font-semibold">Фильтры</span>
-					<button class="text-sm text-muted-foreground" onclick={() => (filtersOpen = false)}>
-						Закрыть
-					</button>
-				</div>
+	<button
+		type="button"
+		class="fixed right-8 top-1/2 z-30 flex h-[150px] w-3 -translate-y-1/2 touch-none items-center justify-center rounded-full border border-primary/40 bg-primary/80 text-primary-foreground shadow-md"
+		aria-label="Открыть панель фильтров"
+		aria-expanded={sideFilterOpen}
+		onpointerdown={startSideHandleDrag}
+		onpointermove={moveSideHandleDrag}
+		onpointerup={endSideHandleDrag}
+		onpointercancel={endSideHandleDrag}
+		onclick={() => (sideFilterOpen = true)}
+	>
+		<span class="h-8 w-1 rounded-full bg-white/80"></span>
+	</button>
 
-				<div class="mb-4">
-					<div class="mb-1 text-xs font-semibold text-muted-foreground">ПОРУЧЕНИЕ</div>
-					<button
-						class="flex w-full items-center justify-between py-2 text-left text-sm"
-						onclick={() => (draftWork = '')}
-					>
-						<span>Все поручения</span>
-						{#if !draftWork}<span class="text-primary">✓</span>{/if}
-					</button>
-					{#each workOptions as w}
-						<button
-							class="flex w-full items-center justify-between py-2 text-left text-sm"
-							onclick={() => (draftWork = w)}
-						>
-							<span>{displayWorkType(w)}</span>
-							{#if draftWork === w}<span class="text-primary">✓</span>{/if}
-						</button>
-					{/each}
-				</div>
+	{#if sideFilterOpen}
+		<button
+			type="button"
+			class="fixed inset-0 z-[2050] bg-black/30"
+			aria-label="Закрыть панель фильтров"
+			onclick={() => (sideFilterOpen = false)}
+		></button>
+	{/if}
 
-				<div class="mb-4">
-					<div class="mb-1 text-xs font-semibold text-muted-foreground">ТЭГ</div>
-					<button
-						class="flex w-full items-center justify-between py-2 text-left text-sm"
-						onclick={() => (draftTag = '')}
-					>
-						<span>Все теги</span>
-						{#if !draftTag}<span class="text-primary">✓</span>{/if}
-					</button>
-					{#each tagOptions as tag}
-						<button
-							class="flex w-full items-center justify-between py-2 text-left text-sm"
-							onclick={() => (draftTag = tag)}
-						>
-							<span>{tag}</span>
-							{#if draftTag === tag}<span class="text-primary">✓</span>{/if}
-						</button>
-					{/each}
-				</div>
-
-				<div class="mb-4">
-					<div class="mb-1 text-xs font-semibold text-muted-foreground">ПОСЕЛЕНИЕ</div>
-					<button
-						class="flex w-full items-center justify-between py-2 text-left text-sm"
-						onclick={() => (draftDistrict = '')}
-					>
-						<span>Все поселения</span>
-						{#if !draftDistrict}<span class="text-primary">✓</span>{/if}
-					</button>
-					{#each districtOptions as d}
-						<button
-							class="flex w-full items-center justify-between py-2 text-left text-sm"
-							onclick={() => (draftDistrict = d)}
-						>
-							<span>{d}</span>
-							{#if draftDistrict === d}<span class="text-primary">✓</span>{/if}
-						</button>
-					{/each}
-				</div>
-
-				<div class="mb-4">
-					<div class="mb-1 text-xs font-semibold text-muted-foreground">ПРОЧЕЕ</div>
-					<button
-						class="flex w-full items-center justify-between py-2 text-left text-sm"
-						onclick={() => (draftNoNedopusk = !draftNoNedopusk)}
-						aria-pressed={draftNoNedopusk}
-					>
-						<span>Без недопуска</span>
-						<span
-							class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors {draftNoNedopusk ? 'bg-[#85956e]' : 'bg-slate-300'}"
-						>
-							<span
-								class="inline-block size-6 rounded-full bg-white shadow transition-transform {draftNoNedopusk ? 'translate-x-5' : 'translate-x-0.5'}"
-							></span>
-						</span>
-					</button>
-					<button
-						class="flex w-full items-center justify-between py-2 text-left text-sm"
-						onclick={() => (draftOnlyInProgress = !draftOnlyInProgress)}
-						aria-pressed={draftOnlyInProgress}
-					>
-						<span>Показать задания в работе</span>
-						<span
-							class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors {draftOnlyInProgress ? 'bg-[#85956e]' : 'bg-slate-300'}"
-						>
-							<span
-								class="inline-block size-6 rounded-full bg-white shadow transition-transform {draftOnlyInProgress ? 'translate-x-5' : 'translate-x-0.5'}"
-							></span>
-						</span>
-					</button>
-					<button
-						class="flex w-full items-center justify-between py-2 text-left text-sm"
-						onclick={() => (draftOnlySeasonal = !draftOnlySeasonal)}
-						aria-pressed={draftOnlySeasonal}
-					>
-						<span>Сезонное использование</span>
-						<span
-							class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors {draftOnlySeasonal ? 'bg-[#85956e]' : 'bg-slate-300'}"
-						>
-							<span
-								class="inline-block size-6 rounded-full bg-white shadow transition-transform {draftOnlySeasonal ? 'translate-x-5' : 'translate-x-0.5'}"
-							></span>
-						</span>
-					</button>
-				</div>
-
-				<div class="flex gap-2">
-					<Button
-						variant="outline"
-						class="flex-1"
-						onclick={() => {
-							draftWork = '';
-							draftDistrict = '';
-							draftTag = '';
-							draftNoNedopusk = false;
-							draftOnlyInProgress = false;
-							draftOnlySeasonal = false;
-						}}
-					>
-						Сбросить
-					</Button>
-					<Button class="flex-1" onclick={applyFilters}>Применить</Button>
-				</div>
+	<aside
+		class={`fixed right-0 top-0 z-[2100] flex h-full w-[120px] flex-col border-l bg-background shadow-2xl transition-transform duration-200 ${sideFilterOpen ? 'translate-x-0' : 'translate-x-full'}`}
+		aria-hidden={!sideFilterOpen}
+		aria-label="Фильтры"
+	>
+		<div class="flex items-center justify-center border-b px-[15px] pt-[22px] pb-3">
+			<span class="text-base font-semibold leading-5">Фильтры</span>
+		</div>
+		<div class="flex-1 overflow-y-auto p-[15px]">
+			<div class="flex flex-col items-center gap-[15px]">
+				<button
+					type="button"
+					class={`flex size-[90px] flex-col items-center justify-center gap-1.5 rounded-xl border px-2 text-center text-[11px] font-medium leading-none transition ${sideAssigned === 'assigned' ? 'border-primary bg-primary/10 text-primary' : 'bg-card'}`}
+					onclick={() => (sideAssigned = sideAssigned === 'all' ? 'assigned' : 'all')}
+				>
+					<UserCheck class="size-6" />
+					<span>Назначено</span>
+				</button>
+				<button
+					type="button"
+					class={`flex size-[90px] flex-col items-center justify-center gap-1.5 rounded-xl border px-2 text-center text-[11px] font-medium leading-none transition ${sideWork ? 'border-primary bg-primary/10 text-primary' : 'bg-card'}`}
+					onclick={cycleSideWork}
+				>
+					<ClipboardList class="size-6" />
+					<span>Поручение</span>
+				</button>
+				<button
+					type="button"
+					class={`flex size-[90px] flex-col items-center justify-center gap-1.5 rounded-xl border px-2 text-center text-[11px] font-medium leading-none transition ${sideTag ? 'border-primary bg-primary/10 text-primary' : 'bg-card'}`}
+					onclick={cycleSideTag}
+				>
+					<TagIcon class="size-6" />
+					<span>Тэги</span>
+				</button>
+				<button
+					type="button"
+					class={`flex size-[90px] flex-col items-center justify-center gap-1.5 rounded-xl border px-2 text-center text-[11px] font-medium leading-none transition ${sideDistrict ? 'border-primary bg-primary/10 text-primary' : 'bg-card'}`}
+					onclick={cycleSideDistrict}
+				>
+					<MapPin class="size-6" />
+					<span>Поселение</span>
+				</button>
+				<button
+					type="button"
+					class={`flex size-[90px] flex-col items-center justify-center gap-1.5 rounded-xl border px-2 text-center text-[11px] font-medium leading-none transition ${sideNedopusk !== 'all' ? 'border-primary bg-primary/10 text-primary' : 'bg-card'}`}
+					onclick={cycleSideNedopusk}
+				>
+					<Ban class="size-6" />
+					<span>Недопуск</span>
+				</button>
 			</div>
 		</div>
-	{/if}
+	</aside>
+
 
 	<button
 		onclick={() => goto('/m/calendar')}

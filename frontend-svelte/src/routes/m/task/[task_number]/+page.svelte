@@ -908,6 +908,16 @@
 		return m ? `${m[3]}.${m[2]}` : value;
 	}
 
+	const DEMO_PLANNED_TASK = 'TEST-UL-02';
+	const DEMO_PLANNED_AT = '2026-12-23 12:00';
+
+	function taskDisplayDate(task: MobileTask | null): string | null {
+		const planned = task?.planned_at ?? (
+			task?.task_number === DEMO_PLANNED_TASK ? DEMO_PLANNED_AT : null
+		);
+		return planned ? planned.slice(0, 10) : (task?.due_date ?? null);
+	}
+
 	let progressLoaded = false;
 
 	function progressKey(): string {
@@ -1109,11 +1119,11 @@
 				<span class="rounded-full border border-[#85956e] bg-[#85956e] px-2.5 py-1 text-[15px] font-semibold text-white">
 					{task.customer || 'РЛЭ'}
 				</span>
-				{#if task.due_date}
+				{#if taskDisplayDate(task)}
 					<span
 						class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-[15px] font-medium text-amber-700"
 					>
-						<CalendarDays class="size-3.5 text-[#ae8d6e]" /> {shortDue(task.due_date)}
+						<CalendarDays class="size-3.5 text-[#ae8d6e]" /> {shortDue(taskDisplayDate(task))}
 					</span>
 				{/if}
 				{#each task.tags ?? [] as tag (tag)}
@@ -1199,11 +1209,11 @@
 				<span class="rounded-full border border-[#85956e] bg-[#85956e] px-2.5 py-1 text-[15px] font-semibold text-white">
 					{task.customer || 'РЛЭ'}
 				</span>
-				{#if task.due_date}
+				{#if taskDisplayDate(task)}
 					<span
 						class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-[15px] font-medium text-amber-700"
 					>
-						<CalendarDays class="size-3.5 text-[#ae8d6e]" /> {shortDue(task.due_date)}
+						<CalendarDays class="size-3.5 text-[#ae8d6e]" /> {shortDue(taskDisplayDate(task))}
 					</span>
 				{/if}
 				{#each task.tags ?? [] as tag (tag)}

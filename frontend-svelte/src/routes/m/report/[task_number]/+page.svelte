@@ -64,6 +64,7 @@
 		['meter_admission_result', 'Допуск нового ПУ'],
 		['meter_rejection_reason', 'Причина недопуска'],
 		['meter_installation_zone', 'Место установки ПУ'],
+		['mpi_expired', 'Вышел срок МПИ'],
 		['restore_account', 'Восстановить учёт'],
 		['bypass', 'Подключение в обход ПУ'],
 		['no_damage', 'ПУ без повреждений'],
