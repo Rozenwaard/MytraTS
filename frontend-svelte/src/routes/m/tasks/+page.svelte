@@ -18,6 +18,7 @@
 	import MapPin from '@lucide/svelte/icons/map-pin';
 	import Clock from '@lucide/svelte/icons/clock';
 	import X from '@lucide/svelte/icons/x';
+	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 
 	let tasks = $state<MobileTask[]>([]);
 	let unfinishedReports = $state<string[]>([]);
@@ -44,8 +45,6 @@
 	let sideTag = $state('');
 	let sideDistrict = $state('');
 	let sideNedopusk = $state<SideNedopusk>('all');
-	let sideHandleStartX = 0;
-	let sideHandleTracking = $state(false);
 
 	function refreshUnfinishedReports() {
 		unfinishedReports = unfinishedReportTaskNumbers();
@@ -202,29 +201,6 @@
 		sideNedopusk = 'all';
 	}
 
-	function startSideHandleDrag(e: PointerEvent) {
-		sideHandleTracking = true;
-		sideHandleStartX = e.clientX;
-		try {
-			(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-		} catch {
-			/* без capture drag всё равно обработается */
-		}
-	}
-
-	function moveSideHandleDrag(e: PointerEvent) {
-		if (!sideHandleTracking) return;
-		if (sideHandleStartX - e.clientX >= 20) {
-			sideFilterOpen = true;
-			sideHandleTracking = false;
-		}
-	}
-
-	function endSideHandleDrag() {
-		sideHandleTracking = false;
-	}
-
-
 
 	function formatShortDue(value: string | null): string {
 		if (!value) return '';
@@ -362,7 +338,10 @@
 	}
 </script>
 
-<div class="list-screen p-4 pb-24">
+<div
+	class="list-screen p-4"
+	style="padding-bottom: calc(7rem + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));"
+>
 	<div class="mb-4 flex items-center justify-between">
 		<h1 class="text-lg font-semibold">
 			Мои задания
@@ -522,20 +501,6 @@
 		</div>
 	{/if}
 
-	<button
-		type="button"
-		class="fixed right-8 top-1/2 z-30 flex h-[150px] w-3 -translate-y-1/2 touch-none items-center justify-center rounded-full border border-primary/40 bg-primary/80 text-primary-foreground shadow-md"
-		aria-label="Открыть панель фильтров"
-		aria-expanded={sideFilterOpen}
-		onpointerdown={startSideHandleDrag}
-		onpointermove={moveSideHandleDrag}
-		onpointerup={endSideHandleDrag}
-		onpointercancel={endSideHandleDrag}
-		onclick={() => (sideFilterOpen = true)}
-	>
-		<span class="h-8 w-1 rounded-full bg-white/80"></span>
-	</button>
-
 	{#if sideFilterOpen}
 		<button
 			type="button"
@@ -600,20 +565,39 @@
 	</aside>
 
 
-	<button
-		onclick={() => goto('/m/calendar')}
-		aria-label="Календарь"
-		class="fixed bottom-6 left-5 z-30 flex size-12 items-center justify-center rounded-lg text-white shadow-lg"
-		style="background-color:#ae8d6e"
+	<nav
+		class="fixed inset-x-0 bottom-0 z-30 border-t bg-background shadow-[0_-4px_16px_rgba(0,0,0,0.06)]"
+		style="padding-bottom: calc(0.5rem + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));"
+		aria-label="Нижнее меню"
 	>
-		<CalendarDays class="size-6" />
-	</button>
-	<button
-		onclick={() => goto('/m/map')}
-		class="fixed bottom-6 right-5 z-30 flex items-center gap-2 rounded-full bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground shadow-lg"
-	>
-		<MapIcon class="size-5" /> Карта
-	</button>
+		<div class="mx-auto grid max-w-md grid-cols-3 gap-1 px-2 pt-1.5">
+			<button
+				type="button"
+				onclick={() => goto('/m/calendar')}
+				class="flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-lg text-xs font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground"
+			>
+				<CalendarDays class="size-5" />
+				<span>Календарь</span>
+			</button>
+			<button
+				type="button"
+				onclick={() => goto('/m/map')}
+				class="flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-lg text-xs font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground"
+			>
+				<MapIcon class="size-5" />
+				<span>Карта</span>
+			</button>
+			<button
+				type="button"
+				onclick={() => (sideFilterOpen = true)}
+				aria-expanded={sideFilterOpen}
+				class={`flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-lg text-xs font-medium transition hover:bg-muted ${sideFilterOpen ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:text-foreground'}`}
+			>
+				<SlidersHorizontal class="size-5" />
+				<span>Фильтры</span>
+			</button>
+		</div>
+	</nav>
 </div>
 
 <style>
