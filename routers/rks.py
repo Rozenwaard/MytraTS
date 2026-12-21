@@ -57,8 +57,9 @@ async def _external_rks_task_allowed(user, task_number: str, sand_session) -> bo
         return True
     await ensure_rks_upload_schema(sand_session)
     row = (await sand_session.execute(text(
-        "SELECT 1 FROM rks_task t JOIN rks_upload u ON u.id = t.upload_id "
-        "WHERE t.task_number = :tn AND u.created_by = :uid LIMIT 1"),
+        "SELECT 1 FROM rks_task t LEFT JOIN rks_upload u ON u.id = t.upload_id "
+        "WHERE t.task_number = :tn AND (t.customer = 'РКС' OR u.customer = 'РКС' OR u.created_by = :uid) "
+        "LIMIT 1"),
         {"tn": task_number, "uid": user.id})).scalar()
     return bool(row)
 
@@ -236,7 +237,8 @@ async def api_rks_execution(request: Request, db_session: AsyncSession) -> Respo
         where_parts.append("t.reestr_number = :reestr")
         query_params["reestr"] = reestr_filter
     if user.effective_role == RKS_EXTERNAL_ROLE:
-        where_parts.append("t.upload_id IN (SELECT id FROM rks_upload WHERE created_by = :rks_uid)")
+        # Заказчик РКС видит задания РКС, даже если загрузку сделал администратор.
+        where_parts.append("(t.customer = 'РКС' OR u.customer = 'РКС' OR u.created_by = :rks_uid)")
         query_params["rks_uid"] = user.id
     where_sql = (" WHERE " + " AND ".join(where_parts)) if where_parts else ""
 

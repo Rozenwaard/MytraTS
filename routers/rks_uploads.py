@@ -114,7 +114,7 @@ async def api_rks_uploads(request: Request, db_session: AsyncSession,
     where = ""
     params: dict = {"limit": max(1, min(limit, 200)), "offset": max(0, offset)}
     if user.effective_role == RKS_EXTERNAL_ROLE:
-        where = " WHERE created_by = :uid"
+        where = " WHERE (customer = 'РКС' OR created_by = :uid)"
         params["uid"] = user.id
     async with sand_session_factory() as sand_session:
         await ensure_rks_upload_schema(sand_session)
@@ -143,7 +143,7 @@ async def api_rks_uploads_export(request: Request, db_session: AsyncSession,
         where = "t.status IN (:done, :sent) AND u.created_by IS NOT NULL"
         params: dict = {"done": STATUS_DONE, "sent": STATUS_SENT}
         if user.effective_role == RKS_EXTERNAL_ROLE:
-            where += " AND u.created_by = :uid"
+            where += " AND (t.customer = 'РКС' OR u.customer = 'РКС' OR u.created_by = :uid)"
             params["uid"] = user.id
         if upload_id is not None:
             where += " AND t.upload_id = :upload_id"
@@ -201,7 +201,7 @@ async def api_rks_readings(request: Request, db_session: AsyncSession) -> Respon
         where = "t.status IN (:done, :sent) AND u.created_by IS NOT NULL"
         params: dict = {"done": STATUS_DONE, "sent": STATUS_SENT}
         if user.effective_role == RKS_EXTERNAL_ROLE:
-            where += " AND u.created_by = :uid"
+            where += " AND (t.customer = 'РКС' OR u.customer = 'РКС' OR u.created_by = :uid)"
             params["uid"] = user.id
         rows = (await sand_session.execute(text(
             "SELECT p.address, p.apartment, p.object_type, c.energy_object_code, c.contract_number, "
