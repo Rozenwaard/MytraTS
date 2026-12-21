@@ -58,9 +58,11 @@ def migrate(target_path: Path) -> None:
         cur.execute("UPDATE rks_consumer_point SET object_type='ИЖС', apartment=NULL")
 
     report_cols = {r[1] for r in cur.execute("PRAGMA table_info('rks_mobile_reports')")}
-    if report_cols and "mpi" not in report_cols:
-        cur.execute("ALTER TABLE rks_mobile_reports ADD COLUMN mpi TEXT")
-        print("rks_mobile_reports.mpi: добавлена")
+    if report_cols:
+        for name in ("mpi", "mpi_expired"):
+            if name not in report_cols:
+                cur.execute(f"ALTER TABLE rks_mobile_reports ADD COLUMN {name} TEXT")
+                print(f"rks_mobile_reports.{name}: добавлена")
 
     cur.execute(
         "CREATE TABLE IF NOT EXISTS rks_duty_executors ("

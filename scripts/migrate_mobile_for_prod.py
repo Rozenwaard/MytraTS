@@ -45,6 +45,7 @@ COLUMNS = {
         'damage_reasons': 'TEXT',
         'seal_reasons': 'TEXT',
         'restore_account': 'TEXT',
+        'mpi_expired': 'TEXT',
         'binding_incorrect': 'TEXT',
         'meter_absent': 'TEXT',
         'scenario_fail_reason': 'TEXT',

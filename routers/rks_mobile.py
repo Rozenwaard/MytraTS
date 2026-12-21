@@ -27,6 +27,7 @@ from services.rks import (ALCOR_TITLE, DICT_KINDS, PHOTOS_DIR, STATUS_ASSIGNED,
                           STATUS_CREATED, STATUS_DONE, STATUS_IN_WORK, STATUS_MP,
                           STATUS_SENT, resolve_short)
 from services.rks_uploads import ensure_rks_upload_schema
+from services.rks_slots import planned_end
 
 ADMIN_ROLES = ("администратор", "специалист")
 FIELD_WORKER_POSITIONS = ("Инженер 1 категории", "Инженер 2 категории", "Контролёр")
@@ -38,7 +39,7 @@ REPORT_FIELDS = [
     "network_object_type", "network_object_name",
     "meter_installation_place", "meter_inspection_results", "t1", "t2", "t3", "final_meter_status",
     "meter_installation_zone", "bypass", "no_damage", "seals_ok", "damage_reasons", "seal_reasons",
-    "restore_account", "binding_incorrect", "meter_absent", "scenario_fail_reason",
+    "mpi_expired", "restore_account", "binding_incorrect", "meter_absent", "scenario_fail_reason",
     "readings_impossible", "meter_high", "instrumental_conclusion",
     "instrumental_violation", "instrumental_violation_type", "instrumental_phase",
     "instrumental_coefficient",
@@ -131,6 +132,7 @@ async def _ensure_report_columns(sand_session) -> None:
         "damage_reasons": "TEXT",
         "seal_reasons": "TEXT",
         "restore_account": "TEXT",
+        "mpi_expired": "TEXT",
         "binding_incorrect": "TEXT",
         "meter_absent": "TEXT",
         "scenario_fail_reason": "TEXT",
@@ -432,12 +434,16 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
     bar_norm_rows = (await db_session.execute(text(
         "SELECT id, norm FROM work_catalog WHERE id IN (36, 69, 70, 71, 72, 73)"))).mappings().all()
     bar_norm_by_id = {r["id"]: (r["norm"] or 0) for r in bar_norm_rows}
+    mpi_expired_row = (await db_session.execute(text(
+        "SELECT norm FROM work_catalog WHERE short = :s AND kind = 'additional' LIMIT 1"),
+        {"s": "Вышел срок МПИ"})).mappings().first()
     bar_norms = {
         "mkd": bar_norm_by_id.get(69, 1),
         "in_operation": bar_norm_by_id.get(70, 1),
         "domestic": bar_norm_by_id.get(71, 1),
         "perimeter": bar_norm_by_id.get(72, 1),
         "restore_account": bar_norm_by_id.get(73, 1),
+        "mpi_expired": (mpi_expired_row["norm"] if mpi_expired_row and mpi_expired_row["norm"] is not None else 2),
         "binding_incorrect": bar_norm_by_id.get(36, 15),
     }
 
@@ -481,6 +487,11 @@ async def api_m_sync(request: Request, db_session: AsyncSession) -> Response:
         "last_result": r["last_result"], "nedopusk_count": r["nedopusk_count"],
         "letter_number": r["letter_number"], "note": r["note"],
         "task_text": r["task_text"] if "task_text" in r else None,
+        "planned_at": r["planned_at"] if "planned_at" in r else None,
+        "planned_end": planned_end(
+            r["planned_at"] if "planned_at" in r else None,
+            r["work_type"],
+        ),
         "tags": _parse_tags(r["tag"] if "tag" in r else None),
         "norm": base_by_short.get(resolve_short(r["work_type"], r["task_type"], task_phase(r)), 0),
     } for r in rows]
