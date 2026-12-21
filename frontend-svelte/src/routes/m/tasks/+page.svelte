@@ -284,6 +284,15 @@
 				.toLowerCase()
 				.includes(q);
 		});
+		if (sideAssigned === 'assigned') {
+			// «Назначено»: сначала ближайшие согласованные проверки.
+			return arr.sort((a, b) => {
+				const pa = taskPlannedAt(a) ?? '';
+				const pb = taskPlannedAt(b) ?? '';
+				const byPlanned = pa.localeCompare(pb);
+				return byPlanned !== 0 ? byPlanned : cmpAddress(a, b);
+			});
+		}
 		return arr.sort(cmpAddress);
 	});
 
