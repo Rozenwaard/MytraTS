@@ -71,6 +71,7 @@ export type RksTask = {
 	status: string | null;
 	contract_status: string | null;
 	norm: number | null;
+	nedopusk_count?: number;
 	work_type_options: WorkReportOption[];
 	executor_options: string[];
 	co_executor_required: boolean;

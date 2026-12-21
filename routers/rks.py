@@ -253,7 +253,9 @@ async def api_rks_execution(request: Request, db_session: AsyncSession) -> Respo
             "(SELECT r.norm FROM rks_mobile_reports r WHERE r.task_number = t.task_number "
             " ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1) AS last_norm, "
             "(SELECT r.mpi FROM rks_mobile_reports r WHERE r.task_number = t.task_number "
-            " ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1) AS last_mpi "
+            " ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1) AS last_mpi, "
+            "(SELECT COUNT(*) FROM rks_mobile_reports r WHERE r.task_number = t.task_number "
+            " AND r.result = 'недопуск') AS nedopusk_count "
             "FROM rks_task t "
             "JOIN rks_consumer_point p ON p.id = t.point_id "
             "JOIN rks_consumer c ON c.id = p.consumer_id "
@@ -294,6 +296,7 @@ async def api_rks_execution(request: Request, db_session: AsyncSession) -> Respo
                 "status": r["status"], "contract_status": None,
                 "norm": None if user.effective_role == RKS_EXTERNAL_ROLE else r["last_norm"],
                 "mpi": r["last_mpi"],
+                "nedopusk_count": r["nedopusk_count"] or 0,
                 "tags": _parse_task_tags(r["tag"] if "tag" in r else None),
                 "work_type_options": work_type_options,
                 "executor_options": executor_options,

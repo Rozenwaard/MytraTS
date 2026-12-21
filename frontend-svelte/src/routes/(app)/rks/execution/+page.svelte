@@ -77,7 +77,12 @@
 				{ key: 'phone', label: 'Телефон' },
 				{ key: 'subscriber_type', label: 'Тип потребителя' },
 				{ key: 'service_object_type', label: 'Объект' },
-				{ key: 'meter_status', label: 'Номер ТУ' }
+				{ key: 'meter_status', label: 'Номер ТУ' },
+				{
+					key: 'nedopusk_count',
+					label: 'Недопуск',
+					value: (row) => ((row.nedopusk_count ?? 0) > 0 ? 'да' : '-')
+				}
 			]
 		},
 		{
@@ -197,11 +202,9 @@
 			a.localeCompare(b, 'ru')
 		)
 	);
-	const statusOptions = $derived(
-		[...new Set(rows.map((r) => r.status).filter((v): v is string => !!v))].sort((a, b) =>
-			a.localeCompare(b, 'ru')
-		)
-	);
+	const statusOptions = $derived([
+		...new Set(rows.map((r) => r.status).filter((v): v is string => !!v))
+	].sort((a, b) => a.localeCompare(b, 'ru')).concat('Недопуск'));
 	const executorOptions = $derived(
 		[...new Set(rows.flatMap((r) => r.assignees ?? []).filter(Boolean))].sort((a, b) =>
 			a.localeCompare(b, 'ru')
@@ -295,7 +298,9 @@
 		const dTo = doneTo;
 		return rows.filter((r) => {
 			if (wf && r.work_type_in_task !== wf) return false;
-			if (sf && r.status !== sf) return false;
+			if (sf === 'Недопуск') {
+				if ((r.nedopusk_count ?? 0) === 0) return false;
+			} else if (sf && r.status !== sf) return false;
 			if (ef && !(r.assignees ?? []).includes(ef)) return false;
 			if (df && r.admin_district !== df) return false;
 			if (fy && r.subscriber_type !== fy) return false;

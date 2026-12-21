@@ -149,7 +149,12 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
     if work_type:
         where.append("work_type = :work_type")
         params["work_type"] = work_type
-    if status:
+    if status == "Недопуск":
+        where.append(
+            "EXISTS (SELECT 1 FROM rks_mobile_reports r "
+            "WHERE r.task_number = owntask.task_number AND r.result = 'недопуск')"
+        )
+    elif status:
         where.append("status = :status")
         params["status"] = status
     if executor_filter:
@@ -179,6 +184,10 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
         "WHERE r.task_number = owntask.task_number "
         "ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1)"
     )
+    nedopusk_count_sql = (
+        "(SELECT COUNT(*) FROM rks_mobile_reports r "
+        "WHERE r.task_number = owntask.task_number AND r.result = 'недопуск')"
+    )
     if done_from:
         where.append(f"NULLIF({latest_done_sql}, '') IS NOT NULL AND {latest_done_sql} >= :done_from")
         params["done_from"] = done_from
@@ -206,7 +215,8 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
         matching_ids = [r[0] for r in (await sand_session.execute(text(
             f"SELECT task_number FROM owntask{where_sql} ORDER BY id"), params)).all()]
         rows = (await sand_session.execute(text(
-            f"SELECT *, {latest_done_sql} AS last_done_day, {latest_norm_sql} AS last_norm "
+            f"SELECT *, {latest_done_sql} AS last_done_day, {latest_norm_sql} AS last_norm, "
+            f"{nedopusk_count_sql} AS nedopusk_count "
             f"FROM owntask{where_sql} {order_sql} LIMIT :limit OFFSET :offset"),
             {**params, "limit": page_size, "offset": (page - 1) * page_size})).mappings().all()
 
@@ -295,6 +305,7 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
             "done_day": r.get("last_done_day"), "reestr_number": r.get("reestr_number"),
             "reestr_date": r.get("reestr_date"), "status": r["status"],
             "contract_status": None, "norm": r.get("last_norm"),
+            "nedopusk_count": r.get("nedopusk_count") or 0,
             "work_type_options": [{"id": None, "short": "Проверка", "needs_co": False}],
             "executor_options": executors,
             "co_executor_required": False,

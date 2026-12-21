@@ -77,7 +77,12 @@
 			fields: [
 				{ key: 'subscriber_name', label: 'Потребитель' },
 				{ key: 'subscriber_type', label: 'Тип потребителя' },
-				{ key: 'service_object_type', label: 'Объект' }
+				{ key: 'service_object_type', label: 'Объект' },
+				{
+					key: 'nedopusk_count',
+					label: 'Недопуск',
+					value: (row) => ((row.nedopusk_count ?? 0) > 0 ? 'да' : '-')
+				}
 			]
 		},
 		{
@@ -228,9 +233,9 @@
 		)
 	);
 	const statusOptions = $derived(
-		filterOptions?.statuses ?? [...new Set(rows.map((r) => r.status).filter((v): v is string => !!v))].sort((a, b) =>
+		(filterOptions?.statuses ?? [...new Set(rows.map((r) => r.status).filter((v): v is string => !!v))].sort((a, b) =>
 			a.localeCompare(b, 'ru')
-		)
+		)).concat('Недопуск')
 	);
 	const executorOptions = $derived(
 		filterOptions?.executors ?? [...new Set(rows.flatMap((r) => r.assignees ?? []).filter(Boolean))].sort((a, b) =>
