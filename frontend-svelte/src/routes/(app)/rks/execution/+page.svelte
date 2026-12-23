@@ -1602,10 +1602,9 @@
 					<div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
 						{#each photos as photo, i (photo.id)}
 							<button type="button" class="group overflow-hidden rounded-lg border bg-muted/30 text-left" onclick={() => (photoIndex = i)}>
-								<img src={photo.url} alt={photo.photo_type ?? 'Фото'} class="h-40 w-full object-cover transition group-hover:scale-[1.02]" loading="lazy" />
-								<div class="flex items-center justify-between gap-2 px-2 py-1.5 text-xs">
-									<span class="truncate">{photo.photo_type ?? 'фото'}</span>
-									<span class="text-muted-foreground">{photo.width ?? '?'}×{photo.height ?? '?'}</span>
+								<img src={photo.url} alt={photo.caption || photoLabel(photo.photo_type)} class="h-40 w-full object-cover transition group-hover:scale-[1.02]" loading="lazy" />
+								<div class="px-2 py-1.5 text-xs">
+									<span class="block truncate">{photo.caption || photoLabel(photo.photo_type)}</span>
 								</div>
 							</button>
 						{/each}
@@ -1628,7 +1627,7 @@
 		<div class="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden px-16 py-2" onwheel={wheelPhoto}>
 			<img
 				src={photos[photoIndex].url}
-				alt={photoLabel(photos[photoIndex].photo_type)}
+				alt={photos[photoIndex].caption || photoLabel(photos[photoIndex].photo_type)}
 				class="relative z-10 max-h-full max-w-full cursor-zoom-in object-contain transition-transform"
 				style="transform: translateY({photoOffsetY}px) scale({photoZoom})"
 				onclick={togglePhotoZoom}
