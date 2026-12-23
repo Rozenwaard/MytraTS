@@ -55,8 +55,8 @@ async def api_rks_upload_new(request: Request, db_session: AsyncSession) -> Resp
     form = await request.form()
     file = form.get("file")
     filename = getattr(file, "filename", "") or ""
-    if not filename.lower().endswith(".xlsx"):
-        return _json({"error": "Нужен файл заявок РКС (.xlsx)"}, 400)
+    if not filename.lower().endswith((".xlsx", ".xls")):
+        return _json({"error": "Нужен файл заявок РКС (.xlsx или .xls)"}, 400)
 
     fl_yul = str(form.get("fl_yul") or "").strip()
     request_number = str(form.get("request_number") or "").strip() or None

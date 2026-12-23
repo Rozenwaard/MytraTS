@@ -130,8 +130,8 @@
 
 				<div class="flex items-end gap-2">
 					<div class="min-w-0 flex-1 space-y-1.5">
-						<label class="text-sm font-medium" for="rks-new-file">Файл заявок {flYul} (.xlsx)</label>
-						<Input id="rks-new-file" type="file" accept=".xlsx" disabled={uploading} onchange={onFileChange} />
+						<label class="text-sm font-medium" for="rks-new-file">Файл заявок {flYul} (.xlsx, .xls)</label>
+						<Input id="rks-new-file" type="file" accept=".xlsx,.xls" disabled={uploading} onchange={onFileChange} />
 					</div>
 					<Button class="h-9" onclick={submit} disabled={uploading || !file || !letterNumber.trim()}>
 						{uploading ? 'Загружаем…' : 'Загрузить'}
