@@ -821,6 +821,8 @@
 	}
 
 	function resolveResult(): string {
+		// «Объект не найден» закрывает задание как выполненное.
+		if (report.object_present === 'нет') return 'успешно';
 		if (report.inspection_admitted === 'нет') return 'недопуск';
 		if (isNotify || isRo) return 'успешно';
 		if (report.t1 || report.t2 || report.t3 || report.violations) return 'успешно';

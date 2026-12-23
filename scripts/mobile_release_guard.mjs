@@ -253,7 +253,7 @@ check(
 		mobileApiServer.includes('"seasonal_norm": seasonal_norm') &&
 		mobileApiServer.includes('"seasonal_norm_planned": seasonal_norm_planned') &&
 		newCard.includes("result: isSeasonal ? 'сезонное использование'") &&
-		newCard.includes("status: isSeasonal || isImpossible ? 'в работе' : 'выполнено'") &&
+		newCard.includes("status: closesAsDone ? 'выполнено' : 'в работе'") &&
 		newCard.includes("if (outcome === 'seasonal') return '';"),
 	'сезонный норматив должен приходить из work_catalog через sync, а не быть hardcode в карточке'
 );
@@ -289,6 +289,13 @@ check(
 	'в календаре не должно быть промежуточной кнопки/статов; список дня показывается сразу'
 );
 
+check(
+	'Объект не найден закрывает задание как выполненное',
+	newCard.includes("const closesAsDone = outcome === 'ready' || (isImpossible && !present)") &&
+		newCard.includes("if (closesAsDone) addDoneTask") &&
+		oldCard.includes("if (report.object_present === 'нет') return 'успешно'"),
+	'«Объект отсутствует» должен иметь status=выполнено/result=успешно, остальные недопуски — в работе'
+);
 check(
 	'Камера: ожидание 2.4 с, серия 3 кадров и выбор по резкости',
 	cameraKt.includes('captureWaitMs = 2400L') &&

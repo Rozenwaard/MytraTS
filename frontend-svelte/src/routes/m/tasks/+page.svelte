@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { getToken } from '$lib/mobile/auth.svelte';
 	import { mobileApi, MobileApiError } from '$lib/mobile/client';
 	import { flushQueue } from '$lib/mobile/queue';
@@ -45,11 +45,26 @@
 	let sideTag = $state('');
 	let sideDistrict = $state('');
 	let sideDistrictMenuOpen = $state(false);
+	let districtButton = $state<HTMLButtonElement | undefined>();
+	let districtMenu = $state<HTMLDivElement | undefined>();
+	let districtMenuTop = $state(0);
 	let sideNedopusk = $state<SideNedopusk>('all');
 
 	$effect(() => {
 		if (!sideFilterOpen) sideDistrictMenuOpen = false;
 	});
+
+	async function toggleDistrictMenu() {
+		sideDistrictMenuOpen = !sideDistrictMenuOpen;
+		if (!sideDistrictMenuOpen) return;
+		await tick();
+		const button = districtButton?.getBoundingClientRect();
+		if (!button) return;
+		const menuHeight = districtMenu?.offsetHeight ?? 0;
+		const viewport = window.innerHeight;
+		const desired = button.top + button.height / 2 - menuHeight / 2;
+		districtMenuTop = Math.max(8, Math.min(desired, viewport - menuHeight - 8));
+	}
 
 	function refreshUnfinishedReports() {
 		unfinishedReports = unfinishedReportTaskNumbers();
@@ -445,29 +460,31 @@
 								<TagIcon class="size-3 text-[#8f8740]" /> {tag}
 							</span>
 						{/each}
-						{#if unfinishedReports.includes(t.task_number)}
-							<span
-								title="Начатый отчёт не завершён"
-								class="inline-flex h-6 items-center justify-center rounded-full bg-blue-500 px-2 py-0.5 text-[12px] font-bold leading-none text-white"
-							>Р</span>
-						{/if}
-						{#if isSeasonalTask(t)}
-							<span
-								title="Сезонное использование"
-								class="inline-flex h-6 items-center justify-center rounded-full bg-violet-600 px-2 py-0.5 text-[12px] font-bold leading-none text-white"
-							>С</span>
-						{/if}
 					</div>
 					<div class="mt-2 flex min-w-0 flex-wrap items-center gap-1.5 border-t pt-2">
 						<span class="inline-flex h-6 shrink-0 items-center rounded-full bg-muted px-2 py-0.5 text-[12px] leading-none text-muted-foreground">
 							{t.task_number}
 						</span>
 						<span class="min-w-0 text-[15px] font-semibold">{displayWorkType(t.work_type)}</span>
-						{#if t.nedopusk_count > 0}
-							<span class="ml-auto inline-flex h-6 shrink-0 items-center justify-center rounded-full border border-[#ae8d6e] bg-[#ae8d6e]/15 px-2 py-0.5 text-[12px] font-bold leading-none text-[#8a5f3a]">
-								Н
-							</span>
-						{/if}
+						<div class="ml-auto flex shrink-0 items-center gap-1">
+							{#if unfinishedReports.includes(t.task_number)}
+								<span
+									title="Начатый отчёт не завершён"
+									class="inline-flex h-6 items-center justify-center rounded-full bg-blue-500 px-2 py-0.5 text-[12px] font-bold leading-none text-white"
+								>Р</span>
+							{/if}
+							{#if isSeasonalTask(t)}
+								<span
+									title="Сезонное использование"
+									class="inline-flex h-6 items-center justify-center rounded-full bg-violet-600 px-2 py-0.5 text-[12px] font-bold leading-none text-white"
+								>С</span>
+							{/if}
+							{#if t.nedopusk_count > 0}
+								<span class="inline-flex h-6 shrink-0 items-center justify-center rounded-full border border-[#ae8d6e] bg-[#ae8d6e]/15 px-2 py-0.5 text-[12px] font-bold leading-none text-[#8a5f3a]">
+									Н
+								</span>
+							{/if}
+						</div>
 					</div>
 					<div class="mt-2">
 						{#if t.energy_object_code}
@@ -538,9 +555,10 @@
 				<button
 					type="button"
 					class={`flex size-[90px] flex-col items-center justify-center gap-1.5 rounded-xl border px-2 text-center text-[11px] font-medium leading-none transition ${sideDistrict ? 'border-primary bg-primary/10 text-primary' : 'bg-card'}`}
-					onclick={() => (sideDistrictMenuOpen = !sideDistrictMenuOpen)}
+					onclick={toggleDistrictMenu}
 					aria-expanded={sideDistrictMenuOpen}
 					aria-haspopup="listbox"
+					bind:this={districtButton}
 				>
 					<MapPin class="size-6" />
 					<span>Поселение</span>
@@ -565,9 +583,11 @@
 			onclick={() => (sideDistrictMenuOpen = false)}
 		></button>
 		<div
-			class="fixed right-[124px] top-1/2 z-[2200] max-h-[70vh] w-56 -translate-y-1/2 overflow-y-auto rounded-xl border bg-background p-1 shadow-2xl"
+			class="fixed right-[124px] z-[2200] max-h-[70vh] w-56 overflow-y-auto rounded-xl border bg-background p-1 shadow-2xl"
+			style={`top: ${districtMenuTop}px`}
 			role="listbox"
 			aria-label="Поселение"
+			bind:this={districtMenu}
 		>
 			<button
 				type="button"

@@ -1561,13 +1561,16 @@
 		];
 		const isSeasonal = outcome === 'seasonal';
 		const isImpossible = outcome === 'impossible';
+		// «Объект не найден» закрывает задание как выполненное, несмотря на
+		// то, что осмотр невозможен. Остальные причины недопуска остаются в работе.
+		const closesAsDone = outcome === 'ready' || (isImpossible && !present);
 		const accountDone = outcome === 'ready' && accountOutcome !== 'none';
 		const reportReasons = reasons.filter((r) => r !== 'Сезонное использование');
 		const payload = {
 			task_number: taskNumber,
 			client_op_id: clientOpId,
-			status: isSeasonal || isImpossible ? 'в работе' : 'выполнено',
-			result: isSeasonal ? 'сезонное использование' : isImpossible ? 'недопуск' : 'успешно',
+			status: closesAsDone ? 'выполнено' : 'в работе',
+			result: isSeasonal ? 'сезонное использование' : isImpossible && !closesAsDone ? 'недопуск' : 'успешно',
 			acts: isSeasonal ? '' : actTitle,
 			done_day: new Date().toISOString().slice(0, 10),
 			task_report: task.work_type,
@@ -1641,15 +1644,15 @@
 		if (typeof navigator !== 'undefined' && navigator.onLine === false) {
 			// Офлайн: отчёт в очередь; фото уже в своей очереди и уйдут раньше отчёта.
 			await enqueueReport(payload);
-			if (outcome === 'ready') addDoneTask(task, normTotal, actPhotoMissing, 'успешно', payload); else removeDoneTask(taskNumber);
-			clearProgress(outcome === 'ready');
+			if (closesAsDone) addDoneTask(task, normTotal, actPhotoMissing, 'успешно', payload); else removeDoneTask(taskNumber);
+			clearProgress(closesAsDone);
 			await goto('/m/tasks');
 			return;
 		}
 		try {
 			await mobileApi('/api/m/1/reports', { method: 'POST', body: JSON.stringify(payload) });
-			if (outcome === 'ready') addDoneTask(task, normTotal, actPhotoMissing, 'успешно', payload); else removeDoneTask(taskNumber);
-			clearProgress(outcome === 'ready');
+			if (closesAsDone) addDoneTask(task, normTotal, actPhotoMissing, 'успешно', payload); else removeDoneTask(taskNumber);
+			clearProgress(closesAsDone);
 			await goto('/m/tasks');
 		} catch (e) {
 			if (e instanceof MobileApiError) {
