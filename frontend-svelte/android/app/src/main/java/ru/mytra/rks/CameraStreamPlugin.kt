@@ -68,6 +68,11 @@ class CameraStreamPlugin : Plugin() {
     private var currentZoom = 1f
     private var pendingCall: PluginCall? = null
     private var capturing = false
+    // BV6300: фокус доезжает позже 350 мс; после 2.4 с снимаем 3 кадра и
+    // выбираем самый резкий. Если резкость низкая — предлагаем переснять.
+    private val captureWaitMs = 2400L
+    private val captureFrames = 3
+    private val retakeSharpnessThreshold = 80.0
     private var skirtText = ""
     private var topText = ""
     private var bottomText = ""
@@ -279,7 +284,7 @@ class CameraStreamPlugin : Plugin() {
         zoomMinus?.isEnabled = state == null || value > state.minZoomRatio + 0.01f
     }
 
-    private fun showConfirmation(dataUrl: String) {
+    private fun showConfirmation(dataUrl: String, lowQuality: Boolean = false) {
         val act = activity ?: return
         act.runOnUiThread {
             val ov = overlay ?: return@runOnUiThread
@@ -295,6 +300,20 @@ class CameraStreamPlugin : Plugin() {
             }
             confirm.addView(image, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+            if (lowQuality) {
+                val warning = TextView(act)
+                warning.text = "Снимок получился нерезким. Лучше переснять."
+                warning.setTextColor(Color.WHITE)
+                warning.textSize = 16f
+                warning.gravity = Gravity.CENTER
+                warning.setBackgroundColor(Color.parseColor("#CCB45309"))
+                warning.setPadding(dp(12), dp(10), dp(12), dp(10))
+                confirm.addView(warning, FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply {
+                    topMargin = dp(32)
+                })
+            }
 
             val bar = LinearLayout(act)
             bar.orientation = LinearLayout.HORIZONTAL
@@ -370,43 +389,114 @@ class CameraStreamPlugin : Plugin() {
         if (capturing) return
         capturing = true
         val capture = imageCapture ?: run { capturing = false; return }
-        val file = File.createTempFile("mytra_capture", ".jpg", context.cacheDir)
-        val output = ImageCapture.OutputFileOptions.Builder(file).build()
         focusCenter()
         Handler(Looper.getMainLooper()).postDelayed({
+            captureFrames(capture, mutableListOf(), 0)
+        }, captureWaitMs)
+    }
+
+    private fun captureFrames(capture: ImageCapture, files: MutableList<File>, index: Int) {
+        if (index >= captureFrames) {
+            processCapturedFrames(files)
+            return
+        }
+        val file = File.createTempFile("mytra_capture_${index}_", ".jpg", context.cacheDir)
+        val output = ImageCapture.OutputFileOptions.Builder(file).build()
         capture.takePicture(output, executor, object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(results: ImageCapture.OutputFileResults) {
-                try {
-                    val bmp = BitmapFactory.decodeFile(file.absolutePath)
-                        ?: throw IllegalStateException("Не удалось декодировать снимок")
-                    val resized = resizeTo2560(bmp)
-                    val withBars = addBars(resized)
-                    val dataUrl = encodeImage(withBars)
-                    resized.recycle()
-                    withBars.recycle()
-
-                    val res = JSObject().put("dataUrl", dataUrl)
-                    capturing = false
-                    if (currentZoom > 1.05f) {
-                        showConfirmation(dataUrl)
-                    } else {
-                        resolveAfterHide(res)
-                    }
-                } catch (e: Exception) {
-                    capturing = false
-                    rejectAfterHide("Ошибка обработки: ${e.message}")
-                } finally {
-                    file.delete()
-                }
+                files.add(file)
+                captureFrames(capture, files, index + 1)
             }
 
             override fun onError(exc: ImageCaptureException) {
-                capturing = false
                 file.delete()
-                rejectAfterHide("Ошибка съёмки: ${exc.message}")
+                if (files.isEmpty()) {
+                    capturing = false
+                    rejectAfterHide("Ошибка съёмки: ${exc.message}")
+                } else {
+                    processCapturedFrames(files)
+                }
             }
         })
-        }, 350)
+    }
+
+    private fun processCapturedFrames(files: List<File>) {
+        try {
+            if (files.isEmpty()) throw IllegalStateException("Нет снятых кадров")
+            val scored = files.map { file -> file to sharpnessScore(file) }
+            val best = scored.maxByOrNull { it.second }
+                ?: throw IllegalStateException("Не удалось выбрать кадр")
+            val lowQuality = best.second < retakeSharpnessThreshold
+            val bmp = BitmapFactory.decodeFile(best.first.absolutePath)
+                ?: throw IllegalStateException("Не удалось декодировать снимок")
+            val resized = resizeTo2560(bmp)
+            val withBars = addBars(resized)
+            val dataUrl = encodeImage(withBars)
+            resized.recycle()
+            withBars.recycle()
+
+            val res = JSObject().put("dataUrl", dataUrl)
+            capturing = false
+            if (currentZoom > 1.05f || lowQuality) {
+                showConfirmation(dataUrl, lowQuality)
+            } else {
+                resolveAfterHide(res)
+            }
+        } catch (e: Exception) {
+            capturing = false
+            rejectAfterHide("Ошибка обработки: ${e.message}")
+        } finally {
+            files.forEach { it.delete() }
+        }
+    }
+
+    // Оценка резкости по уменьшенной копии: дисперсия лапласиана в центре кадра.
+    private fun sharpnessScore(file: File): Double {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        var sample = 1
+        val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+        while (maxDim / sample > 800) sample *= 2
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inMutable = false
+        }
+        val bmp = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return 0.0
+        val w = bmp.width
+        val h = bmp.height
+        if (w < 3 || h < 3) {
+            bmp.recycle()
+            return 0.0
+        }
+        val pixels = IntArray(w * h)
+        bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+        bmp.recycle()
+        val gray = FloatArray(w * h)
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            gray[i] = 0.299f * ((p shr 16) and 0xFF) +
+                0.587f * ((p shr 8) and 0xFF) +
+                0.114f * (p and 0xFF)
+        }
+        val x0 = (w * 0.15f).toInt()
+        val x1 = (w * 0.85f).toInt()
+        val y0 = (h * 0.15f).toInt()
+        val y1 = (h * 0.85f).toInt()
+        var sum = 0.0
+        var sumSq = 0.0
+        var n = 0
+        for (y in (y0 + 1) until (y1 - 1)) {
+            val row = y * w
+            for (x in (x0 + 1) until (x1 - 1)) {
+                val i = row + x
+                val lap = 4f * gray[i] - gray[i - 1] - gray[i + 1] - gray[i - w] - gray[i + w]
+                sum += lap
+                sumSq += lap * lap
+                n++
+            }
+        }
+        if (n == 0) return 0.0
+        return (sumSq / n - (sum / n) * (sum / n)).coerceAtLeast(0.0)
     }
 
     private fun resolveAfterHide(res: JSObject) {

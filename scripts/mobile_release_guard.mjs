@@ -289,6 +289,15 @@ check(
 	'в календаре не должно быть промежуточной кнопки/статов; список дня показывается сразу'
 );
 
+check(
+	'Камера: ожидание 2.4 с, серия 3 кадров и выбор по резкости',
+	cameraKt.includes('captureWaitMs = 2400L') &&
+		cameraKt.includes('captureFrames = 3') &&
+		cameraKt.includes('sharpnessScore(file)') &&
+		cameraKt.includes('retakeSharpnessThreshold'),
+	'CameraStreamPlugin должен ждать фокус 2.4 с, снимать 3 кадра и выбирать лучший по резкости'
+);
+
 let failed = 0;
 for (const item of checks) {
 	console.log(`${item.ok ? 'OK ' : 'FAIL'}  ${item.name}`);
