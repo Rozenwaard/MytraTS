@@ -490,11 +490,12 @@ class CameraStreamPlugin : Plugin() {
                 val left = (out.width - size) / 2
                 val topY = (out.height - size) / 2
                 logo.setBounds(left, topY, left + size, topY + size)
-                logo.alpha = 77
+                // alpha 69/255 для логотипа и подписей MYTRA.
+                logo.alpha = 69
                 logo.draw(canvas)
                 val tp = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                     color = Color.WHITE
-                    alpha = 77
+                    alpha = 69
                     textAlign = android.graphics.Paint.Align.CENTER
                     typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
                     textSize = size * 0.25f * 2f / 3f * 0.9f
