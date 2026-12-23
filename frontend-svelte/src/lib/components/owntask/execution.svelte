@@ -2,7 +2,7 @@
 	import { createQuery } from '@tanstack/svelte-query';
 	import { toStore, fromStore } from 'svelte/store';
 	import { queryClient } from '$lib/query';
-	import { fetchOwnExecution as fetchRksExecution, updateOwnExecution as updateRksExecution, bulkAssignOwn as bulkAssign, createOwnReestr as createRksReestr, resetOwnReestr as resetRksReestr, changeOwnTaskReport as changeRksTaskReport, fetchOwnOptions as fetchRksOptions, fetchOwnObjectPoints as fetchObjectPoints, addOwnPoint as addPoint, removeOwnControl as removeControl, fetchOwnTaskReport as fetchRksTaskReport, fetchOwnTaskPhotos as fetchRksTaskPhotos, fetchOwnTags, addOwnTag, tagOwnTasks, recallOwnTasks, reassignOwnTasks, type OwnTask as RksTask, type OwnOptions as RksOptions, type OwnObjectPoint as ObjectPoint, type OwnTaskReport as RksTaskReport, type OwnTaskPhoto as RksTaskPhoto } from '$lib/api/owntask';
+	import { fetchOwnExecution as fetchRksExecution, updateOwnExecution as updateRksExecution, bulkAssignOwn as bulkAssign, createOwnReestr as createRksReestr, resetOwnReestr as resetRksReestr, changeOwnTaskReport as changeRksTaskReport, fetchOwnOptions as fetchRksOptions, fetchOwnObjectPoints as fetchObjectPoints, addOwnPoint as addPoint, removeOwnControl as removeControl, fetchOwnTaskReport as fetchRksTaskReport, fetchOwnTaskPhotos as fetchRksTaskPhotos, fetchOwnTags, addOwnTag, tagOwnTasks, recallOwnTasks, reassignOwnTasks, ownReport25Url, type OwnTask as RksTask, type OwnOptions as RksOptions, type OwnObjectPoint as ObjectPoint, type OwnTaskReport as RksTaskReport, type OwnTaskPhoto as RksTaskPhoto } from '$lib/api/owntask';
 	import { assignmentLabel } from '$lib/api/rks';
 	import {
 		Table,
@@ -929,6 +929,11 @@
 				Сбросить
 			</Button>
 			<div class="ml-auto flex flex-wrap items-center gap-2">
+			{#if isAdmin}
+				<a class="inline-flex h-8 items-center rounded-md border px-3 text-sm font-medium" href={ownReport25Url()} download>
+					25
+				</a>
+			{/if}
 			<Button variant="outline" size="sm" disabled={selected.size === 0} onclick={openNearby}>
 				Задания рядом
 			</Button>

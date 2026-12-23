@@ -1,7 +1,7 @@
 """Вкладка «Задания» для owntask (РЛЭ/НлЭС)."""
 import asyncio
 import json
-from datetime import datetime
+from datetime import date, datetime
 from urllib.parse import quote
 
 from litestar import Router
@@ -22,6 +22,7 @@ from services.inbound import (
 )
 from services.print_forms import build_registry_xlsx, build_vedomost_xlsx
 from services.reestr import max_reestr_seq, reestr_code
+from services.rks_mytrago_report import build_report_xlsx, fetch_report_rows, report_filename
 
 ADMIN_ROLES = ("администратор", "специалист")
 WORKER_DEPTS = ("Всеволожское отделение", "Сертоловское отделение")
@@ -331,6 +332,27 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
         },
     }, ensure_ascii=False),
                     media_type="application/json")
+
+
+@get("/owntask/execution/report-25", guards=[require_auth])
+async def api_own_report_25(request: Request, db_session: AsyncSession) -> Response:
+    """Кнопка «25»: MytraGo + РКС за текущий месяц по дату выгрузки."""
+    user = await _require_admin(request, db_session)
+    if getattr(user, "effective_role", None) != "администратор":
+        raise NotAuthorizedException()
+
+    today = date.today()
+    date_from = today.replace(day=1)
+    async with sand_session_factory() as sand_session:
+        rows = await fetch_report_rows(sand_session, date_from, today)
+
+    output = await asyncio.to_thread(build_report_xlsx, rows)
+    filename = report_filename(date_from, today)
+    return Response(
+        content=output,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"},
+    )
 
 
 @get("/owntask/execution/reestr-list", guards=[require_auth])
@@ -893,7 +915,7 @@ async def api_inbound_sync(request: Request, db_session: AsyncSession) -> Respon
 
 
 own_task_router = Router("/api", route_handlers=[
-    api_own_execution, api_own_reestr_list, api_own_download_reestr, api_own_vedomost,
+    api_own_execution, api_own_report_25, api_own_reestr_list, api_own_download_reestr, api_own_vedomost,
     api_own_options, api_own_update, api_own_bulk_assign,
     api_own_tags, api_own_add_tag, api_own_tag_tasks, api_own_recall,
     api_own_reassign, api_own_reestr, api_own_reestr_reset,

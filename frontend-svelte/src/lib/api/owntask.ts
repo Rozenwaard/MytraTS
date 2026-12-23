@@ -33,6 +33,10 @@ export type OwnExecutionFilterOptions = {
 	tags: string[];
 };
 
+export function ownReport25Url(): string {
+	return '/api/owntask/execution/report-25';
+}
+
 export async function fetchOwnExecution(query?: OwnExecutionQuery): Promise<{
 	rows: OwnTask[];
 	ids: string[];
