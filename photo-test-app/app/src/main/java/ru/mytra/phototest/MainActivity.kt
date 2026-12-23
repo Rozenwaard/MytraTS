@@ -3,14 +3,17 @@ package ru.mytra.phototest
 import android.Manifest
 import android.content.ContentValues
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Matrix
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.util.Size
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
@@ -24,8 +27,10 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -56,6 +61,16 @@ class MainActivity : AppCompatActivity() {
     private var previewView: PreviewView? = null
     private var camera: Camera? = null
     private var imageCapture: ImageCapture? = null
+    private var imageAnalysis: ImageAnalysis? = null
+    private var videoSaving = false
+    private var videoSaved = 0
+    private val videoTarget = 15
+    private var videoDir: File? = null
+    private var videoBase: File? = null
+    private var videoEntries = JSONArray()
+    private var videoStartedAt = 0L
+    private var videoFocusMs = 0L
+    private var videoFocusOk = false
     private var cameraProvider: ProcessCameraProvider? = null
     private var capturing = false
     private var currentMode = "current"
@@ -146,7 +161,8 @@ class MainActivity : AppCompatActivity() {
             Triple("current", "Текущий: 350 мс + 1 кадр", "#85956e"),
             Triple("af", "AF-wait + 1 кадр", "#4F6D5A"),
             Triple("burst3", "AF-wait + 3 кадра", "#4F6D5A"),
-            Triple("burst5", "AF-wait + 5 кадров", "#4F6D5A")
+            Triple("burst5", "AF-wait + 5 кадров", "#4F6D5A"),
+            Triple("video", "Видео: AF-wait + 15 кадров", "#4F6D5A")
         )
         for ((mode, titleText, color) in modes) {
             val b = Button(this)
@@ -251,10 +267,25 @@ class MainActivity : AppCompatActivity() {
                 cameraProvider = provider
                 val pv = previewView ?: return@addListener
                 val preview = Preview.Builder().build().also { it.surfaceProvider = pv.surfaceProvider }
-                val capture = ImageCapture.Builder().setTargetRotation(pv.display.rotation).build()
-                imageCapture = capture
                 provider.unbindAll()
-                camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture)
+                if (currentMode == "video") {
+                    val analysis = ImageAnalysis.Builder()
+                        .setTargetResolution(Size(1920, 1080))
+                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                        .setTargetRotation(pv.display.rotation)
+                        .build()
+                    analysis.setAnalyzer(executor) { proxy -> handleVideoFrame(proxy) }
+                    imageAnalysis = analysis
+                    camera = provider.bindToLifecycle(
+                        this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis
+                    )
+                } else {
+                    val capture = ImageCapture.Builder().setTargetRotation(pv.display.rotation).build()
+                    imageCapture = capture
+                    camera = provider.bindToLifecycle(
+                        this, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture
+                    )
+                }
             } catch (e: Exception) {
                 statusText.text = "Ошибка камеры: ${e.message}"
                 hidePreview()
@@ -264,6 +295,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun captureSeries() {
         if (capturing) return
+        if (currentMode == "video") {
+            startVideoSeries()
+            return
+        }
         capturing = true
         val count = when (currentMode) {
             "burst3" -> 3
@@ -381,8 +416,109 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun startVideoSeries() {
+        capturing = true
+        videoSaving = false
+        videoSaved = 0
+        videoEntries = JSONArray()
+        val base = File(getExternalFilesDir(null) ?: filesDir, "photo-tests")
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US).format(Date())
+        val dir = File(
+            base,
+            "${stamp}_${safeName(testLabel, "object")}_${safeName(testScenario, "scenario")}_video"
+        )
+        dir.mkdirs()
+        videoBase = base
+        videoDir = dir
+        videoStartedAt = System.currentTimeMillis()
+        statusText.text = "Фокусировка для видео…"
+        focusAndWait(1500L) { ok, focusMs ->
+            videoFocusOk = ok
+            videoFocusMs = focusMs
+            videoSaving = true
+            statusText.text = "Снимаю 15 кадров видеопотока…"
+            Handler(Looper.getMainLooper()).postDelayed({
+                if (videoSaving) finishVideoSeries("timeout")
+            }, 3500)
+        }
+    }
+
+    private fun handleVideoFrame(proxy: ImageProxy) {
+        if (!videoSaving || videoSaved >= videoTarget) {
+            proxy.close()
+            return
+        }
+        try {
+            val dir = videoDir ?: return
+            val file = File(dir, String.format(Locale.US, "video_%03d.jpg", videoSaved + 1))
+            val frameStarted = System.currentTimeMillis()
+            val raw = proxy.toBitmap()
+            val rotation = proxy.imageInfo.rotationDegrees
+            val bitmap: Bitmap = if (rotation != 0) {
+                val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
+                Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true).also {
+                    if (it !== raw) raw.recycle()
+                }
+            } else {
+                raw
+            }
+            FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+            val entry = JSONObject()
+            entry.put("file", file.name)
+            entry.put("width", bitmap.width)
+            entry.put("height", bitmap.height)
+            entry.put("rotation", rotation)
+            entry.put("bytes", file.length())
+            entry.put("ms", System.currentTimeMillis() - frameStarted)
+            bitmap.recycle()
+            videoEntries.put(entry)
+            videoSaved++
+            if (videoSaved >= videoTarget) finishVideoSeries("target")
+        } catch (e: Exception) {
+            finishVideoSeries("error: ${e.message}")
+        } finally {
+            proxy.close()
+        }
+    }
+
+    private fun finishVideoSeries(reason: String) {
+        if (!videoSaving) return
+        videoSaving = false
+        val dir = videoDir
+        val base = videoBase
+        if (dir == null || base == null) {
+            failSeries("Нет папки видео")
+            return
+        }
+        try {
+            val meta = JSONObject()
+            meta.put("device", "${Build.MANUFACTURER} ${Build.MODEL}")
+            meta.put("android", Build.VERSION.SDK_INT)
+            meta.put("mode", "video")
+            meta.put("label", testLabel)
+            meta.put("scenario", testScenario)
+            meta.put("requestedFrames", videoTarget)
+            meta.put("savedFrames", videoSaved)
+            meta.put("focusMs", videoFocusMs)
+            meta.put("focusSuccessful", videoFocusOk)
+            meta.put("totalMs", System.currentTimeMillis() - videoStartedAt)
+            meta.put("finishReason", reason)
+            meta.put("frames", videoEntries)
+            File(dir, "meta.json").writeText(meta.toString(2), Charsets.UTF_8)
+            val rel = dir.relativeTo(base).path
+            capturing = false
+            runOnUiThread {
+                statusText.text = "Готово: ${videoSaved}/$videoTarget видеокадров, фокус $videoFocusMs мс.\nПапка: $rel"
+                hidePreview()
+            }
+        } catch (e: Exception) {
+            failSeries("Ошибка записи видео-метаданных: ${e.message}")
+        }
+    }
+
     private fun failSeries(message: String) {
         capturing = false
+        videoSaving = false
         runOnUiThread {
             statusText.text = message
             hidePreview()
@@ -391,12 +527,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun hidePreview() {
         try {
+            imageAnalysis?.clearAnalyzer()
             cameraProvider?.unbindAll()
         } catch (_: Exception) {
         }
         cameraProvider = null
         camera = null
         imageCapture = null
+        imageAnalysis = null
+        videoSaving = false
         previewView = null
         val ov = overlay
         if (ov != null) (ov.parent as? ViewGroup)?.removeView(ov)
