@@ -162,7 +162,8 @@ class MainActivity : AppCompatActivity() {
             Triple("af", "AF-wait + 1 кадр", "#4F6D5A"),
             Triple("burst3", "AF-wait + 3 кадра", "#4F6D5A"),
             Triple("burst5", "AF-wait + 5 кадров", "#4F6D5A"),
-            Triple("video", "Видео: AF-wait + 15 кадров", "#4F6D5A")
+            Triple("video", "Видео: AF-wait + 15 кадров", "#4F6D5A"),
+            Triple("wait25", "Ждать 2.5 с + 4 кадра", "#4F6D5A")
         )
         for ((mode, titleText, color) in modes) {
             val b = Button(this)
@@ -303,6 +304,7 @@ class MainActivity : AppCompatActivity() {
         val count = when (currentMode) {
             "burst3" -> 3
             "burst5" -> 5
+            "wait25" -> 4
             else -> 1
         }
         val base = File(getExternalFilesDir(null) ?: filesDir, "photo-tests")
@@ -316,11 +318,12 @@ class MainActivity : AppCompatActivity() {
         val entries = JSONArray()
         statusText.text = "Фокусировка…"
 
-        if (currentMode == "current") {
+        if (currentMode == "current" || currentMode == "wait25") {
+            val waitMs = if (currentMode == "wait25") 2500L else 350L
             focusCenter()
             Handler(Looper.getMainLooper()).postDelayed({
-                captureNext(dir, base, entries, 0, count, startedAt, 350L, false)
-            }, 350)
+                captureNext(dir, base, entries, 0, count, startedAt, waitMs, false)
+            }, waitMs)
         } else {
             focusAndWait(1500L) { ok, focusMs ->
                 captureNext(dir, base, entries, 0, count, startedAt, focusMs, ok)
@@ -368,6 +371,7 @@ class MainActivity : AppCompatActivity() {
                     entry.put("height", opts.outHeight)
                     entry.put("orientation", orientation)
                     entry.put("bytes", file.length())
+                    entry.put("atMs", System.currentTimeMillis() - startedAt)
                     entry.put("ms", System.currentTimeMillis() - frameStarted)
                     entries.put(entry)
                     captureNext(dir, base, entries, index + 1, count, startedAt, focusMs, focusOk)
@@ -400,7 +404,7 @@ class MainActivity : AppCompatActivity() {
             meta.put("scenario", testScenario)
             meta.put("requestedFrames", count)
             meta.put("focusMs", focusMs)
-            meta.put("focusSuccessful", if (currentMode == "current") JSONObject.NULL else focusOk)
+            meta.put("focusSuccessful", if (currentMode == "current" || currentMode == "wait25") JSONObject.NULL else focusOk)
             meta.put("totalMs", System.currentTimeMillis() - startedAt)
             meta.put("frames", entries)
             File(dir, "meta.json").writeText(meta.toString(2), Charsets.UTF_8)
