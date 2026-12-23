@@ -431,9 +431,11 @@ async def import_rks_upload(
             old_upload_id = target["upload_id"]
             await sand_session.execute(text(
                 "UPDATE rks_task SET upload_id = :upload_id, letter_number = :letter_number, "
-                "task_text = :task_text, work_type_raw = :work_type_raw, task_type = :task_type, "
-                "source_file = :source_file, source_row = :source_row WHERE id = :id"),
-                {"upload_id": upload_id, "letter_number": letter_number, "task_text": raw["task_text"],
+                "customer = :customer, task_text = :task_text, work_type_raw = :work_type_raw, "
+                "task_type = :task_type, source_file = :source_file, source_row = :source_row "
+                "WHERE id = :id"),
+                {"upload_id": upload_id, "letter_number": letter_number,
+                 "customer": DEFAULT_CUSTOMER, "task_text": raw["task_text"],
                  "work_type_raw": raw["work_type_raw"], "task_type": "Внеплановый",
                  "source_file": filename, "source_row": raw["source_row"], "id": target["id"]})
             if old_upload_id and old_upload_id != upload_id:

@@ -146,6 +146,7 @@
 	}
 
 	let searchQuery = $state('');
+	let customerFilter = $state('');
 	let workTypeFilter = $state('');
 	let flYulFilter = $state('');
 	let statusFilter = $state('');
@@ -187,6 +188,7 @@
 
 	function resetFilters() {
 		searchQuery = '';
+		customerFilter = '';
 		workTypeFilter = '';
 		statusFilter = '';
 		executorFilter = '';
@@ -215,6 +217,11 @@
 			a.localeCompare(b, 'ru')
 		)
 	);
+	const customerOptions = $derived(
+		[...new Set(rows.map((r) => r.customer).filter((v): v is string => !!v))].sort((a, b) =>
+			a.localeCompare(b, 'ru')
+		)
+	);
 
 	function openNearby() {
 		nearbyRef = [...selected][0] ?? null;
@@ -229,6 +236,7 @@
 
 	const nearbyRows = $derived.by(() => {
 		if (!nearbyOpen) return [];
+		const cf = customerFilter;
 		const wf = workTypeFilter;
 		return rows.filter(
 			(r) =>
@@ -237,6 +245,7 @@
 				r.task_number !== nearbyRef &&
 				r.status !== 'Выполнено' &&
 				r.status !== 'Отправлено' &&
+				(!cf || r.customer === cf) &&
 				(!wf || r.work_type_in_task === wf)
 		);
 	});
@@ -289,6 +298,7 @@
 
 	const filteredRows = $derived.by(() => {
 		const q = searchQuery.trim().toLowerCase();
+		const cf = customerFilter;
 		const wf = workTypeFilter;
 		const sf = statusFilter;
 		const ef = executorFilter;
@@ -297,6 +307,7 @@
 		const dFrom = doneFrom;
 		const dTo = doneTo;
 		return rows.filter((r) => {
+			if (cf && r.customer !== cf) return false;
 			if (wf && r.work_type_in_task !== wf) return false;
 			if (sf === 'Недопуск') {
 				if ((r.nedopusk_count ?? 0) === 0) return false;
@@ -349,6 +360,7 @@
 	$effect(() => {
 		// при изменении фильтров возвращаемся на первую страницу
 		void searchQuery;
+		void customerFilter;
 		void workTypeFilter;
 		void statusFilter;
 		void executorFilter;
@@ -972,6 +984,12 @@
 	{/if}
 	<div class="mb-3 flex flex-col gap-2">
 		<div class="order-last flex flex-wrap items-center gap-2">
+			<select bind:value={customerFilter} class="h-8 max-w-[300px] rounded-md border border-input bg-background px-2 text-sm">
+				<option value="">Все заказчики</option>
+				{#each customerOptions as c}
+					<option value={c}>{c}</option>
+				{/each}
+			</select>
 			<select bind:value={workTypeFilter} class="h-8 max-w-[300px] rounded-md border border-input bg-background px-2 text-sm">
 				<option value="">Все поручения</option>
 				{#each workTypeOptions as w}
@@ -1013,7 +1031,7 @@
 				<Search class="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
 				<Input bind:value={searchQuery} placeholder="Основание, Потребитель, Адрес, №ЭО" class="bg-background pl-8" />
 			</div>
-			<Button variant="outline" size="sm" disabled={!searchQuery && !workTypeFilter && !statusFilter && !executorFilter && !districtFilter && !flYulFilter && !doneFrom && !doneTo && selected.size === 0} onclick={resetFilters}>
+			<Button variant="outline" size="sm" disabled={!searchQuery && !customerFilter && !workTypeFilter && !statusFilter && !executorFilter && !districtFilter && !flYulFilter && !doneFrom && !doneTo && selected.size === 0} onclick={resetFilters}>
 				Сбросить
 			</Button>
 			<div class="ml-auto flex flex-wrap items-center gap-2">
