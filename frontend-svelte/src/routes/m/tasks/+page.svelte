@@ -44,7 +44,12 @@
 	let sideWork = $state('');
 	let sideTag = $state('');
 	let sideDistrict = $state('');
+	let sideDistrictMenuOpen = $state(false);
 	let sideNedopusk = $state<SideNedopusk>('all');
+
+	$effect(() => {
+		if (!sideFilterOpen) sideDistrictMenuOpen = false;
+	});
 
 	function refreshUnfinishedReports() {
 		unfinishedReports = unfinishedReportTaskNumbers();
@@ -180,10 +185,6 @@
 
 	function cycleSideTag() {
 		sideTag = nextSideOption(sideTag, ['', ...tagOptions]);
-	}
-
-	function cycleSideDistrict() {
-		sideDistrict = nextSideOption(sideDistrict, ['', ...districtOptions]);
 	}
 
 	function cycleSideNedopusk() {
@@ -537,7 +538,9 @@
 				<button
 					type="button"
 					class={`flex size-[90px] flex-col items-center justify-center gap-1.5 rounded-xl border px-2 text-center text-[11px] font-medium leading-none transition ${sideDistrict ? 'border-primary bg-primary/10 text-primary' : 'bg-card'}`}
-					onclick={cycleSideDistrict}
+					onclick={() => (sideDistrictMenuOpen = !sideDistrictMenuOpen)}
+					aria-expanded={sideDistrictMenuOpen}
+					aria-haspopup="listbox"
 				>
 					<MapPin class="size-6" />
 					<span>Поселение</span>
@@ -554,6 +557,38 @@
 		</div>
 	</aside>
 
+	{#if sideDistrictMenuOpen}
+		<button
+			type="button"
+			class="fixed inset-0 z-[2150] bg-black/10"
+			aria-label="Закрыть список поселений"
+			onclick={() => (sideDistrictMenuOpen = false)}
+		></button>
+		<div
+			class="fixed right-[124px] top-1/2 z-[2200] max-h-[70vh] w-56 -translate-y-1/2 overflow-y-auto rounded-xl border bg-background p-1 shadow-2xl"
+			role="listbox"
+			aria-label="Поселение"
+		>
+			<button
+				type="button"
+				class="flex h-10 w-full items-center rounded-lg px-3 text-left text-sm font-medium text-primary"
+				onclick={() => { sideDistrict = ''; sideDistrictMenuOpen = false; }}
+			>
+				Сбросить
+			</button>
+			{#each districtOptions as d (d)}
+				<button
+					type="button"
+					class={`flex min-h-10 w-full items-center rounded-lg px-3 py-2 text-left text-sm leading-tight ${sideDistrict === d ? 'bg-primary/10 font-semibold text-primary' : ''}`}
+					role="option"
+					aria-selected={sideDistrict === d}
+					onclick={() => { sideDistrict = d; sideDistrictMenuOpen = false; }}
+				>
+					<span class="whitespace-normal">{d}</span>
+				</button>
+			{/each}
+		</div>
+	{/if}
 
 	<nav
 		class="fixed inset-x-0 bottom-0 z-30 border-t bg-background shadow-[0_-4px_16px_rgba(0,0,0,0.06)]"

@@ -19,6 +19,7 @@ from data.config import async_session_factory, sand_session_factory
 from deps import get_current_user, require_auth
 from services.rks import (PHOTOS_DIR, STATUS_ASSIGNED, STATUS_CREATED, STATUS_DONE, STATUS_SENT,
                           WORK_TYPES, ingest_rks, parse_rks, parse_rks_ulr)
+from services.assignees import resolve_device_user_names
 from services.rks_uploads import RKS_OBJECT_TYPE, ensure_rks_upload_schema
 from services.rks_slots import (
     available_slots,
@@ -254,6 +255,8 @@ async def api_rks_execution(request: Request, db_session: AsyncSession) -> Respo
             " ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1) AS last_norm, "
             "(SELECT r.mpi FROM rks_mobile_reports r WHERE r.task_number = t.task_number "
             " ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1) AS last_mpi, "
+            "(SELECT r.device_id FROM rks_mobile_reports r WHERE r.task_number = t.task_number "
+            " ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1) AS last_device_id, "
             "(SELECT COUNT(*) FROM rks_mobile_reports r WHERE r.task_number = t.task_number "
             " AND r.result = 'недопуск') AS nedopusk_count "
             "FROM rks_task t "
@@ -261,13 +264,30 @@ async def api_rks_execution(request: Request, db_session: AsyncSession) -> Respo
             "JOIN rks_consumer c ON c.id = p.consumer_id "
             "LEFT JOIN rks_upload u ON u.id = t.upload_id" + where_sql + " ORDER BY t.id"),
             query_params)
+        task_rows = result.mappings().all()
+        completed_device_ids = {
+            r["last_device_id"] for r in task_rows
+            if r["status"] in (STATUS_DONE, STATUS_SENT) and r.get("last_device_id")
+        }
+        device_user_names = await resolve_device_user_names(
+            sand_session, db_session, completed_device_ids
+        )
         assignees_rows = (await sand_session.execute(text(
             "SELECT task_number, assignee FROM rks_task_assignees ORDER BY id"))).mappings().all()
         assignees_map: dict = {}
         for a in assignees_rows:
             assignees_map.setdefault(a["task_number"], []).append(a["assignee"])
         rows = []
-        for r in result.mappings():
+        for r in task_rows:
+            executor_list = assignees_map.get(r["task_number"], [])
+            executor = r["assignee"]
+            if r["status"] in (STATUS_DONE, STATUS_SENT):
+                winner = device_user_names.get(r.get("last_device_id"))
+                if winner:
+                    executor_list = [winner]
+                elif executor_list:
+                    executor_list = executor_list[:1]
+                executor = executor_list[0] if executor_list else r["assignee"]
             rows.append({
                 "task_number": r["task_number"], "task_source": "rks", "task_type": r["task_type"],
                 "work_type_in_task": r["work_type"], "created_at": r["created_at"],
@@ -289,7 +309,7 @@ async def api_rks_execution(request: Request, db_session: AsyncSession) -> Respo
                 "meter_installation_place": None, "meter_serial_number": r["meter_serial"],
                 "violations": r["violations"], "meter_type": r["phase"],
                 "has_current_transformer": None, "meter_status": None,
-                "executor": r["assignee"], "assignees": assignees_map.get(r["task_number"], []),
+                "executor": executor, "assignees": executor_list,
                 "executor_organization": r["executor_organization"],
                 "co_executor": r["co_executor"], "task_report": r["work_type"] if r["status"] in (STATUS_DONE, STATUS_SENT) else None,
                 "done_day": r["work_date"] or r["last_done_day"], "reestr_number": r["reestr_number"],

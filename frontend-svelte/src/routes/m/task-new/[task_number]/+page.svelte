@@ -27,6 +27,7 @@
 	import BookImage from '@lucide/svelte/icons/book-image';
 	import NotebookPen from '@lucide/svelte/icons/notebook-pen';
 	import CalendarDays from '@lucide/svelte/icons/calendar-days';
+	import Camera from '@lucide/svelte/icons/camera';
 	import Clock from '@lucide/svelte/icons/clock';
 
 	// Прототип новой карточки «Проверка»: этап «Состояние объекта».
@@ -464,20 +465,8 @@
 	const actValue = $derived.by(() => {
 		if (outcome === 'seasonal') return '';
 		if (outcome === 'impossible') {
-			if (!inspection) {
-				const proofTag = noAccess
-					? 'Нет доступа'
-					: highPu
-						? 'ПУ на высоте'
-						: vpuNoRemote
-							? 'ВПУ без пульта'
-							: '';
-				return proofTag && photosByTag[proofTag] ? 'недопуска' : '';
-			}
-			if (!connected) {
-				return photosByTag['Объект отключен'] ? (isRo ? 'проверки РО' : 'проверки') : '';
-			}
-			return '';
+			if (!inspection) return 'недопуска';
+			return isRo ? 'проверки РО' : 'проверки';
 		}
 		if (isInstrumental) {
 			return instrViolation
@@ -1098,7 +1087,15 @@
 	let actCollapsed = $state(false);
 	let newVpuReading = $state('');
 	const knownTariffs = $derived(Number(task?.tariff_count || 0));
-	const readingsDone = $derived(readingsCount > 0 && readingsValues.slice(0, readingsCount).every((v) => !!v));
+	const readingsPhotosDone = $derived(
+		readingsCount > 0 &&
+			Array.from({ length: readingsCount }, (_, i) => !!photosByTag[`Показания тариф ${i + 1}`]).every(Boolean)
+	);
+	const readingsDone = $derived(
+		readingsCount > 0 &&
+			readingsValues.slice(0, readingsCount).every((v) => !!v) &&
+			readingsPhotosDone
+	);
 	const readingsSummary = $derived(
 		Array.from({ length: Math.max(readingsCount, 1) }, (_, i) => `Т${i + 1} · ${readingsValues[i] || '—'}`).join(', ')
 	);
@@ -1522,12 +1519,6 @@
 		const idx = readingIdx;
 		const val = readingVal.trim();
 		if (!val) return;
-		// Сначала фиксируем черновик: если WebView переживёт камеру/перезапуск,
-		// введённое значение и открытый диалог не потеряются.
-		saveProgress();
-		const tag = `Показания тариф ${idx + 1}`;
-		await takeTagPhoto(tag);
-		if (!photosByTag[tag]) return;
 		const v = [...readingsValues];
 		v[idx] = val;
 		readingsValues = v;
@@ -1535,6 +1526,10 @@
 		readingOpen = false;
 		readingIdx = 0;
 		readingVal = '';
+	}
+	function takeReadingPhoto(idx: number) {
+		if (!readingsValues[idx]) return;
+		void takeTagPhoto(`Показания тариф ${idx + 1}`);
 	}
 	function cancelReading() {
 		readingOpen = false;
@@ -1720,6 +1715,30 @@
 	{/if}
 {/snippet}
 
+{#snippet actForm()}
+	{#if actValue}
+		{#if actCollapsed}
+			<div class="mt-2 flex h-[52px] items-center gap-2 rounded-lg border border-green-300 bg-green-50 text-slate-900 px-3">
+				<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => { actCollapsed = false; actSkipped = false; actTypeDialog = true; }}><NotebookPen class="size-5" /></button>
+				<span class="flex-1 whitespace-nowrap text-[16px] font-semibold">Акт: {actTitle || '—'}</span>
+			</div>
+		{:else}
+			<section class="mt-2 rounded-xl border bg-card" transition:slide={{ duration: 180 }}>
+				<div class="border-b px-4 py-3 text-center text-base font-semibold">Акт {actTitle || '—'}</div>
+				<div class="p-3">
+					<div class="mt-2 flex gap-2">
+						<button class="h-[52px] flex-1 rounded-lg border border-input bg-muted px-3 text-sm font-semibold disabled:opacity-50" disabled={!actValue} onclick={takeActPhoto}>
+							{photosByTag['Акт'] ? 'Фото акта ✓' : 'Фото акта'}
+						</button>
+						<button class="h-[52px] rounded-lg border border-input px-3 text-sm" onclick={() => { actSkipped = true; actCollapsed = true; }}>Пропустить</button>
+					</div>
+					{#if actSkipped}<div class="mt-1 text-xs text-muted-foreground">Фото акта пропущено</div>{/if}
+				</div>
+			</section>
+		{/if}
+	{/if}
+{/snippet}
+
 <div class="p-4 pb-28">
 	{#if !task}
 		<div class="text-sm text-muted-foreground">{error || 'Загрузка…'}</div>
@@ -1846,6 +1865,7 @@
 
 		<!-- Хвост отчёта (невозможно / сезонное использование) -->
 		{#if outcome === 'impossible' || outcome === 'seasonal'}
+			{@render actForm()}
 			<div class="mt-2 rounded-xl border bg-card p-3">
 				<div class="relative z-0 rounded-lg border p-3">
 					<div class="mb-1 flex items-center justify-between">
@@ -1867,12 +1887,6 @@
 				</div>
 			</div>
 
-			{#if actValue}
-				<div class="mt-2 flex h-12 items-center justify-between rounded-lg border bg-muted px-3 text-sm">
-					<span class="font-semibold">Акт</span>
-					<span class="text-muted-foreground">{actValue}</span>
-				</div>
-			{/if}
 			{@render normBar()}
 
 			{@render coExecutorForm()}
@@ -2163,10 +2177,23 @@
 						<div class="p-3">
 							<div class="space-y-1">
 								{#each Array(Math.max(readingsCount, 1)) as _, i}
-									<button class="flex h-[52px] w-full items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {readingsValues[i] ? 'border-[#85956e]/40 bg-[#85956e]/10' : ''}" onclick={() => { readingIdx = i; readingVal = readingsValues[i] ?? ''; readingOpen = true; }}>
-										<span>Тариф {i + 1}</span>
-										<span class="text-sm text-muted-foreground">{readingsValues[i] || '—'}</span>
-									</button>
+									{@const tag = `Показания тариф ${i + 1}`}
+									<div class="flex gap-1">
+										<button class="flex h-[52px] min-w-0 flex-1 items-center justify-between gap-2 rounded-lg border px-2 text-left text-base leading-tight {readingsValues[i] ? 'border-[#85956e]/40 bg-[#85956e]/10' : ''}" onclick={() => { readingIdx = i; readingVal = readingsValues[i] ?? ''; readingOpen = true; }}>
+											<span>Тариф {i + 1}</span>
+											<span class="text-sm text-muted-foreground">{readingsValues[i] || '—'}</span>
+										</button>
+										<button
+											type="button"
+											class={`flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-lg border transition disabled:opacity-40 ${photosByTag[tag] ? 'border-[#85956e] bg-[#85956e] text-white' : 'border-input bg-muted'}`}
+											disabled={!readingsValues[i]}
+											onclick={() => takeReadingPhoto(i)}
+											aria-label={`Фото показаний тариф ${i + 1}`}
+											title={photosByTag[tag] ? 'Фото показаний сделано' : 'Сделать фото показаний'}
+										>
+											<Camera class="size-5" />
+										</button>
+									</div>
 								{/each}
 							</div>
 							{#if readingsCount === 1 && knownTariffs !== 1}
@@ -2183,25 +2210,7 @@
 				{/if}
 
 				{#if readingsDone && readingsConfirmed && (!isInstrumental || (instrCollapsed && instrSealDone))}
-					{#if actCollapsed}
-						<div class="mt-2 flex h-[52px] items-center gap-2 rounded-lg border border-green-300 bg-green-50 text-slate-900 px-3 text-slate-900">
-							<button class="rounded p-1 text-muted-foreground" aria-label="Изменить" onclick={() => { actCollapsed = false; actSkipped = false; actTypeDialog = true; }}><NotebookPen class="size-5" /></button>
-							<span class="flex-1 whitespace-nowrap text-[16px] font-semibold">Акт: {actTitle || '—'}</span>
-						</div>
-					{:else}
-					<section class="mt-2 rounded-xl border bg-card" transition:slide={{ duration: 180 }}>
-						<div class="border-b px-4 py-3 text-center text-base font-semibold">Акт {actTitle || '—'}</div>
-						<div class="p-3">
-							<div class="mt-2 flex gap-2">
-								<button class="h-[52px] flex-1 rounded-lg border border-input bg-muted px-3 text-sm font-semibold disabled:opacity-50" disabled={!actValue} onclick={takeActPhoto}>
-									{photosByTag['Акт'] ? 'Фото акта ✓' : 'Фото акта'}
-								</button>
-								<button class="h-[52px] rounded-lg border border-input px-3 text-sm" onclick={() => { actSkipped = true; actCollapsed = true; }}>Пропустить</button>
-							</div>
-							{#if actSkipped}<div class="mt-1 text-xs text-muted-foreground">Фото акта пропущено</div>{/if}
-						</div>
-					</section>
-					{/if}
+					{@render actForm()}
 					{#if isInstrumental && instrViolation}
 						<button class="mt-2 flex h-[52px] w-full items-center justify-center rounded-lg border border-input bg-muted px-3 text-sm font-semibold" onclick={() => takeTagPhoto('Акт неучтённого потребления')}>
 							{photosByTag['Акт неучтённого потребления'] ? 'Фото акта неучтённого потребления ✓' : 'Фото акта неучтённого потребления'}

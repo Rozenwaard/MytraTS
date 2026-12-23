@@ -22,6 +22,7 @@ from services.inbound import (
 )
 from services.print_forms import build_registry_xlsx, build_vedomost_xlsx
 from services.reestr import max_reestr_seq, reestr_code
+from services.assignees import resolve_device_user_names
 from services.rks_mytrago_report import build_report_xlsx, fetch_report_rows, report_filename
 
 ADMIN_ROLES = ("администратор", "специалист")
@@ -185,6 +186,11 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
         "WHERE r.task_number = owntask.task_number "
         "ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1)"
     )
+    latest_device_sql = (
+        "(SELECT r.device_id FROM rks_mobile_reports r "
+        "WHERE r.task_number = owntask.task_number "
+        "ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1)"
+    )
     nedopusk_count_sql = (
         "(SELECT COUNT(*) FROM rks_mobile_reports r "
         "WHERE r.task_number = owntask.task_number AND r.result = 'недопуск')"
@@ -217,9 +223,17 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
             f"SELECT task_number FROM owntask{where_sql} ORDER BY id"), params)).all()]
         rows = (await sand_session.execute(text(
             f"SELECT *, {latest_done_sql} AS last_done_day, {latest_norm_sql} AS last_norm, "
+            f"{latest_device_sql} AS last_device_id, "
             f"{nedopusk_count_sql} AS nedopusk_count "
             f"FROM owntask{where_sql} {order_sql} LIMIT :limit OFFSET :offset"),
             {**params, "limit": page_size, "offset": (page - 1) * page_size})).mappings().all()
+        completed_device_ids = {
+            r["last_device_id"] for r in rows
+            if r["status"] in ("Выполнено", "Отправлено") and r.get("last_device_id")
+        }
+        device_user_names = await resolve_device_user_names(
+            sand_session, db_session, completed_device_ids
+        )
 
         row_tns = [r["task_number"] for r in rows]
         assignees_by_task: dict[str, list[str]] = {}
@@ -278,6 +292,12 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
         if not _task_visible(user, r):
             continue
         executor_list = assignees_by_task.get(r["task_number"]) or []
+        if r["status"] in ("Выполнено", "Отправлено"):
+            winner = device_user_names.get(r.get("last_device_id"))
+            if winner:
+                executor_list = [winner]
+            elif executor_list:
+                executor_list = executor_list[:1]
         executor = executor_list[0] if executor_list else None
         try:
             row_tags = json.loads(r["tag"]) if r["tag"] else []

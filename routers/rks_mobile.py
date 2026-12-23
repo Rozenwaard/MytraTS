@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from data.config import sand_session_factory
 from deps import get_current_user, require_auth
+from services.assignees import collapse_completed_assignees
 from services.rks import (ALCOR_TITLE, DICT_KINDS, PHOTOS_DIR, STATUS_ASSIGNED,
                           STATUS_CREATED, STATUS_DONE, STATUS_IN_WORK, STATUS_MP,
                           STATUS_SENT, resolve_short)
@@ -663,6 +664,14 @@ async def api_m_reports(request: Request, db_session: AsyncSession,
             await sand_session.execute(text(
                 "UPDATE rks_task SET status = :st WHERE task_number = :tn"),
                 {"st": new_task_status, "tn": task_number})
+
+        if report_status == "выполнено":
+            await collapse_completed_assignees(
+                sand_session,
+                task_number,
+                auth["user"]["full_name"],
+                "own" if own_task is not None else "rks",
+            )
 
         # Место ПУ, уточнённое исполнителем в отчёте, сразу становится актуальной
         # привязкой точки (даже если отчёт — недопуск; задание остаётся в работе).
