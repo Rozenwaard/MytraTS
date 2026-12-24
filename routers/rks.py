@@ -32,6 +32,7 @@ from services.rks_slots import (
 )
 from services.print_forms import build_registry_xlsx
 from services.reestr import max_reestr_seq, reestr_code
+from services.task_rollback import rollback_completed_task
 
 ADMIN_ROLES = ("администратор", "специалист")
 SCHEDULE_ROLES = ("администратор", "специалист")
@@ -390,6 +391,35 @@ async def api_rks_download_reestr(request: Request, db_session: AsyncSession,
     filename = f"Реестр_{reestr_number}.xlsx"
     return Response(content=output, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"})
+
+
+@post("/rks/execution/rollback", guards=[require_auth])
+async def api_rks_rollback(
+    request: Request, db_session: AsyncSession,
+    data: dict = Body(media_type=RequestEncodingType.JSON),
+) -> Response:
+    """Откат выполненного/отправленного РКС-задания в «Создано»."""
+    user = await get_current_user(request, db_session)
+    if not user:
+        raise NotAuthorizedException()
+    if user.effective_role not in ADMIN_ROLES:
+        return Response(content=json.dumps({"error": "Нет прав"}, ensure_ascii=False),
+                        media_type="application/json", status_code=403)
+    task_number = str(data.get("task_number") or "").strip()
+    if not task_number:
+        return Response(content=json.dumps({"error": "Не указан номер задания"}, ensure_ascii=False),
+                        media_type="application/json", status_code=400)
+    async with sand_session_factory() as sand_session:
+        try:
+            result = await rollback_completed_task(sand_session, "rks_task", task_number)
+        except LookupError as exc:
+            return Response(content=json.dumps({"error": str(exc)}, ensure_ascii=False),
+                            media_type="application/json", status_code=404)
+        except ValueError as exc:
+            return Response(content=json.dumps({"error": str(exc)}, ensure_ascii=False),
+                            media_type="application/json", status_code=409)
+    return Response(content=json.dumps(result, ensure_ascii=False),
+                    media_type="application/json")
 
 
 @get("/rks/tasks/{task_number:str}/report", guards=[require_auth])
@@ -1103,5 +1133,5 @@ rks_router = Router("/api", route_handlers=[
     api_rks_task_report, api_rks_task_report_get,
     api_rks_task_photos, api_rks_photo,
     api_rks_change_due_date, api_rks_object_points, api_rks_add_point,
-    api_rks_remove_control, api_rks_tag, api_rks_recall,
+    api_rks_remove_control, api_rks_tag, api_rks_recall, api_rks_rollback,
 ])

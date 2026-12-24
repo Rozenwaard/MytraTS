@@ -3,7 +3,7 @@
 	import { toStore, fromStore } from 'svelte/store';
 	import { queryClient } from '$lib/query';
 	import { latestPhotosByCaption } from '$lib/photo-gallery';
-	import { fetchOwnExecution as fetchRksExecution, updateOwnExecution as updateRksExecution, bulkAssignOwn as bulkAssign, createOwnReestr as createRksReestr, resetOwnReestr as resetRksReestr, changeOwnTaskReport as changeRksTaskReport, fetchOwnOptions as fetchRksOptions, fetchOwnObjectPoints as fetchObjectPoints, addOwnPoint as addPoint, removeOwnControl as removeControl, fetchOwnTaskReport as fetchRksTaskReport, fetchOwnTaskPhotos as fetchRksTaskPhotos, fetchOwnTags, addOwnTag, tagOwnTasks, recallOwnTasks, reassignOwnTasks, ownReport25Url, type OwnTask as RksTask, type OwnOptions as RksOptions, type OwnObjectPoint as ObjectPoint, type OwnTaskReport as RksTaskReport, type OwnTaskPhoto as RksTaskPhoto } from '$lib/api/owntask';
+	import { fetchOwnExecution as fetchRksExecution, updateOwnExecution as updateRksExecution, bulkAssignOwn as bulkAssign, createOwnReestr as createRksReestr, resetOwnReestr as resetRksReestr, changeOwnTaskReport as changeRksTaskReport, fetchOwnOptions as fetchRksOptions, fetchOwnObjectPoints as fetchObjectPoints, addOwnPoint as addPoint, removeOwnControl as removeControl, fetchOwnTaskReport as fetchRksTaskReport, fetchOwnTaskPhotos as fetchRksTaskPhotos, fetchOwnTags, addOwnTag, tagOwnTasks, recallOwnTasks, rollbackOwnTask, reassignOwnTasks, ownReport25Url, type OwnTask as RksTask, type OwnOptions as RksOptions, type OwnObjectPoint as ObjectPoint, type OwnTaskReport as RksTaskReport, type OwnTaskPhoto as RksTaskPhoto } from '$lib/api/owntask';
 	import { assignmentLabel } from '$lib/api/rks';
 	import {
 		Table,
@@ -209,6 +209,7 @@
 	let tagBusy = $state(false);
 	let tagLoading = $state(false);
 	let recallBusy = $state(false);
+	let rollbackBusy = $state<string | null>(null);
 	let reassignOpen = $state(false);
 	let reassignDept = $state('');
 	let reassignBusy = $state(false);
@@ -773,6 +774,25 @@
 		return v == null ? '' : String(v);
 	}
 
+	async function rollbackTask(row: RksTask) {
+		const taskNumber = row.task_number ?? '';
+		if (!taskNumber || rollbackBusy) return;
+		if (!confirm(`Откатить задание ${taskNumber} в «Создано»?\n\nОтчёт, все фото и назначения будут удалены.`)) return;
+		rollbackBusy = taskNumber;
+		try {
+			const res = await rollbackOwnTask(taskNumber);
+			toast(`Задание ${taskNumber} откатано в «Создано». Удалено фото: ${res.photos_deleted}`);
+			selected = new Set([...selected].filter((id) => id !== taskNumber));
+			await queryClient.invalidateQueries({ queryKey: ['owntask-execution'] });
+			await queryClient.invalidateQueries({ queryKey: ['own-reestr-list'] });
+			await queryClient.invalidateQueries({ queryKey: ['reestr-rows'] });
+		} catch (e) {
+			toast(e instanceof Error ? e.message : 'Ошибка отката задания');
+		} finally {
+			rollbackBusy = null;
+		}
+	}
+
 	async function resetReestr(row: RksTask) {
 		try {
 			await resetRksReestr([row.task_number ?? '']);
@@ -1201,6 +1221,17 @@
 										{/each}
 									</div>
 									<div class="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
+										{#if isAdminOrSpecialist && ['Выполнено', 'Отправлено'].includes(row.status ?? '')}
+											<Button
+												size="sm"
+												variant="destructive"
+												disabled={rollbackBusy === row.task_number}
+												onclick={() => rollbackTask(row)}
+											>
+												<RotateCcw class="size-4" />
+												{rollbackBusy === row.task_number ? 'Откат…' : 'Откатить в «Создано»'}
+											</Button>
+										{/if}
 										{#if row.reestr_number && row.reestr_number !== 'Отклонён'}
 											<Button size="sm" variant="destructive" onclick={() => resetReestr(row)}>
 												<Trash2 class="size-4" />

@@ -406,6 +406,26 @@ export async function tagRksTasks(taskNumbers: string[], tag: string): Promise<{
 	return res.json();
 }
 
+export async function rollbackRksTask(taskNumber: string): Promise<{
+	success: boolean;
+	status: string;
+	reports_deleted: number;
+	photos_deleted: number;
+	files_deleted: number;
+}> {
+	const res = await fetch('/api/rks/execution/rollback', {
+		method: 'POST',
+		credentials: 'include',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ task_number: taskNumber })
+	});
+	if (!res.ok) {
+		const body = (await res.json().catch(() => ({}))) as { error?: string };
+		throw new Error(body.error ?? 'Ошибка отката задания');
+	}
+	return res.json();
+}
+
 export async function recallRksTasks(taskNumbers: string[]): Promise<{ success: boolean; updated: number }> {
 	const res = await fetch('/api/rks/recall', {
 		method: 'POST',

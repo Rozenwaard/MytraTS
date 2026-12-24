@@ -29,6 +29,9 @@ const cameraKt = read('frontend-svelte/android/app/src/main/java/ru/mytra/rks/Ca
 const photoGallery = read('frontend-svelte/src/lib/photo-gallery.ts');
 const rksExecution = read('frontend-svelte/src/routes/(app)/rks/execution/+page.svelte');
 const ownExecution = read('frontend-svelte/src/lib/components/owntask/execution.svelte');
+const rollbackService = read('services/task_rollback.py');
+const rksRouter = read('routers/rks.py');
+const ownRouter = read('routers/owntask.py');
 
 check(
 	'Фото в APK: нативный multipart через CapacitorHttp',
@@ -320,6 +323,17 @@ check(
 		reportPage.includes('visiblePhotos.length') &&
 		reportPage.includes('photoSrc[visiblePhotos[photoIndex].id]'),
 	'галереи должны показывать только последний кадр каждого слота и использовать его в просмотрщике'
+);
+check(
+	'Откат выполненного/отправленного задания в Создано с очисткой отчёта и фото',
+	rollbackService.includes("DELETE FROM rks_mobile_reports") &&
+		rollbackService.includes("DELETE FROM rks_mobile_photos") &&
+		rollbackService.includes("status = 'Создано'") &&
+		rksRouter.includes('/rks/execution/rollback') &&
+		ownRouter.includes('/owntask/execution/rollback') &&
+		rksExecution.includes('rollbackRksTask') &&
+		ownExecution.includes('rollbackOwnTask'),
+	'сервер и обе админки должны поддерживать откат задания в Создано'
 );
 check(
 	'Камера: auto_exp25_fast — 25 мс, авто-ISO, ROI-триггер и post-check',

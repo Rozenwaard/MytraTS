@@ -24,6 +24,7 @@ from services.print_forms import build_registry_xlsx, build_vedomost_xlsx
 from services.reestr import max_reestr_seq, reestr_code
 from services.assignees import resolve_device_user_names
 from services.rks_mytrago_report import build_report_xlsx, fetch_report_rows, report_filename
+from services.task_rollback import rollback_completed_task
 
 ADMIN_ROLES = ("администратор", "специалист")
 WORKER_DEPTS = ("Всеволожское отделение", "Сертоловское отделение")
@@ -674,6 +675,36 @@ async def api_own_tag_tasks(request: Request, db_session: AsyncSession,
                     media_type="application/json")
 
 
+@post("/owntask/execution/rollback", guards=[require_auth])
+async def api_own_rollback(
+    request: Request, db_session: AsyncSession,
+    data: dict = Body(media_type=RequestEncodingType.JSON),
+) -> Response:
+    """Откат выполненного/отправленного MytraGo-задания в «Создано»."""
+    user = await get_current_user(request, db_session)
+    if not user:
+        raise NotAuthorizedException()
+    if user.effective_role not in ADMIN_ROLES:
+        return Response(content=json.dumps({"error": "Нет прав"}, ensure_ascii=False),
+                        media_type="application/json", status_code=403)
+    task_number = str(data.get("task_number") or "").strip()
+    if not task_number:
+        return Response(content=json.dumps({"error": "Не указан номер задания"}, ensure_ascii=False),
+                        media_type="application/json", status_code=400)
+    async with sand_session_factory() as sand_session:
+        await _ensure_own_assignees(sand_session)
+        try:
+            result = await rollback_completed_task(sand_session, "owntask", task_number)
+        except LookupError as exc:
+            return Response(content=json.dumps({"error": str(exc)}, ensure_ascii=False),
+                            media_type="application/json", status_code=404)
+        except ValueError as exc:
+            return Response(content=json.dumps({"error": str(exc)}, ensure_ascii=False),
+                            media_type="application/json", status_code=409)
+    return Response(content=json.dumps(result, ensure_ascii=False),
+                    media_type="application/json")
+
+
 @post("/owntask/execution/recall", guards=[require_auth])
 async def api_own_recall(request: Request, db_session: AsyncSession,
                          data: dict = Body(media_type=RequestEncodingType.JSON)) -> Response:
@@ -937,7 +968,7 @@ async def api_inbound_sync(request: Request, db_session: AsyncSession) -> Respon
 own_task_router = Router("/api", route_handlers=[
     api_own_execution, api_own_report_25, api_own_reestr_list, api_own_download_reestr, api_own_vedomost,
     api_own_options, api_own_update, api_own_bulk_assign,
-    api_own_tags, api_own_add_tag, api_own_tag_tasks, api_own_recall,
+    api_own_tags, api_own_add_tag, api_own_tag_tasks, api_own_recall, api_own_rollback,
     api_own_reassign, api_own_reestr, api_own_reestr_reset,
     api_inbound_status, api_inbound_options, api_inbound_upload, api_inbound_import, api_inbound_sync,
 ])

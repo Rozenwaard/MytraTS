@@ -3,7 +3,7 @@
 	import { toStore, fromStore } from 'svelte/store';
 	import { queryClient } from '$lib/query';
 	import { latestPhotosByCaption } from '$lib/photo-gallery';
-	import { fetchRksExecution, updateRksExecution, bulkAssign, createRksReestr, resetRksReestr, tagRksTasks, recallRksTasks, fetchRksTags, changeRksTaskReport, fetchRksOptions, fetchObjectPoints, addPoint, removeControl, assignmentLabel, fetchRksTaskReport, fetchRksTaskPhotos, rksExportUrl, rksReadingsUrl, fetchRksTimeSlots, setRksTime, fetchRksExecutorShortlist, saveRksExecutorShortlist, type RksTask, type RksOptions, type ObjectPoint, type RksTaskReport, type RksTaskPhoto, type RksTimeSlot } from '$lib/api/rks';
+	import { fetchRksExecution, updateRksExecution, bulkAssign, createRksReestr, resetRksReestr, rollbackRksTask, tagRksTasks, recallRksTasks, fetchRksTags, changeRksTaskReport, fetchRksOptions, fetchObjectPoints, addPoint, removeControl, assignmentLabel, fetchRksTaskReport, fetchRksTaskPhotos, rksExportUrl, rksReadingsUrl, fetchRksTimeSlots, setRksTime, fetchRksExecutorShortlist, saveRksExecutorShortlist, type RksTask, type RksOptions, type ObjectPoint, type RksTaskReport, type RksTaskPhoto, type RksTimeSlot } from '$lib/api/rks';
 	import {
 		Table,
 		TableBody,
@@ -29,6 +29,7 @@
 	import Search from '@lucide/svelte/icons/search';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Ban from '@lucide/svelte/icons/ban';
+	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 	import FileText from '@lucide/svelte/icons/file-text';
 	import Images from '@lucide/svelte/icons/images';
 	import X from '@lucide/svelte/icons/x';
@@ -168,6 +169,7 @@
 	let tagBusy = $state(false);
 	let tagLoading = $state(false);
 	let recallBusy = $state(false);
+	let rollbackBusy = $state<string | null>(null);
 	let timeOpen = $state(false);
 	let timeTask = $state<RksTask | null>(null);
 	let timeDate = $state('');
@@ -903,6 +905,25 @@
 		}
 	}
 
+	async function rollbackTask(row: RksTask) {
+		const taskNumber = row.task_number ?? '';
+		if (!taskNumber || rollbackBusy) return;
+		if (!confirm(`Откатить задание ${taskNumber} в «Создано»?\n\nОтчёт, все фото и назначения будут удалены.`)) return;
+		rollbackBusy = taskNumber;
+		try {
+			const res = await rollbackRksTask(taskNumber);
+			toast(`Задание ${taskNumber} откатано в «Создано». Удалено фото: ${res.photos_deleted}`);
+			selected = new Set([...selected].filter((id) => id !== taskNumber));
+			await queryClient.invalidateQueries({ queryKey: ['rks-execution'] });
+			await queryClient.invalidateQueries({ queryKey: ['rks-reestr-list'] });
+			await queryClient.invalidateQueries({ queryKey: ['reestr-rows'] });
+		} catch (e) {
+			toast(e instanceof Error ? e.message : 'Ошибка отката задания');
+		} finally {
+			rollbackBusy = null;
+		}
+	}
+
 	async function changeReport(row: RksTask) {
 		const value = reportChoice[row.task_number ?? ''] ?? '';
 		if (!value) return;
@@ -1305,6 +1326,17 @@
 										{/each}
 									</div>
 									<div class="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
+										{#if isTimeEditor && ['Выполнено', 'Отправлено'].includes(row.status ?? '')}
+											<Button
+												size="sm"
+												variant="destructive"
+												disabled={rollbackBusy === row.task_number}
+												onclick={(e) => { e.stopPropagation(); rollbackTask(row); }}
+											>
+												<RotateCcw class="size-4" />
+												{rollbackBusy === row.task_number ? 'Откат…' : 'Откатить в «Создано»'}
+											</Button>
+										{/if}
 										{#if !isRksExternal && row.reestr_number && row.reestr_number !== 'Отклонён'}
 											<Button size="sm" variant="destructive" onclick={() => resetReestr(row)}>
 												<Trash2 class="size-4" />
