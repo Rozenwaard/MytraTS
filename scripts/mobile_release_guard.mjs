@@ -291,10 +291,16 @@ check(
 
 check(
 	'Объект не найден закрывает задание как выполненное',
-	newCard.includes("const closesAsDone = outcome === 'ready' || (isImpossible && !present)") &&
+	newCard.includes("const closesAsDone = outcome === 'ready' || (isImpossible && (!present || highPu))") &&
 		newCard.includes("if (closesAsDone) addDoneTask") &&
 		oldCard.includes("if (report.object_present === 'нет') return 'успешно'"),
-	'«Объект отсутствует» должен иметь status=выполнено/result=успешно, остальные недопуски — в работе'
+	'«Объект отсутствует» и «ПУ на высоте» должны иметь status=выполнено/result=успешно, остальные недопуски — в работе'
+);
+check(
+	'Сезонное использование в диалоге — без фиолетовой заливки и кнопки Готово',
+	newCard.includes("seasonal ? 'border-red-300 bg-red-50 text-slate-900'") &&
+		!newCard.includes('{#if isFl && seasonal}'),
+	'сезонный бар должен выглядеть и закрываться как остальные причины диалога'
 );
 check(
 	'Нижний таббар: без дублирующего env(safe-area)',

@@ -934,6 +934,8 @@
 			await takeTagPhoto('Сезонное использование');
 		}
 		if (!photosByTag['Сезонное использование']) seasonal = false;
+		// Как и остальные причины диалога, сезон закрывает его после выбора.
+		if (seasonal) offDialog = false;
 		saveProgress();
 	}
 
@@ -1561,9 +1563,9 @@
 		];
 		const isSeasonal = outcome === 'seasonal';
 		const isImpossible = outcome === 'impossible';
-		// «Объект не найден» закрывает задание как выполненное, несмотря на
-		// то, что осмотр невозможен. Остальные причины недопуска остаются в работе.
-		const closesAsDone = outcome === 'ready' || (isImpossible && !present);
+		// «Объект не найден» и «ПУ на высоте» закрывают задание как выполненное,
+		// несмотря на то, что осмотр невозможен. Остальные причины недопуска остаются в работе.
+		const closesAsDone = outcome === 'ready' || (isImpossible && (!present || highPu));
 		const accountDone = outcome === 'ready' && accountOutcome !== 'none';
 		const reportReasons = reasons.filter((r) => r !== 'Сезонное использование');
 		const payload = {
@@ -2276,17 +2278,14 @@
 					</span>
 				</button>
 				{#if isFl}
-					<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {seasonal ? 'border-violet-300 bg-violet-50 text-slate-900' : ''}" onclick={() => void setSeasonal(!seasonal)} aria-pressed={seasonal}>
+					<button class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm {seasonal ? 'border-red-300 bg-red-50 text-slate-900' : ''}" onclick={() => void setSeasonal(!seasonal)} aria-pressed={seasonal}>
 						<span>Сезонное использование</span>
-						<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {seasonal ? 'bg-violet-600' : 'bg-slate-300'}">
+						<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full {seasonal ? 'bg-[#85956e]' : 'bg-slate-300'}">
 							<span class="inline-block size-4 rounded-full bg-white shadow {seasonal ? 'translate-x-4' : 'translate-x-0.5'}"></span>
 						</span>
 					</button>
 				{/if}
 			</div>
-			{#if isFl && seasonal}
-				<button class="mt-3 w-full rounded-lg border border-violet-300 bg-violet-50 px-3 py-3 text-base font-semibold text-slate-900" onclick={() => { offDialog = false; saveProgress(); }}>Готово</button>
-			{/if}
 			<button class="mt-3 w-full rounded-lg border px-3 py-3 text-base" onclick={closeDialog}>Отмена</button>
 		</div>
 	</div>
