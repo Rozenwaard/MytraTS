@@ -346,7 +346,7 @@
 
 <div
 	class="list-screen p-4"
-	style="padding-bottom: calc(7rem + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));"
+	style="padding-bottom: calc(7rem + var(--safe-area-inset-bottom, 0px));"
 >
 	<div class="mb-4 flex items-center justify-between">
 		<h1 class="text-lg font-semibold">
@@ -612,7 +612,7 @@
 
 	<nav
 		class="fixed inset-x-0 bottom-0 z-30 border-t bg-background shadow-[0_-4px_16px_rgba(0,0,0,0.06)]"
-		style="padding-bottom: calc(0.5rem + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));"
+		style="padding-bottom: calc(0.5rem + var(--safe-area-inset-bottom, 0px));"
 		aria-label="Нижнее меню"
 	>
 		<div class="mx-auto grid max-w-md grid-cols-3 gap-1 px-2 pt-1.5">

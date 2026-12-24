@@ -16,7 +16,11 @@ const config = {
 	plugins: {
 		CapacitorGeolocation: {},
 		CapacitorCamera: {},
-		CapacitorPreferences: {}
+		CapacitorPreferences: {},
+		// Safe-area отдаём в WebView только через CSS-переменную Capacitor.
+		// Fallback env(safe-area-inset-bottom) на части Android-устройств дублирует
+		// системный отступ и поднимает нижний таббар слишком высоко.
+		SystemBars: { insetsHandling: 'css' }
 	}
 };
 

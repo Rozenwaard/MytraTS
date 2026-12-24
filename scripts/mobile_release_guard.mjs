@@ -297,6 +297,12 @@ check(
 	'«Объект отсутствует» должен иметь status=выполнено/result=успешно, остальные недопуски — в работе'
 );
 check(
+	'Нижний таббар: без дублирующего env(safe-area)',
+	tasksPage.includes('padding-bottom: calc(0.5rem + var(--safe-area-inset-bottom, 0px))') &&
+		!tasksPage.includes('env(safe-area-inset-bottom'),
+	'таббар должен использовать только CSS-переменную Capacitor, иначе на Android 10 отступ удваивается'
+);
+check(
 	'Камера: ожидание 2.4 с, серия 3 кадров и выбор по резкости',
 	cameraKt.includes('captureWaitMs = 2400L') &&
 		cameraKt.includes('captureFrames = 3') &&

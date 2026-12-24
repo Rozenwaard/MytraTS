@@ -366,8 +366,11 @@ SELECT id, caption, photo_type, path FROM rks_mobile_photos WHERE task_number = 
   `gradlew assembleDebug` (JAVA_HOME = jdk21).
 - APK называем с числовым префиксом: `00-…`, `01-…`, … (debug-сборки в Downloads).
 - **У прод-APK своя нумерация версий.** Prod-сборки нумеруются отдельно от локальных
-  debug-индексов (сейчас прод = 66; локальные/эмуляторные — 110). Перед сборкой прода
+  debug-индексов (сейчас прод = 67; локальные/эмуляторные — 110). Перед сборкой прода
   в `build.gradle` выставляем нужный прод-индекс, после — возвращаем локальный.
+- **Safe-area нижнего таббара:** используем только CSS-переменную Capacitor
+  `--safe-area-inset-bottom`; fallback `env(safe-area-inset-bottom)` на Android 10/Blackview
+  дублировал системный отступ. `SystemBars.insetsHandling = css` (единый источник).
 - **Прогрев камеры (важно!):** перед первым вызовом камеры делаем `warmPosition()` +
   `CameraStream.prewarm()` (см. `startCheck`/`onMount` в карточке задания). Без прогрева
   первый `CameraStream.start()` заметно долгий (поднимается CameraX и превью). Prewarm
