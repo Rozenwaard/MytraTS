@@ -4,15 +4,15 @@
 
 ## Что делает
 
-Для каждого объекта/сценария доступны auto-режимы 1.7:
+Для каждого объекта/сценария доступны auto-режимы 1.8:
 
-- `auto_peak100` — continuous AF, preview-порог 100, 2 подтверждения, ожидание 800 мс, soft-таймаут 2.5 с + peak-fallback 600 мс;
-- `auto_peak100_lock` — то же, но фокус по центру с `disableAutoCancel`; результат `isFocusSuccessful` пишется в meta;
-- `auto_peak150` — порог 150, 3 подтверждения, ожидание 1200 мс, таймаут 3.5 с + peak-fallback;
-- `auto_peak100_torch` — порог 100 + вспышка при среднем Y < 65, ожидание 350 мс после включения, AE-компенсация −1;
-- `auto_exposure25` — порог 100 + ручная экспозиция 25 мс и ISO 1600 (`AE_MODE_OFF`) для проверки совета про выдержку.
+- `auto_exp25_iso` — выдержка 25 мс + авто-ISO по средней яркости, preview-порог 100, peak-fallback;
+- `auto_exp25_torch` — то же + вспышка при среднем Y < 65, ожидание 350 мс после включения;
+- `auto_peak150` — контрольный quality-режим: порог 150, 3 подтверждения, ожидание 1200 мс, таймаут 3.5 с + peak-fallback;
+- `auto_peak100` — контрольный базовый continuous AF, порог 100;
+- `auto_peak100_torch` — контрольный auto-режим с вспышкой (автоэкспозиция, AE −1, ожидание 350 мс).
 
-Peak-fallback: если после soft-таймаута порог не достигнут, снимок делается не сразу, а когда score снова достигает `0.85 * maxSeen`; если за 600 мс этого не произошло — жёсткий timeout. В meta пишутся `peakMaxScore`, `peakMaxAtMs`, `focusResult`, `torchEnabledAtMs`, `exposureCapNs`. Финальный post-check остаётся независимым: минимум 200; дополнительно пишутся `std`, `scorePerStd`, `scorePerStd2`.
+Peak-fallback: если после soft-таймаута порог не достигнут, снимок делается не сразу, а когда score снова достигает `0.85 * maxSeen`; если за 600 мс этого не произошло — жёсткий timeout. В meta пишутся `peakMaxScore`, `peakMaxAtMs`, `torchEnabledAtMs`, `exposureCapNs`, `isoMin`, `isoMax`, `isoFinal`, `isoAdjustments`, `isoSamples`. Авто-ISO: при 25 мс ISO меняется шагом ×1.5 при meanY < 55 и ×0.7 при meanY > 170, с шагом 250 мс. Финальный post-check остаётся независимым: минимум 200; дополнительно пишутся `std`, `scorePerStd`, `scorePerStd2`.
 
 В auto-режиме анализируется только `Y`-плоскость `ImageAnalysis`, центральная ROI 300×300.
 «2–3 кадра» в подписи — это **подтверждающие кадры анализа**, а не отдельные снимки. Финальный `ImageCapture` всегда один.

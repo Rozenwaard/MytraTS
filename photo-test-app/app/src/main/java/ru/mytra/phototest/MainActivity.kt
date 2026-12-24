@@ -13,6 +13,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureRequest
 import android.os.Build
@@ -35,6 +36,7 @@ import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.camera2.interop.Camera2CameraControl
+import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.camera2.interop.CaptureRequestOptions
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
@@ -100,6 +102,13 @@ class MainActivity : AppCompatActivity() {
     private var autoTorchSettleMs = 350L
     private var autoExposureCapNs = 0L
     private var autoExposureIso = 0
+    private var autoDynamicIso = false
+    private var autoIsoMin = 100
+    private var autoIsoMax = 6400
+    private var autoIso = 1600
+    private var autoIsoLastAdjustAt = 0L
+    private var autoIsoAdjustments = 0
+    private var autoIsoSamples = JSONArray()
     private var autoAnalysisWidth = 0
     private var autoAnalysisHeight = 0
     private var autoMaxScore = 0.0
@@ -223,8 +232,8 @@ class MainActivity : AppCompatActivity() {
         content.addView(title)
 
         val hint = TextView(this)
-        hint.text = "Отдельный полигон 1.7: пороги 100/150, peak-fallback, центральный фокус-лок " +
-            "и проверка вспышки. Один финальный кадр + post-check. Объект — в белый квадрат."
+        hint.text = "Отдельный полигон 1.8: выдержка 25 мс + авто-ISO, вспышка и контрольные " +
+            "peak-режимы. Один финальный кадр + post-check. Объект — в белый квадрат."
         hint.textSize = 14f
         hint.setTextColor(Color.parseColor("#6B7280"))
         val hintLp = LinearLayout.LayoutParams(
@@ -278,11 +287,11 @@ class MainActivity : AppCompatActivity() {
         content.addView(motionCheck)
 
         val modes = listOf(
-            Triple("auto_peak100", "AUTO: peak 100 — continuous AF", "#85956e"),
-            Triple("auto_peak100_lock", "AUTO: peak 100 — центр AF lock", "#4F6D5A"),
+            Triple("auto_exp25_iso", "AUTO: 25 мс + авто-ISO", "#85956e"),
+            Triple("auto_exp25_torch", "AUTO: 25 мс + авто-ISO + вспышка", "#4F6D5A"),
             Triple("auto_peak150", "AUTO: peak 150 — strict 3 кадра", "#4F6D5A"),
-            Triple("auto_peak100_torch", "AUTO: peak 100 — вспышка +65", "#4F6D5A"),
-            Triple("auto_exposure25", "AUTO: peak 100 — выдержка ≤25 мс", "#4F6D5A")
+            Triple("auto_peak100", "AUTO: peak 100 — continuous AF", "#4F6D5A"),
+            Triple("auto_peak100_torch", "AUTO: peak 100 — вспышка +65", "#4F6D5A")
         )
         for ((mode, titleText, color) in modes) {
             val b = Button(this)
@@ -451,28 +460,36 @@ class MainActivity : AppCompatActivity() {
         val torchMeanThreshold: Double = 65.0,
         val torchSettleMs: Long = 350L,
         val exposureCapNs: Long = 0L,
-        val exposureIso: Int = 0
+        val exposureIso: Int = 0,
+        val dynamicIso: Boolean = false
     )
 
     private fun isAutoMode(mode: String): Boolean = mode.startsWith("auto")
 
     private fun autoConfigFor(mode: String): AutoConfig = when (mode) {
-        "auto_peak100" -> AutoConfig(100.0, 2, 2500L, 800L)
-        "auto_peak100_lock" -> AutoConfig(
-            100.0, 2, 2500L, 800L, centerFocus = true, centerLock = true
+        "auto_exp25_iso" -> AutoConfig(
+            100.0, 2, 2500L, 800L,
+            exposureCapNs = 25_000_000L,
+            exposureIso = 1600,
+            dynamicIso = true
+        )
+        "auto_exp25_torch" -> AutoConfig(
+            100.0, 2, 2500L, 800L,
+            autoTorch = true,
+            torchMeanThreshold = 65.0,
+            torchSettleMs = 350L,
+            exposureCapNs = 25_000_000L,
+            exposureIso = 1600,
+            dynamicIso = true
         )
         "auto_peak150" -> AutoConfig(150.0, 3, 3500L, 1200L)
+        "auto_peak100" -> AutoConfig(100.0, 2, 2500L, 800L)
         "auto_peak100_torch" -> AutoConfig(
             100.0, 2, 2500L, 800L,
             autoTorch = true,
             torchAeCompensation = -1,
             torchMeanThreshold = 65.0,
             torchSettleMs = 350L
-        )
-        "auto_exposure25" -> AutoConfig(
-            100.0, 2, 2500L, 800L,
-            exposureCapNs = 25_000_000L,
-            exposureIso = 1600
         )
         else -> AutoConfig(100.0, 2, 2500L, 800L)
     }
@@ -494,6 +511,27 @@ class MainActivity : AppCompatActivity() {
         autoTorchSettleMs = cfg.torchSettleMs
         autoExposureCapNs = cfg.exposureCapNs
         autoExposureIso = cfg.exposureIso
+        autoDynamicIso = cfg.dynamicIso
+        autoIsoLastAdjustAt = 0L
+        autoIsoAdjustments = 0
+        autoIsoSamples = JSONArray()
+        autoIsoMin = 100
+        autoIsoMax = 6400
+        autoIso = cfg.exposureIso
+        if (autoExposureCapNs > 0) {
+            try {
+                val info = Camera2CameraInfo.from(camera!!.cameraInfo)
+                val range = info.getCameraCharacteristic(
+                    CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE
+                )
+                if (range != null) {
+                    autoIsoMin = range.lower
+                    autoIsoMax = range.upper
+                }
+            } catch (_: Exception) {
+            }
+            autoIso = autoIso.coerceIn(autoIsoMin, autoIsoMax)
+        }
         autoMaxScore = 0.0
         autoMaxAtMs = 0L
         autoFallbackActive = false
@@ -534,7 +572,7 @@ class MainActivity : AppCompatActivity() {
         resetCamera2Options()
         if (autoExposureCapNs > 0) {
             enableContinuousAf()
-            applyManualExposure(autoExposureCapNs, autoExposureIso)
+            applyManualExposure(autoExposureCapNs, autoIso)
         } else if (autoCenterLock) {
             focusCenter(lock = true, logResult = true)
         } else if (autoCenterFocus) {
@@ -683,6 +721,12 @@ class MainActivity : AppCompatActivity() {
                 put("torchEnabledAtMs", if (autoTorchEnabledAt > 0L) autoTorchEnabledAt - autoStartedAt else 0L)
                 put("exposureCapNs", autoExposureCapNs)
                 put("exposureIso", autoExposureIso)
+                put("dynamicIso", autoDynamicIso)
+                put("isoMin", autoIsoMin)
+                put("isoMax", autoIsoMax)
+                put("isoFinal", autoIso)
+                put("isoAdjustments", autoIsoAdjustments)
+                put("isoSamples", autoIsoSamples)
                 put("motionGateEnabled", motionGateEnabled)
                 put("motionAvailable", motionAvailable)
                 put("motionActiveAtTrigger", motionActive)
@@ -750,6 +794,7 @@ class MainActivity : AppCompatActivity() {
                     put("moving", motionActive)
                 })
             }
+            maybeAdjustIso(mean, elapsed)
             if (autoUseTorch && !autoTorchOn && mean < autoTorchMeanThreshold) {
                 enableAutoTorch()
             }
@@ -874,6 +919,28 @@ class MainActivity : AppCompatActivity() {
             Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(options)
         } catch (_: Exception) {
         }
+    }
+
+    private fun maybeAdjustIso(mean: Double, elapsed: Long) {
+        if (!autoDynamicIso || autoExposureCapNs <= 0L) return
+        if (elapsed < 250L || elapsed - autoIsoLastAdjustAt < 250L) return
+        autoIsoLastAdjustAt = elapsed
+        val next = when {
+            mean < 55.0 -> (autoIso * 1.5).toInt()
+            mean > 170.0 -> (autoIso * 0.7).toInt()
+            else -> autoIso
+        }.coerceIn(autoIsoMin, autoIsoMax)
+        if (next == autoIso) return
+        autoIso = next
+        autoIsoAdjustments++
+        if (autoIsoSamples.length() < 100) {
+            autoIsoSamples.put(JSONObject().apply {
+                put("atMs", elapsed)
+                put("meanY", mean)
+                put("iso", next)
+            })
+        }
+        runOnUiThread { applyManualExposure(autoExposureCapNs, autoIso) }
     }
 
     private fun startMotionSensors() {

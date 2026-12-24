@@ -9,8 +9,8 @@ android {
         applicationId 'ru.mytra.phototest'
         minSdk 24
         targetSdk 36
-        versionCode 8
-        versionName '1.7-auto'
+        versionCode 9
+        versionName '1.8-auto'
     }
 
     compileOptions {
