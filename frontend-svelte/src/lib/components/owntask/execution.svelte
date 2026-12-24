@@ -777,11 +777,11 @@
 	async function rollbackTask(row: RksTask) {
 		const taskNumber = row.task_number ?? '';
 		if (!taskNumber || rollbackBusy) return;
-		if (!confirm(`Откатить задание ${taskNumber} в «Создано»?\n\nОтчёт, все фото и назначения будут удалены.`)) return;
+		if (!confirm(`Отменить задание ${taskNumber} и вернуть в «Создано»?\n\nОтчёт, все фото и назначения будут удалены.`)) return;
 		rollbackBusy = taskNumber;
 		try {
 			const res = await rollbackOwnTask(taskNumber);
-			toast(`Задание ${taskNumber} откатано в «Создано». Удалено фото: ${res.photos_deleted}`);
+			toast(`Задание ${taskNumber} отменено и возвращено в «Создано». Удалено фото: ${res.photos_deleted}`);
 			selected = new Set([...selected].filter((id) => id !== taskNumber));
 			await queryClient.invalidateQueries({ queryKey: ['owntask-execution'] });
 			await queryClient.invalidateQueries({ queryKey: ['own-reestr-list'] });
@@ -1221,7 +1221,7 @@
 										{/each}
 									</div>
 									<div class="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
-										{#if isAdminOrSpecialist && ['Выполнено', 'Отправлено'].includes(row.status ?? '')}
+										{#if ['Выполнено', 'Отправлено'].includes(row.status ?? '')}
 											<Button
 												size="sm"
 												variant="destructive"
@@ -1229,7 +1229,7 @@
 												onclick={() => rollbackTask(row)}
 											>
 												<RotateCcw class="size-4" />
-												{rollbackBusy === row.task_number ? 'Откат…' : 'Откатить в «Создано»'}
+												{rollbackBusy === row.task_number ? 'Отмена…' : 'Отменить'}
 											</Button>
 										{/if}
 										{#if row.reestr_number && row.reestr_number !== 'Отклонён'}

@@ -681,18 +681,15 @@ async def api_own_rollback(
     data: dict = Body(media_type=RequestEncodingType.JSON),
 ) -> Response:
     """Откат выполненного/отправленного MytraGo-задания в «Создано»."""
-    user = await get_current_user(request, db_session)
-    if not user:
-        raise NotAuthorizedException()
-    if user.effective_role not in ADMIN_ROLES:
-        return Response(content=json.dumps({"error": "Нет прав"}, ensure_ascii=False),
-                        media_type="application/json", status_code=403)
+    user = await _require_admin(request, db_session)
     task_number = str(data.get("task_number") or "").strip()
     if not task_number:
         return Response(content=json.dumps({"error": "Не указан номер задания"}, ensure_ascii=False),
                         media_type="application/json", status_code=400)
     async with sand_session_factory() as sand_session:
         await _ensure_own_assignees(sand_session)
+        if await _visible_numbers(sand_session, user, [task_number]) != [task_number]:
+            raise NotAuthorizedException()
         try:
             result = await rollback_completed_task(sand_session, "owntask", task_number)
         except LookupError as exc:

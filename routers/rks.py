@@ -399,17 +399,15 @@ async def api_rks_rollback(
     data: dict = Body(media_type=RequestEncodingType.JSON),
 ) -> Response:
     """Откат выполненного/отправленного РКС-задания в «Создано»."""
-    user = await get_current_user(request, db_session)
-    if not user:
-        raise NotAuthorizedException()
-    if user.effective_role not in ADMIN_ROLES:
-        return Response(content=json.dumps({"error": "Нет прав"}, ensure_ascii=False),
-                        media_type="application/json", status_code=403)
+    user = await _require_rks_viewer(request, db_session)
     task_number = str(data.get("task_number") or "").strip()
     if not task_number:
         return Response(content=json.dumps({"error": "Не указан номер задания"}, ensure_ascii=False),
                         media_type="application/json", status_code=400)
     async with sand_session_factory() as sand_session:
+        if not await _external_rks_task_allowed(user, task_number, sand_session):
+            return Response(content=json.dumps({"error": "Задание не найдено"}, ensure_ascii=False),
+                            media_type="application/json", status_code=404)
         try:
             result = await rollback_completed_task(sand_session, "rks_task", task_number)
         except LookupError as exc:
