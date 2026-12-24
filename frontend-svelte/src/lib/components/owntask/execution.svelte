@@ -2,6 +2,7 @@
 	import { createQuery } from '@tanstack/svelte-query';
 	import { toStore, fromStore } from 'svelte/store';
 	import { queryClient } from '$lib/query';
+	import { latestPhotosByCaption } from '$lib/photo-gallery';
 	import { fetchOwnExecution as fetchRksExecution, updateOwnExecution as updateRksExecution, bulkAssignOwn as bulkAssign, createOwnReestr as createRksReestr, resetOwnReestr as resetRksReestr, changeOwnTaskReport as changeRksTaskReport, fetchOwnOptions as fetchRksOptions, fetchOwnObjectPoints as fetchObjectPoints, addOwnPoint as addPoint, removeOwnControl as removeControl, fetchOwnTaskReport as fetchRksTaskReport, fetchOwnTaskPhotos as fetchRksTaskPhotos, fetchOwnTags, addOwnTag, tagOwnTasks, recallOwnTasks, reassignOwnTasks, ownReport25Url, type OwnTask as RksTask, type OwnOptions as RksOptions, type OwnObjectPoint as ObjectPoint, type OwnTaskReport as RksTaskReport, type OwnTaskPhoto as RksTaskPhoto } from '$lib/api/owntask';
 	import { assignmentLabel } from '$lib/api/rks';
 	import {
@@ -715,7 +716,7 @@
 		photosLoading = true;
 		photos = [];
 		try {
-			photos = await fetchRksTaskPhotos(row.task_number);
+			photos = latestPhotosByCaption(await fetchRksTaskPhotos(row.task_number));
 		} catch (e) {
 			toast(e instanceof Error ? e.message : 'Ошибка фото');
 			photosOpen = false;

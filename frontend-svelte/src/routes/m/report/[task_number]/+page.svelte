@@ -10,6 +10,7 @@
 	import { takePhoto } from '$lib/mobile/photo';
 	import { getPosition, warmPosition } from '$lib/mobile/geo';
 	import { CameraStream } from '$lib/mobile/camera';
+	import { latestPhotosByCaption } from '$lib/photo-gallery';
 	import { Button } from '$lib/components/ui/button';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 	import X from '@lucide/svelte/icons/x';
@@ -37,7 +38,9 @@
 			return null;
 		}
 	});
-	const visiblePhotos = $derived(finalTags ? photos.filter((p) => finalTags.includes(p.caption ?? '')) : photos);
+	const visiblePhotos = $derived(
+		latestPhotosByCaption(finalTags ? photos.filter((p) => finalTags.includes(p.caption ?? '')) : photos)
+	);
 
 	const doneEntry = $derived(getDoneTasks().find((d) => d.task_number === taskNumber));
 
@@ -166,8 +169,8 @@
 	}
 
 	function stepPhoto(delta: number) {
-		if (photoIndex == null || photos.length === 0) return;
-		photoIndex = (photoIndex + delta + photos.length) % photos.length;
+		if (photoIndex == null || visiblePhotos.length === 0) return;
+		photoIndex = (photoIndex + delta + visiblePhotos.length) % visiblePhotos.length;
 		resetView();
 	}
 
@@ -390,7 +393,7 @@
 	<div class="fixed inset-0 z-[80] flex flex-col bg-black/95">
 		<div class="pointer-events-none absolute inset-x-0 top-3 z-30 flex justify-center">
 			<span class="rounded-full bg-black/60 px-4 py-1.5 text-base font-semibold text-white">
-				{photoIndex + 1}/{photos.length} · {photos[photoIndex].caption || photoLabel(photos[photoIndex].photo_type)}
+				{photoIndex + 1}/{visiblePhotos.length} · {visiblePhotos[photoIndex].caption || photoLabel(visiblePhotos[photoIndex].photo_type)}
 			</span>
 		</div>
 		<div
@@ -402,8 +405,8 @@
 			onwheel={wheelPhoto}
 		>
 			<img
-				src={photoSrc[photos[photoIndex].id]}
-				alt={photos[photoIndex].caption || photoLabel(photos[photoIndex].photo_type)}
+				src={photoSrc[visiblePhotos[photoIndex].id]}
+				alt={visiblePhotos[photoIndex].caption || photoLabel(visiblePhotos[photoIndex].photo_type)}
 				class="h-full w-full select-none object-contain"
 				style="transform: translate({photoOffsetX}px, {photoOffsetY}px) scale({photoZoom});"
 				draggable="false"

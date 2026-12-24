@@ -26,6 +26,9 @@ const doneCache = read('frontend-svelte/src/lib/mobile/doneCache.ts');
 const mobileApiServer = read('routers/rks_mobile.py');
 const seasonalMigration = read('scripts/migrate_seasonal_tariff.py');
 const cameraKt = read('frontend-svelte/android/app/src/main/java/ru/mytra/rks/CameraStreamPlugin.kt');
+const photoGallery = read('frontend-svelte/src/lib/photo-gallery.ts');
+const rksExecution = read('frontend-svelte/src/routes/(app)/rks/execution/+page.svelte');
+const ownExecution = read('frontend-svelte/src/lib/components/owntask/execution.svelte');
 
 check(
 	'Фото в APK: нативный multipart через CapacitorHttp',
@@ -307,6 +310,16 @@ check(
 	tasksPage.includes('padding-bottom: calc(0.5rem + var(--safe-area-inset-bottom, 0px))') &&
 		!tasksPage.includes('env(safe-area-inset-bottom'),
 	'таббар должен использовать только CSS-переменную Capacitor, иначе на Android 10 отступ удваивается'
+);
+check(
+	'Галереи: по одному последнему фото на caption, без всех пересъёмок',
+	photoGallery.includes('latestPhotosByCaption') &&
+		rksExecution.includes('latestPhotosByCaption(await fetchRksTaskPhotos') &&
+		ownExecution.includes('latestPhotosByCaption(await fetchRksTaskPhotos') &&
+		reportPage.includes('latestPhotosByCaption(') &&
+		reportPage.includes('visiblePhotos.length') &&
+		reportPage.includes('photoSrc[visiblePhotos[photoIndex].id]'),
+	'галереи должны показывать только последний кадр каждого слота и использовать его в просмотрщике'
 );
 check(
 	'Камера: auto_exp25_fast — 25 мс, авто-ISO, ROI-триггер и post-check',
