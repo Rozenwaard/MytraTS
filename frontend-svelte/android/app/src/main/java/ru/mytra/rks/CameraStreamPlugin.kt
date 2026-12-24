@@ -248,11 +248,7 @@ class CameraStreamPlugin : Plugin() {
                 pendingCall?.resolve(JSObject().put("cancelled", true))
                 pendingCall = null
             }
-            val capture = Button(act)
-            capture.text = "Снять"
-            capture.setOnClickListener { capturePhoto() }
             btnBar.addView(cancel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            btnBar.addView(capture, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             ov.addView(btnBar, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
                 bottomMargin = navBarBottomMargin(act)
@@ -477,15 +473,6 @@ class CameraStreamPlugin : Plugin() {
             setTorchIcon(btn, false)
             btn.setBackgroundColor(Color.TRANSPARENT)
         }
-    }
-
-    private fun capturePhoto() {
-        if (capturing) return
-        if (!autoRunning) {
-            startAutoShutter()
-            return
-        }
-        triggerAutoCapture()
     }
 
     private fun initMotionSensors() {
