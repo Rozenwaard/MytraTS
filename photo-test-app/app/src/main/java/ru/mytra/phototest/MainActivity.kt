@@ -83,11 +83,16 @@ class MainActivity : AppCompatActivity() {
     private var autoStable = 0
     private var autoLastScore = 0.0
     private var autoLastMean = 0.0
-    private var autoThreshold = 500.0
+    private var autoThreshold = 40.0
     private var autoStableNeeded = 2
     private var autoTimeoutMs = 2500L
+    private var autoMinWaitMs = 800L
+    private var autoModeName = "auto"
     private var autoUseTorch = false
     private var autoCenterFocus = false
+    private var autoTorchAeCompensation = 0
+    private var autoAnalysisWidth = 0
+    private var autoAnalysisHeight = 0
     @Volatile private var autoTorchOn = false
     private var motionGateEnabled = false
     private var motionAvailable = false
@@ -248,17 +253,19 @@ class MainActivity : AppCompatActivity() {
                 "Датчики движения недоступны"
             }
             isEnabled = motionAvailable
+            isChecked = motionAvailable
             setTextColor(Color.parseColor("#1F2937"))
             setOnCheckedChangeListener { _, checked -> motionGateEnabled = checked }
         }
+        motionGateEnabled = motionAvailable
         content.addView(motionCheck)
 
         val modes = listOf(
-            Triple("auto", "AUTO: базовый — 500 / 2 подтв. / 2.5 с", "#85956e"),
-            Triple("auto_center", "AUTO: центр AF — 500 / 2 / 2.5 с", "#4F6D5A"),
-            Triple("auto_fast", "AUTO: быстрый — 300 / 2 / 1.5 с", "#4F6D5A"),
-            Triple("auto_strict", "AUTO: строгий — 800 / 3 / 3.5 с", "#4F6D5A"),
-            Triple("auto_torch", "AUTO: + автоподсветка — 500 / 2 / 2.5 с", "#4F6D5A")
+            Triple("auto", "AUTO: базовый — 40 / 2 / 2.5 с", "#85956e"),
+            Triple("auto_center", "AUTO: центр AF — 40 / 2 / 2.5 с", "#4F6D5A"),
+            Triple("auto_fast", "AUTO: быстрый — 20 / 2 / 1.5 с", "#4F6D5A"),
+            Triple("auto_strict", "AUTO: строгий — 80 / 3 / 3.5 с", "#4F6D5A"),
+            Triple("auto_torch", "AUTO: + подсветка — 40 / 2 / 2.5 с", "#4F6D5A")
         )
         for ((mode, titleText, color) in modes) {
             val b = Button(this)
@@ -408,6 +415,7 @@ class MainActivity : AppCompatActivity() {
         val threshold: Double,
         val stableFrames: Int,
         val timeoutMs: Long,
+        val minWaitMs: Long,
         val autoTorch: Boolean,
         val centerFocus: Boolean
     )
@@ -415,21 +423,26 @@ class MainActivity : AppCompatActivity() {
     private fun isAutoMode(mode: String): Boolean = mode.startsWith("auto")
 
     private fun autoConfigFor(mode: String): AutoConfig = when (mode) {
-        "auto_fast" -> AutoConfig(300.0, 2, 1500L, false, false)
-        "auto_center" -> AutoConfig(500.0, 2, 2500L, false, true)
-        "auto_strict" -> AutoConfig(800.0, 3, 3500L, false, false)
-        "auto_torch" -> AutoConfig(500.0, 2, 2500L, true, false)
-        else -> AutoConfig(500.0, 2, 2500L, false, false)
+        "auto_fast" -> AutoConfig(20.0, 2, 1500L, 500L, false, false)
+        "auto_center" -> AutoConfig(40.0, 2, 2500L, 800L, false, true)
+        "auto_strict" -> AutoConfig(80.0, 3, 3500L, 1200L, false, false)
+        "auto_torch" -> AutoConfig(40.0, 2, 2500L, 800L, true, false)
+        else -> AutoConfig(40.0, 2, 2500L, 800L, false, false)
     }
 
     private fun beginAuto() {
         if (!isAutoMode(currentMode)) return
-        val cfg = autoConfigFor(currentMode)
+        autoModeName = currentMode
+        val cfg = autoConfigFor(autoModeName)
         autoThreshold = cfg.threshold
         autoStableNeeded = cfg.stableFrames
         autoTimeoutMs = cfg.timeoutMs
+        autoMinWaitMs = cfg.minWaitMs
         autoUseTorch = cfg.autoTorch
         autoCenterFocus = cfg.centerFocus
+        autoTorchAeCompensation = if (cfg.autoTorch) -1 else 0
+        autoAnalysisWidth = 0
+        autoAnalysisHeight = 0
         autoRunning = true
         autoTriggered = false
         autoStable = 0
@@ -449,7 +462,7 @@ class MainActivity : AppCompatActivity() {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US).format(Date())
         val dir = File(
             base,
-            "${stamp}_${safeName(testLabel, "object")}_${safeName(testScenario, "scenario")}_${currentMode}"
+            "${stamp}_${safeName(testLabel, "object")}_${safeName(testScenario, "scenario")}_${autoModeName}"
         )
         dir.mkdirs()
         autoBase = base
@@ -484,7 +497,7 @@ class MainActivity : AppCompatActivity() {
         capturing = true
         autoTimeoutRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
         autoTimeoutRunnable = null
-        cameraInfoView?.text = "AUTO · ${currentMode} · снимаю…"
+        cameraInfoView?.text = "AUTO · ${autoModeName} · снимаю…"
         val capture = imageCapture ?: run {
             failSeries("Камера не готова")
             return
@@ -521,12 +534,14 @@ class MainActivity : AppCompatActivity() {
             val meta = JSONObject()
             meta.put("device", "${Build.MANUFACTURER} ${Build.MODEL}")
             meta.put("android", Build.VERSION.SDK_INT)
-            meta.put("mode", currentMode)
+            meta.put("mode", autoModeName)
             meta.put("label", testLabel)
             meta.put("scenario", testScenario)
             meta.put("requestedFrames", 1)
             meta.put("totalMs", System.currentTimeMillis() - autoStartedAt)
             meta.put("frameCount", 1)
+            meta.put("analysisWidth", autoAnalysisWidth)
+            meta.put("analysisHeight", autoAnalysisHeight)
             meta.put("width", opts.outWidth)
             meta.put("height", opts.outHeight)
             meta.put("orientation", orientation)
@@ -536,11 +551,15 @@ class MainActivity : AppCompatActivity() {
                 put("threshold", autoThreshold)
                 put("stableFrames", autoStableNeeded)
                 put("timeoutMs", autoTimeoutMs)
+                put("minWaitMs", autoMinWaitMs)
+                put("analysisWidth", autoAnalysisWidth)
+                put("analysisHeight", autoAnalysisHeight)
                 put("triggerType", autoTriggerType)
                 put("triggerAtMs", autoTriggerAtMs)
                 put("triggerScore", autoTriggerScore)
                 put("torchRequested", autoUseTorch)
                 put("torchEnabled", autoTorchOn)
+                put("torchAeCompensation", autoTorchAeCompensation)
                 put("motionGateEnabled", motionGateEnabled)
                 put("motionAvailable", motionAvailable)
                 put("motionActiveAtTrigger", motionActive)
@@ -587,6 +606,8 @@ class MainActivity : AppCompatActivity() {
         }
         try {
             val startedAt = autoStartedAt
+            autoAnalysisWidth = proxy.width
+            autoAnalysisHeight = proxy.height
             val (score, mean) = autoRoiStats(proxy)
             autoLastScore = score
             autoLastMean = mean
@@ -601,11 +622,12 @@ class MainActivity : AppCompatActivity() {
                     put("moving", motionActive)
                 })
             }
-            if (autoUseTorch && !autoTorchOn && mean < 70.0) {
+            if (autoUseTorch && !autoTorchOn && mean < 50.0) {
                 enableAutoTorch()
             }
             val motionOk = !motionGateEnabled || (!motionActive && System.currentTimeMillis() - lastMotionAt > 250)
-            if (score >= autoThreshold && motionOk) autoStable++ else autoStable = 0
+            val waitOk = elapsed >= autoMinWaitMs
+            if (score >= autoThreshold && motionOk && waitOk) autoStable++ else autoStable = 0
             if (elapsed - autoLastUiAt > 100) {
                 autoLastUiAt = elapsed
                 runOnUiThread { updateAutoInfo(score, mean, autoStable) }
@@ -630,7 +652,7 @@ class MainActivity : AppCompatActivity() {
         val green = score >= autoThreshold && stable >= autoStableNeeded
         val color = if (green) "#CC2E7D32" else "#CC000000"
         info.setBackgroundColor(Color.parseColor(color))
-        info.text = "${currentMode.uppercase()} · ${testLabel.ifBlank { "object" }} · ${testScenario}\n" +
+        info.text = "${autoModeName.uppercase()} · ${testLabel.ifBlank { "object" }} · ${testScenario}\n" +
             "score ${score.toInt()} / ${autoThreshold.toInt()} · Y ${mean.toInt()} · стабильно $stable/$autoStableNeeded"
     }
 
@@ -642,9 +664,26 @@ class MainActivity : AppCompatActivity() {
         runOnUiThread {
             try {
                 cam.cameraControl.enableTorch(true)
+                applyAeCompensation(autoTorchAeCompensation)
             } catch (_: Exception) {
                 autoTorchOn = false
             }
+        }
+    }
+
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun applyAeCompensation(value: Int) {
+        val cam = camera ?: return
+        try {
+            val options = CaptureRequestOptions.Builder()
+                .setCaptureRequestOption(
+                    CaptureRequest.CONTROL_AF_MODE,
+                    CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE
+                )
+                .setCaptureRequestOption(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, value)
+                .build()
+            Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(options)
+        } catch (_: Exception) {
         }
     }
 
@@ -1014,6 +1053,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun hidePreview() {
+        val wasTorch = autoTorchOn
         autoRunning = false
         autoTriggered = false
         autoTorchOn = false
@@ -1022,6 +1062,7 @@ class MainActivity : AppCompatActivity() {
         stopMotionSensors()
         try {
             torchOffSafe()
+            if (wasTorch) applyAeCompensation(0)
             imageAnalysis?.clearAnalyzer()
             cameraProvider?.unbindAll()
         } catch (_: Exception) {
