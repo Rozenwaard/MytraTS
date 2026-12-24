@@ -7,6 +7,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Matrix
+import android.hardware.camera2.CameraMetadata
+import android.hardware.camera2.CaptureRequest
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -24,6 +26,9 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.camera.camera2.interop.Camera2CameraControl
+import androidx.camera.camera2.interop.CaptureRequestOptions
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
@@ -62,6 +67,27 @@ class MainActivity : AppCompatActivity() {
     private var camera: Camera? = null
     private var imageCapture: ImageCapture? = null
     private var imageAnalysis: ImageAnalysis? = null
+    private var cameraInfoView: TextView? = null
+    @Volatile private var autoRunning = false
+    private var autoTriggered = false
+    private var autoDir: File? = null
+    private var autoBase: File? = null
+    private var autoStartedAt = 0L
+    private var autoSamples = JSONArray()
+    private var autoStable = 0
+    private var autoLastScore = 0.0
+    private var autoLastMean = 0.0
+    private var autoThreshold = 500.0
+    private var autoStableNeeded = 2
+    private var autoTimeoutMs = 2500L
+    private var autoUseTorch = false
+    private var autoCenterFocus = false
+    @Volatile private var autoTorchOn = false
+    private var autoTriggerType = ""
+    private var autoTriggerScore = 0.0
+    private var autoTriggerAtMs = 0L
+    private var autoLastUiAt = 0L
+    private var autoTimeoutRunnable: Runnable? = null
     private var videoSaving = false
     private var videoSaved = 0
     private val videoTarget = 15
@@ -117,8 +143,8 @@ class MainActivity : AppCompatActivity() {
         content.addView(title)
 
         val hint = TextView(this)
-        hint.text = "Отдельный полигон: raw JPEG в полном разрешении, без watermark и юбки. " +
-            "Сними 2–3 объекта разными сценариями, затем экспортируй ZIP."
+        hint.text = "Отдельный полигон auto-shutter: ROI-лапласиан по Y-плоскости, один финальный кадр " +
+            "и post-check. Держи объект в центре; камера снимает сама по достижении порога. Сними 2–3 объекта."
         hint.textSize = 14f
         hint.setTextColor(Color.parseColor("#6B7280"))
         val hintLp = LinearLayout.LayoutParams(
@@ -158,12 +184,11 @@ class MainActivity : AppCompatActivity() {
         content.addView(scenarioInput)
 
         val modes = listOf(
-            Triple("current", "Текущий: 350 мс + 1 кадр", "#85956e"),
-            Triple("af", "AF-wait + 1 кадр", "#4F6D5A"),
-            Triple("burst3", "AF-wait + 3 кадра", "#4F6D5A"),
-            Triple("burst5", "AF-wait + 5 кадров", "#4F6D5A"),
-            Triple("video", "Видео: AF-wait + 15 кадров", "#4F6D5A"),
-            Triple("wait25", "Ждать 2.5 с + 4 кадра", "#4F6D5A")
+            Triple("auto", "AUTO: базовый — 500 / 2 кадра / 2.5 с", "#85956e"),
+            Triple("auto_center", "AUTO: центр AF — 500 / 2 / 2.5 с", "#4F6D5A"),
+            Triple("auto_fast", "AUTO: быстрый — 300 / 2 / 1.5 с", "#4F6D5A"),
+            Triple("auto_strict", "AUTO: строгий — 800 / 3 / 3.5 с", "#4F6D5A"),
+            Triple("auto_torch", "AUTO: + автоподсветка — 500 / 2 / 2.5 с", "#4F6D5A")
         )
         for ((mode, titleText, color) in modes) {
             val b = Button(this)
@@ -233,6 +258,7 @@ class MainActivity : AppCompatActivity() {
         info.setPadding(dp(12), dp(10), dp(12), dp(10))
         ov.addView(info, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+        cameraInfoView = info
 
         val bar = LinearLayout(this)
         bar.orientation = LinearLayout.HORIZONTAL
@@ -269,7 +295,21 @@ class MainActivity : AppCompatActivity() {
                 val pv = previewView ?: return@addListener
                 val preview = Preview.Builder().build().also { it.surfaceProvider = pv.surfaceProvider }
                 provider.unbindAll()
-                if (currentMode == "video") {
+                if (isAutoMode(currentMode)) {
+                    val capture = ImageCapture.Builder().setTargetRotation(pv.display.rotation).build()
+                    val analysis = ImageAnalysis.Builder()
+                        .setTargetResolution(Size(1280, 720))
+                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                        .setTargetRotation(pv.display.rotation)
+                        .build()
+                    analysis.setAnalyzer(executor) { proxy -> handleAutoFrame(proxy) }
+                    imageCapture = capture
+                    imageAnalysis = analysis
+                    camera = provider.bindToLifecycle(
+                        this, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture, analysis
+                    )
+                    Handler(Looper.getMainLooper()).postDelayed({ beginAuto() }, 150)
+                } else if (currentMode == "video") {
                     val analysis = ImageAnalysis.Builder()
                         .setTargetResolution(Size(1920, 1080))
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
@@ -294,8 +334,347 @@ class MainActivity : AppCompatActivity() {
         }, ContextCompat.getMainExecutor(this))
     }
 
+    private data class AutoConfig(
+        val threshold: Double,
+        val stableFrames: Int,
+        val timeoutMs: Long,
+        val autoTorch: Boolean,
+        val centerFocus: Boolean
+    )
+
+    private fun isAutoMode(mode: String): Boolean = mode.startsWith("auto")
+
+    private fun autoConfigFor(mode: String): AutoConfig = when (mode) {
+        "auto_fast" -> AutoConfig(300.0, 2, 1500L, false, false)
+        "auto_center" -> AutoConfig(500.0, 2, 2500L, false, true)
+        "auto_strict" -> AutoConfig(800.0, 3, 3500L, false, false)
+        "auto_torch" -> AutoConfig(500.0, 2, 2500L, true, false)
+        else -> AutoConfig(500.0, 2, 2500L, false, false)
+    }
+
+    private fun beginAuto() {
+        if (!isAutoMode(currentMode)) return
+        val cfg = autoConfigFor(currentMode)
+        autoThreshold = cfg.threshold
+        autoStableNeeded = cfg.stableFrames
+        autoTimeoutMs = cfg.timeoutMs
+        autoUseTorch = cfg.autoTorch
+        autoCenterFocus = cfg.centerFocus
+        autoRunning = true
+        autoTriggered = false
+        autoStable = 0
+        autoTriggerType = ""
+        autoTriggerScore = 0.0
+        autoTriggerAtMs = 0L
+        autoSamples = JSONArray()
+        autoTorchOn = false
+        autoLastUiAt = 0L
+        autoStartedAt = System.currentTimeMillis()
+
+        val base = File(getExternalFilesDir(null) ?: filesDir, "photo-tests")
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US).format(Date())
+        val dir = File(
+            base,
+            "${stamp}_${safeName(testLabel, "object")}_${safeName(testScenario, "scenario")}_${currentMode}"
+        )
+        dir.mkdirs()
+        autoBase = base
+        autoDir = dir
+        statusText.text = "AUTO: слежу за резкостью…"
+        if (autoCenterFocus) focusCenter() else enableContinuousAf()
+        updateAutoInfo(0.0, 0.0, 0)
+        val timeout = Runnable {
+            if (autoRunning) {
+                autoRunning = false
+                autoTriggered = true
+                autoTriggerType = "timeout"
+                autoTriggerScore = autoLastScore
+                autoTriggerAtMs = System.currentTimeMillis() - autoStartedAt
+                triggerAutoCapture("timeout")
+            }
+        }
+        autoTimeoutRunnable = timeout
+        Handler(Looper.getMainLooper()).postDelayed(timeout, autoTimeoutMs)
+    }
+
+    private fun triggerAutoCapture(type: String) {
+        if (capturing) return
+        val dir = autoDir ?: return
+        if (autoRunning) {
+            autoRunning = false
+            autoTriggerType = type
+            autoTriggerScore = autoLastScore
+            autoTriggerAtMs = System.currentTimeMillis() - autoStartedAt
+        }
+        autoTriggered = true
+        capturing = true
+        autoTimeoutRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
+        autoTimeoutRunnable = null
+        cameraInfoView?.text = "AUTO · ${currentMode} · снимаю…"
+        val capture = imageCapture ?: run {
+            failSeries("Камера не готова")
+            return
+        }
+        val file = File(dir, "raw_1.jpg")
+        val output = ImageCapture.OutputFileOptions.Builder(file).build()
+        capture.takePicture(output, executor, object : ImageCapture.OnImageSavedCallback {
+            override fun onImageSaved(results: ImageCapture.OutputFileResults) {
+                finishAuto(file, dir)
+            }
+
+            override fun onError(exc: ImageCaptureException) {
+                failSeries("Ошибка автосъёмки: ${exc.message}")
+            }
+        })
+    }
+
+    private fun finishAuto(file: File, dir: File) {
+        try {
+            val base = autoBase ?: dir.parentFile ?: dir
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, opts)
+            val orientation = try {
+                ExifInterface(file.absolutePath).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL
+                )
+            } catch (_: Exception) {
+                ExifInterface.ORIENTATION_NORMAL
+            }
+            val post = imageFileStats(file)
+            val postScore = post?.optDouble("score", 0.0) ?: 0.0
+            val postMean = post?.optDouble("mean", 0.0) ?: 0.0
+            val postPass = postScore >= autoThreshold && postMean in 15.0..240.0
+            val meta = JSONObject()
+            meta.put("device", "${Build.MANUFACTURER} ${Build.MODEL}")
+            meta.put("android", Build.VERSION.SDK_INT)
+            meta.put("mode", currentMode)
+            meta.put("label", testLabel)
+            meta.put("scenario", testScenario)
+            meta.put("requestedFrames", 1)
+            meta.put("totalMs", System.currentTimeMillis() - autoStartedAt)
+            meta.put("frameCount", 1)
+            meta.put("width", opts.outWidth)
+            meta.put("height", opts.outHeight)
+            meta.put("orientation", orientation)
+            meta.put("bytes", file.length())
+            meta.put("focusStrategy", if (autoCenterFocus) "center" else "continuous")
+            meta.put("auto", JSONObject().apply {
+                put("threshold", autoThreshold)
+                put("stableFrames", autoStableNeeded)
+                put("timeoutMs", autoTimeoutMs)
+                put("triggerType", autoTriggerType)
+                put("triggerAtMs", autoTriggerAtMs)
+                put("triggerScore", autoTriggerScore)
+                put("torchRequested", autoUseTorch)
+                put("torchEnabled", autoTorchOn)
+                put("samples", autoSamples)
+            })
+            meta.put("postcheck", JSONObject().apply {
+                put("score", postScore)
+                put("meanY", postMean)
+                put("pass", postPass)
+                put("retakeSuggested", !postPass)
+                post?.let { put("details", it) }
+            })
+            post?.let { meta.put("postcheckDetails", it) }
+            val frames = JSONArray()
+            frames.put(JSONObject().apply {
+                put("file", file.name)
+                put("width", opts.outWidth)
+                put("height", opts.outHeight)
+                put("orientation", orientation)
+                put("bytes", file.length())
+            })
+            meta.put("frames", frames)
+            File(dir, "meta.json").writeText(meta.toString(2), Charsets.UTF_8)
+            val total = System.currentTimeMillis() - autoStartedAt
+            val rel = dir.relativeTo(base).path
+            capturing = false
+            autoRunning = false
+            runOnUiThread {
+                val verdict = if (postPass) "post-check OK" else "post-check LOW"
+                statusText.text = "AUTO готово: ${autoTriggerType}, ${total} мс, score ${postScore.toInt()} — $verdict.\nПапка: $rel"
+                hidePreview()
+            }
+        } catch (e: Exception) {
+            failSeries("Ошибка автообработки: ${e.message}")
+        }
+    }
+
+    private fun handleAutoFrame(proxy: ImageProxy) {
+        if (!autoRunning) {
+            proxy.close()
+            return
+        }
+        try {
+            val startedAt = autoStartedAt
+            val (score, mean) = autoRoiStats(proxy)
+            autoLastScore = score
+            autoLastMean = mean
+            val elapsed = System.currentTimeMillis() - startedAt
+            if (autoSamples.length() < 400) {
+                autoSamples.put(JSONObject().apply {
+                    put("atMs", elapsed)
+                    put("score", score)
+                    put("meanY", mean)
+                })
+            }
+            if (autoUseTorch && !autoTorchOn && mean < 70.0) {
+                enableAutoTorch()
+            }
+            if (score >= autoThreshold) autoStable++ else autoStable = 0
+            if (elapsed - autoLastUiAt > 100) {
+                autoLastUiAt = elapsed
+                runOnUiThread { updateAutoInfo(score, mean, autoStable) }
+            }
+            if (autoStable >= autoStableNeeded && autoRunning && !autoTriggered) {
+                autoRunning = false
+                autoTriggered = true
+                autoTriggerType = "threshold"
+                autoTriggerScore = score
+                autoTriggerAtMs = elapsed
+                runOnUiThread { triggerAutoCapture("threshold") }
+            }
+        } catch (_: Exception) {
+            // Не роняем анализ из-за отдельного кадра.
+        } finally {
+            proxy.close()
+        }
+    }
+
+    private fun updateAutoInfo(score: Double, mean: Double, stable: Int) {
+        val info = cameraInfoView ?: return
+        val green = score >= autoThreshold && stable >= autoStableNeeded
+        val color = if (green) "#CC2E7D32" else "#CC000000"
+        info.setBackgroundColor(Color.parseColor(color))
+        info.text = "${currentMode.uppercase()} · ${testLabel.ifBlank { "object" }} · ${testScenario}\n" +
+            "score ${score.toInt()} / ${autoThreshold.toInt()} · Y ${mean.toInt()} · стабильно $stable/$autoStableNeeded"
+    }
+
+    private fun enableAutoTorch() {
+        if (!autoUseTorch || autoTorchOn) return
+        val cam = camera ?: return
+        if (!cam.cameraInfo.hasFlashUnit()) return
+        autoTorchOn = true
+        runOnUiThread {
+            try {
+                cam.cameraControl.enableTorch(true)
+            } catch (_: Exception) {
+                autoTorchOn = false
+            }
+        }
+    }
+
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun enableContinuousAf() {
+        val cam = camera ?: return
+        try {
+            val options = CaptureRequestOptions.Builder()
+                .setCaptureRequestOption(
+                    CaptureRequest.CONTROL_AF_MODE,
+                    CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE
+                )
+                .build()
+            Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(options)
+        } catch (_: Exception) {
+            focusCenter()
+        }
+    }
+
+    private fun autoRoiStats(proxy: ImageProxy): Pair<Double, Double> {
+        val plane = proxy.planes[0]
+        val buffer = plane.buffer
+        val w = proxy.width
+        val h = proxy.height
+        val roi = minOf(300, w, h)
+        val x0 = (w - roi) / 2
+        val y0 = (h - roi) / 2
+        val gray = FloatArray(roi * roi)
+        var sum = 0.0
+        var idx = 0
+        for (y in y0 until y0 + roi) {
+            val row = y * plane.rowStride
+            for (x in x0 until x0 + roi) {
+                val value = (buffer.get(row + x * plane.pixelStride).toInt() and 0xFF).toFloat()
+                gray[idx++] = value
+                sum += value
+            }
+        }
+        val mean = sum / (roi * roi)
+        var lapSum = 0.0
+        var lapSq = 0.0
+        var n = 0
+        for (y in 1 until roi - 1) {
+            val row = y * roi
+            for (x in 1 until roi - 1) {
+                val i = row + x
+                val lap = 4f * gray[i] - gray[i - 1] - gray[i + 1] - gray[i - roi] - gray[i + roi]
+                lapSum += lap
+                lapSq += lap * lap
+                n++
+            }
+        }
+        val score = if (n > 0) (lapSq / n - (lapSum / n) * (lapSum / n)).coerceAtLeast(0.0) else 0.0
+        return Pair(score, mean)
+    }
+
+    private fun imageFileStats(file: File): JSONObject? {
+        val bmp = BitmapFactory.decodeFile(file.absolutePath) ?: return null
+        try {
+            val w = bmp.width
+            val h = bmp.height
+            val roi = minOf(300, w, h)
+            val x0 = (w - roi) / 2
+            val y0 = (h - roi) / 2
+            val pixels = IntArray(roi * roi)
+            bmp.getPixels(pixels, 0, roi, x0, y0, roi, roi)
+            val gray = FloatArray(roi * roi)
+            var sum = 0.0
+            var high = 0
+            var low = 0
+            for (i in pixels.indices) {
+                val p = pixels[i]
+                val r = (p shr 16) and 0xFF
+                val g = (p shr 8) and 0xFF
+                val b = p and 0xFF
+                val y = 0.299f * r + 0.587f * g + 0.114f * b
+                gray[i] = y
+                sum += y
+                if (y >= 250f) high++
+                if (y <= 5f) low++
+            }
+            var lapSum = 0.0
+            var lapSq = 0.0
+            var n = 0
+            for (yy in 1 until roi - 1) {
+                for (xx in 1 until roi - 1) {
+                    val i = yy * roi + xx
+                    val lap = 4f * gray[i] - gray[i - 1] - gray[i + 1] - gray[i - roi] - gray[i + roi]
+                    lapSum += lap
+                    lapSq += lap * lap
+                    n++
+                }
+            }
+            val score = if (n > 0) (lapSq / n - (lapSum / n) * (lapSum / n)).coerceAtLeast(0.0) else 0.0
+            return JSONObject().apply {
+                put("score", score)
+                put("mean", sum / gray.size)
+                put("width", w)
+                put("height", h)
+                put("clippedHigh", high.toDouble() / gray.size)
+                put("clippedLow", low.toDouble() / gray.size)
+            }
+        } finally {
+            bmp.recycle()
+        }
+    }
+
     private fun captureSeries() {
         if (capturing) return
+        if (isAutoMode(currentMode)) {
+            triggerAutoCapture("manual")
+            return
+        }
         if (currentMode == "video") {
             startVideoSeries()
             return
@@ -522,6 +901,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun failSeries(message: String) {
         capturing = false
+        autoRunning = false
         videoSaving = false
         runOnUiThread {
             statusText.text = message
@@ -530,7 +910,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun hidePreview() {
+        autoRunning = false
+        autoTriggered = false
+        autoTorchOn = false
+        autoTimeoutRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
+        autoTimeoutRunnable = null
         try {
+            torchOffSafe()
             imageAnalysis?.clearAnalyzer()
             cameraProvider?.unbindAll()
         } catch (_: Exception) {
@@ -539,12 +925,20 @@ class MainActivity : AppCompatActivity() {
         camera = null
         imageCapture = null
         imageAnalysis = null
+        cameraInfoView = null
         videoSaving = false
         previewView = null
         val ov = overlay
         if (ov != null) (ov.parent as? ViewGroup)?.removeView(ov)
         overlay = null
         capturing = false
+    }
+
+    private fun torchOffSafe() {
+        try {
+            camera?.cameraControl?.enableTorch(false)
+        } catch (_: Exception) {
+        }
     }
 
     private fun focusCenter() {
