@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.drawable.GradientDrawable
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -22,6 +23,7 @@ import android.os.Looper
 import android.provider.MediaStore
 import android.util.Size
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.CheckBox
@@ -84,16 +86,28 @@ class MainActivity : AppCompatActivity() {
     private var autoLastScore = 0.0
     private var autoLastMean = 0.0
     private val postCheckMinScore = 200.0
-    private var autoThreshold = 40.0
+    private var autoThreshold = 100.0
     private var autoStableNeeded = 2
     private var autoTimeoutMs = 2500L
     private var autoMinWaitMs = 800L
     private var autoModeName = "auto"
     private var autoUseTorch = false
     private var autoCenterFocus = false
+    private var autoCenterLock = false
+    private var autoPeakFallback = true
     private var autoTorchAeCompensation = 0
+    private var autoTorchMeanThreshold = 65.0
+    private var autoTorchSettleMs = 350L
+    private var autoExposureCapNs = 0L
+    private var autoExposureIso = 0
     private var autoAnalysisWidth = 0
     private var autoAnalysisHeight = 0
+    private var autoMaxScore = 0.0
+    private var autoMaxAtMs = 0L
+    @Volatile private var autoTorchEnabledAt = 0L
+    @Volatile private var autoFallbackActive = false
+    private var autoFocusResult = "none"
+    private var autoFocusResultAtMs = 0L
     @Volatile private var autoTorchOn = false
     private var motionGateEnabled = false
     private var motionAvailable = false
@@ -148,6 +162,8 @@ class MainActivity : AppCompatActivity() {
     private var autoTriggerAtMs = 0L
     private var autoLastUiAt = 0L
     private var autoTimeoutRunnable: Runnable? = null
+    private var autoFallbackRunnable: Runnable? = null
+    private val autoFallbackGraceMs = 600L
     private var videoSaving = false
     private var videoSaved = 0
     private val videoTarget = 15
@@ -207,8 +223,8 @@ class MainActivity : AppCompatActivity() {
         content.addView(title)
 
         val hint = TextView(this)
-        hint.text = "Отдельный полигон auto-shutter: ROI-лапласиан по Y-плоскости, один финальный кадр " +
-            "и post-check. Держи объект в центре; камера снимает сама по достижении порога. Сними 2–3 объекта."
+        hint.text = "Отдельный полигон 1.7: пороги 100/150, peak-fallback, центральный фокус-лок " +
+            "и проверка вспышки. Один финальный кадр + post-check. Объект — в белый квадрат."
         hint.textSize = 14f
         hint.setTextColor(Color.parseColor("#6B7280"))
         val hintLp = LinearLayout.LayoutParams(
@@ -262,11 +278,11 @@ class MainActivity : AppCompatActivity() {
         content.addView(motionCheck)
 
         val modes = listOf(
-            Triple("auto", "AUTO: базовый — 40 / 2 / 2.5 с", "#85956e"),
-            Triple("auto_center", "AUTO: центр AF — 40 / 2 / 2.5 с", "#4F6D5A"),
-            Triple("auto_fast", "AUTO: быстрый — 20 / 2 / 1.5 с", "#4F6D5A"),
-            Triple("auto_strict", "AUTO: строгий — 80 / 3 / 3.5 с", "#4F6D5A"),
-            Triple("auto_torch", "AUTO: + подсветка — 40 / 2 / 2.5 с", "#4F6D5A")
+            Triple("auto_peak100", "AUTO: peak 100 — continuous AF", "#85956e"),
+            Triple("auto_peak100_lock", "AUTO: peak 100 — центр AF lock", "#4F6D5A"),
+            Triple("auto_peak150", "AUTO: peak 150 — strict 3 кадра", "#4F6D5A"),
+            Triple("auto_peak100_torch", "AUTO: peak 100 — вспышка +65", "#4F6D5A"),
+            Triple("auto_exposure25", "AUTO: peak 100 — выдержка ≤25 мс", "#4F6D5A")
         )
         for ((mode, titleText, color) in modes) {
             val b = Button(this)
@@ -327,6 +343,16 @@ class MainActivity : AppCompatActivity() {
         val pv = PreviewView(this)
         ov.addView(pv, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        if (isAutoMode(currentMode)) {
+            val marker = View(this)
+            marker.background = GradientDrawable().apply {
+                setColor(Color.TRANSPARENT)
+                setStroke(dp(3), Color.parseColor("#E6FFFFFF"))
+                cornerRadius = dp(12).toFloat()
+            }
+            ov.addView(marker, FrameLayout.LayoutParams(dp(190), dp(190), Gravity.CENTER))
+        }
 
         val info = TextView(this)
         info.text = infoText
@@ -417,18 +443,38 @@ class MainActivity : AppCompatActivity() {
         val stableFrames: Int,
         val timeoutMs: Long,
         val minWaitMs: Long,
-        val autoTorch: Boolean,
-        val centerFocus: Boolean
+        val autoTorch: Boolean = false,
+        val centerFocus: Boolean = false,
+        val centerLock: Boolean = false,
+        val peakFallback: Boolean = true,
+        val torchAeCompensation: Int = 0,
+        val torchMeanThreshold: Double = 65.0,
+        val torchSettleMs: Long = 350L,
+        val exposureCapNs: Long = 0L,
+        val exposureIso: Int = 0
     )
 
     private fun isAutoMode(mode: String): Boolean = mode.startsWith("auto")
 
     private fun autoConfigFor(mode: String): AutoConfig = when (mode) {
-        "auto_fast" -> AutoConfig(20.0, 2, 1500L, 500L, false, false)
-        "auto_center" -> AutoConfig(40.0, 2, 2500L, 800L, false, true)
-        "auto_strict" -> AutoConfig(80.0, 3, 3500L, 1200L, false, false)
-        "auto_torch" -> AutoConfig(40.0, 2, 2500L, 800L, true, false)
-        else -> AutoConfig(40.0, 2, 2500L, 800L, false, false)
+        "auto_peak100" -> AutoConfig(100.0, 2, 2500L, 800L)
+        "auto_peak100_lock" -> AutoConfig(
+            100.0, 2, 2500L, 800L, centerFocus = true, centerLock = true
+        )
+        "auto_peak150" -> AutoConfig(150.0, 3, 3500L, 1200L)
+        "auto_peak100_torch" -> AutoConfig(
+            100.0, 2, 2500L, 800L,
+            autoTorch = true,
+            torchAeCompensation = -1,
+            torchMeanThreshold = 65.0,
+            torchSettleMs = 350L
+        )
+        "auto_exposure25" -> AutoConfig(
+            100.0, 2, 2500L, 800L,
+            exposureCapNs = 25_000_000L,
+            exposureIso = 1600
+        )
+        else -> AutoConfig(100.0, 2, 2500L, 800L)
     }
 
     private fun beginAuto() {
@@ -441,7 +487,19 @@ class MainActivity : AppCompatActivity() {
         autoMinWaitMs = cfg.minWaitMs
         autoUseTorch = cfg.autoTorch
         autoCenterFocus = cfg.centerFocus
-        autoTorchAeCompensation = if (cfg.autoTorch) -1 else 0
+        autoCenterLock = cfg.centerLock
+        autoPeakFallback = cfg.peakFallback
+        autoTorchAeCompensation = cfg.torchAeCompensation
+        autoTorchMeanThreshold = cfg.torchMeanThreshold
+        autoTorchSettleMs = cfg.torchSettleMs
+        autoExposureCapNs = cfg.exposureCapNs
+        autoExposureIso = cfg.exposureIso
+        autoMaxScore = 0.0
+        autoMaxAtMs = 0L
+        autoFallbackActive = false
+        autoFocusResult = "none"
+        autoFocusResultAtMs = 0L
+        autoTorchEnabledAt = 0L
         autoAnalysisWidth = 0
         autoAnalysisHeight = 0
         autoRunning = true
@@ -468,10 +526,49 @@ class MainActivity : AppCompatActivity() {
         dir.mkdirs()
         autoBase = base
         autoDir = dir
+        autoTimeoutRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
+        autoFallbackRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
+        autoTimeoutRunnable = null
+        autoFallbackRunnable = null
         statusText.text = "AUTO: слежу за резкостью…"
-        if (autoCenterFocus) focusCenter() else enableContinuousAf()
+        resetCamera2Options()
+        if (autoExposureCapNs > 0) {
+            enableContinuousAf()
+            applyManualExposure(autoExposureCapNs, autoExposureIso)
+        } else if (autoCenterLock) {
+            focusCenter(lock = true, logResult = true)
+        } else if (autoCenterFocus) {
+            focusCenter()
+        } else {
+            enableContinuousAf()
+        }
         updateAutoInfo(0.0, 0.0, 0)
-        val timeout = Runnable {
+        val timeout = Runnable { onAutoSoftTimeout() }
+        autoTimeoutRunnable = timeout
+        Handler(Looper.getMainLooper()).postDelayed(timeout, autoTimeoutMs)
+    }
+
+    private fun onAutoSoftTimeout() {
+        if (!autoRunning || capturing) return
+        val elapsed = System.currentTimeMillis() - autoStartedAt
+        if (autoPeakFallback && autoMaxScore > 0.0 &&
+            autoLastScore >= 0.85 * autoMaxScore && elapsed >= autoMinWaitMs
+        ) {
+            triggerAutoCapture("peak_fallback")
+            return
+        }
+        if (!autoPeakFallback) {
+            autoRunning = false
+            autoTriggered = true
+            autoTriggerType = "timeout"
+            autoTriggerScore = autoLastScore
+            autoTriggerAtMs = elapsed
+            triggerAutoCapture("timeout")
+            return
+        }
+        autoFallbackActive = true
+        cameraInfoView?.text = "AUTO · ${autoModeName} · ждём пик…"
+        val hard = Runnable {
             if (autoRunning) {
                 autoRunning = false
                 autoTriggered = true
@@ -481,8 +578,8 @@ class MainActivity : AppCompatActivity() {
                 triggerAutoCapture("timeout")
             }
         }
-        autoTimeoutRunnable = timeout
-        Handler(Looper.getMainLooper()).postDelayed(timeout, autoTimeoutMs)
+        autoFallbackRunnable = hard
+        Handler(Looper.getMainLooper()).postDelayed(hard, autoFallbackGraceMs)
     }
 
     private fun triggerAutoCapture(type: String) {
@@ -498,6 +595,9 @@ class MainActivity : AppCompatActivity() {
         capturing = true
         autoTimeoutRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
         autoTimeoutRunnable = null
+        autoFallbackRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
+        autoFallbackRunnable = null
+        autoFallbackActive = false
         cameraInfoView?.text = "AUTO · ${autoModeName} · снимаю…"
         val capture = imageCapture ?: run {
             failSeries("Камера не готова")
@@ -552,12 +652,24 @@ class MainActivity : AppCompatActivity() {
             meta.put("height", opts.outHeight)
             meta.put("orientation", orientation)
             meta.put("bytes", file.length())
-            meta.put("focusStrategy", if (autoCenterFocus) "center" else "continuous")
+            meta.put("focusStrategy", when {
+                autoCenterLock -> "center_lock"
+                autoCenterFocus -> "center"
+                autoExposureCapNs > 0 -> "continuous_manual_exposure"
+                else -> "continuous"
+            })
             meta.put("auto", JSONObject().apply {
                 put("threshold", autoThreshold)
                 put("stableFrames", autoStableNeeded)
                 put("timeoutMs", autoTimeoutMs)
                 put("minWaitMs", autoMinWaitMs)
+                put("peakFallback", autoPeakFallback)
+                put("peakFallbackGraceMs", autoFallbackGraceMs)
+                put("peakMaxScore", autoMaxScore)
+                put("peakMaxAtMs", autoMaxAtMs)
+                put("centerLock", autoCenterLock)
+                put("focusResult", autoFocusResult)
+                put("focusResultAtMs", autoFocusResultAtMs)
                 put("analysisWidth", autoAnalysisWidth)
                 put("analysisHeight", autoAnalysisHeight)
                 put("triggerType", autoTriggerType)
@@ -566,6 +678,11 @@ class MainActivity : AppCompatActivity() {
                 put("torchRequested", autoUseTorch)
                 put("torchEnabled", autoTorchOn)
                 put("torchAeCompensation", autoTorchAeCompensation)
+                put("torchMeanThreshold", autoTorchMeanThreshold)
+                put("torchSettleMs", autoTorchSettleMs)
+                put("torchEnabledAtMs", if (autoTorchEnabledAt > 0L) autoTorchEnabledAt - autoStartedAt else 0L)
+                put("exposureCapNs", autoExposureCapNs)
+                put("exposureIso", autoExposureIso)
                 put("motionGateEnabled", motionGateEnabled)
                 put("motionAvailable", motionAvailable)
                 put("motionActiveAtTrigger", motionActive)
@@ -619,6 +736,10 @@ class MainActivity : AppCompatActivity() {
             autoLastScore = score
             autoLastMean = mean
             val elapsed = System.currentTimeMillis() - startedAt
+            if (score > autoMaxScore) {
+                autoMaxScore = score
+                autoMaxAtMs = elapsed
+            }
             if (autoSamples.length() < 400) {
                 autoSamples.put(JSONObject().apply {
                     put("atMs", elapsed)
@@ -629,12 +750,14 @@ class MainActivity : AppCompatActivity() {
                     put("moving", motionActive)
                 })
             }
-            if (autoUseTorch && !autoTorchOn && mean < 50.0) {
+            if (autoUseTorch && !autoTorchOn && mean < autoTorchMeanThreshold) {
                 enableAutoTorch()
             }
             val motionOk = !motionGateEnabled || (!motionActive && System.currentTimeMillis() - lastMotionAt > 250)
             val waitOk = elapsed >= autoMinWaitMs
-            if (score >= autoThreshold && motionOk && waitOk) autoStable++ else autoStable = 0
+            val torchOk = !autoUseTorch || !autoTorchOn ||
+                System.currentTimeMillis() - autoTorchEnabledAt >= autoTorchSettleMs
+            if (score >= autoThreshold && motionOk && waitOk && torchOk) autoStable++ else autoStable = 0
             if (elapsed - autoLastUiAt > 100) {
                 autoLastUiAt = elapsed
                 runOnUiThread { updateAutoInfo(score, mean, autoStable) }
@@ -646,6 +769,16 @@ class MainActivity : AppCompatActivity() {
                 autoTriggerScore = score
                 autoTriggerAtMs = elapsed
                 runOnUiThread { triggerAutoCapture("threshold") }
+            } else if (autoFallbackActive && autoRunning && !autoTriggered &&
+                autoMaxScore > 0.0 && score >= 0.85 * autoMaxScore &&
+                motionOk && waitOk && torchOk
+            ) {
+                autoRunning = false
+                autoTriggered = true
+                autoTriggerType = "peak_fallback"
+                autoTriggerScore = score
+                autoTriggerAtMs = elapsed
+                runOnUiThread { triggerAutoCapture("peak_fallback") }
             }
         } catch (_: Exception) {
             // Не роняем анализ из-за отдельного кадра.
@@ -668,12 +801,14 @@ class MainActivity : AppCompatActivity() {
         val cam = camera ?: return
         if (!cam.cameraInfo.hasFlashUnit()) return
         autoTorchOn = true
+        autoTorchEnabledAt = System.currentTimeMillis()
         runOnUiThread {
             try {
                 cam.cameraControl.enableTorch(true)
                 applyAeCompensation(autoTorchAeCompensation)
             } catch (_: Exception) {
                 autoTorchOn = false
+                autoTorchEnabledAt = 0L
             }
         }
     }
@@ -707,6 +842,37 @@ class MainActivity : AppCompatActivity() {
             Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(options)
         } catch (_: Exception) {
             focusCenter()
+        }
+    }
+
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun resetCamera2Options() {
+        val cam = camera ?: return
+        try {
+            Camera2CameraControl.from(cam.cameraControl).clearCaptureRequestOptions()
+        } catch (_: Exception) {
+        }
+    }
+
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun applyManualExposure(exposureNs: Long, iso: Int) {
+        val cam = camera ?: return
+        if (exposureNs <= 0L || iso <= 0) return
+        try {
+            val options = CaptureRequestOptions.Builder()
+                .setCaptureRequestOption(
+                    CaptureRequest.CONTROL_AF_MODE,
+                    CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE
+                )
+                .setCaptureRequestOption(
+                    CaptureRequest.CONTROL_AE_MODE,
+                    CameraMetadata.CONTROL_AE_MODE_OFF
+                )
+                .setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, exposureNs)
+                .setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, iso)
+                .build()
+            Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(options)
+        } catch (_: Exception) {
         }
     }
 
@@ -780,6 +946,7 @@ class MainActivity : AppCompatActivity() {
             bmp.getPixels(pixels, 0, roi, x0, y0, roi, roi)
             val gray = FloatArray(roi * roi)
             var sum = 0.0
+            var sumSq = 0.0
             var high = 0
             var low = 0
             for (i in pixels.indices) {
@@ -790,6 +957,7 @@ class MainActivity : AppCompatActivity() {
                 val y = 0.299f * r + 0.587f * g + 0.114f * b
                 gray[i] = y
                 sum += y
+                sumSq += y * y
                 if (y >= 250f) high++
                 if (y <= 5f) low++
             }
@@ -806,9 +974,15 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             val score = if (n > 0) (lapSq / n - (lapSum / n) * (lapSum / n)).coerceAtLeast(0.0) else 0.0
+            val mean = sum / gray.size
+            val variance = (sumSq / gray.size - mean * mean).coerceAtLeast(0.0)
+            val std = kotlin.math.sqrt(variance)
             return JSONObject().apply {
                 put("score", score)
-                put("mean", sum / gray.size)
+                put("mean", mean)
+                put("std", std)
+                put("scorePerStd", if (std > 0.0) score / std else 0.0)
+                put("scorePerStd2", if (std > 0.0) score / (std * std) else 0.0)
                 put("width", w)
                 put("height", h)
                 put("clippedHigh", high.toDouble() / gray.size)
@@ -1066,6 +1240,9 @@ class MainActivity : AppCompatActivity() {
         autoTorchOn = false
         autoTimeoutRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
         autoTimeoutRunnable = null
+        autoFallbackRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
+        autoFallbackRunnable = null
+        autoFallbackActive = false
         stopMotionSensors()
         try {
             torchOffSafe()
@@ -1094,16 +1271,34 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun focusCenter() {
+    private fun focusCenter(lock: Boolean = false, logResult: Boolean = false) {
         val cam = camera ?: return
         val pv = previewView ?: return
         if (pv.width <= 0 || pv.height <= 0) return
         val point = pv.meteringPointFactory.createPoint(pv.width / 2f, pv.height / 2f)
-        val action = FocusMeteringAction.Builder(
+        val builder = FocusMeteringAction.Builder(
             point,
             FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
-        ).setAutoCancelDuration(2, TimeUnit.SECONDS).build()
-        cam.cameraControl.startFocusAndMetering(action)
+        )
+        if (lock) builder.disableAutoCancel() else builder.setAutoCancelDuration(2, TimeUnit.SECONDS)
+        val action = builder.build()
+        if (logResult) {
+            autoFocusResult = "pending"
+            autoFocusResultAtMs = System.currentTimeMillis() - autoStartedAt
+        }
+        val future = cam.cameraControl.startFocusAndMetering(action)
+        if (logResult) {
+            future.addListener({
+                val ok = try {
+                    future.get().isFocusSuccessful
+                } catch (_: Exception) {
+                    false
+                }
+                autoFocusResult = if (ok) "success" else "failed"
+                autoFocusResultAtMs = System.currentTimeMillis() - autoStartedAt
+                if (!ok && autoRunning) enableContinuousAf()
+            }, ContextCompat.getMainExecutor(this))
+        }
     }
 
     private fun focusAndWait(timeoutMs: Long, onDone: (Boolean, Long) -> Unit) {
