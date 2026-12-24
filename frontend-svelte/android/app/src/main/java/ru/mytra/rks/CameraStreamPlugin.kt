@@ -8,9 +8,17 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraMetadata
+import android.hardware.camera2.CaptureRequest
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
+import android.util.Size
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
@@ -20,11 +28,17 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.camera.camera2.interop.Camera2CameraControl
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.CaptureRequestOptions
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -68,17 +82,85 @@ class CameraStreamPlugin : Plugin() {
     private var currentZoom = 1f
     private var pendingCall: PluginCall? = null
     private var capturing = false
-    // BV6300: фокус доезжает позже 350 мс; после 2.4 с снимаем 3 кадра и
-    // выбираем самый резкий. Если резкость низкая — предлагаем переснять.
-    private val captureWaitMs = 2400L
-    private val captureFrames = 3
-    private val retakeSharpnessThreshold = 80.0
     private var skirtText = ""
     private var topText = ""
     private var bottomText = ""
     private var lat = 0.0
     private var lng = 0.0
     private val executor = Executors.newSingleThreadExecutor()
+
+    // Автоспуск 1.9-fast: 25 мс + авто-ISO, ROI-лапласиан, peak-fallback и post-check.
+    private val autoThreshold = 80.0
+    private val autoStableFrames = 2
+    private val autoMinWaitMs = 400L
+    private val autoTimeoutMs = 1800L
+    private val autoFallbackGraceMs = 400L
+    private val autoExposureNs = 25_000_000L
+    private val autoPostcheckMin = 200.0
+    private val autoClipGuard = 0.15
+    private var imageAnalysis: ImageAnalysis? = null
+    @Volatile private var autoRunning = false
+    private var autoTriggered = false
+    private var autoStartedAt = 0L
+    private var autoLastScore = 0.0
+    private var autoMaxScore = 0.0
+    private var autoStable = 0
+    @Volatile private var autoFallbackActive = false
+    private var autoTimeoutRunnable: Runnable? = null
+    private var autoFallbackRunnable: Runnable? = null
+    private var autoIsoMin = 100
+    private var autoIsoMax = 6400
+    private var autoIso = 1600
+    private var autoIsoLastAdjustAt = 0L
+    private var autoEffectiveExposureNs = autoExposureNs
+    private var autoLightingProfile = "normal"
+    private var autoProfileChanges = 0
+    private var sensorManager: SensorManager? = null
+    private var accelSensor: Sensor? = null
+    private var gyroSensor: Sensor? = null
+    private var motionListenerRegistered = false
+    private var motionAvailable = false
+    private val motionGravity = FloatArray(3)
+    private var motionGravityReady = false
+    @Volatile private var motionActive = false
+    @Volatile private var motionLastAt = 0L
+    @Volatile private var motionAccel = 0f
+    @Volatile private var motionGyro = 0f
+    private val motionListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            if (event.sensor.type == Sensor.TYPE_ACCELEROMETER) {
+                val ax = event.values[0]
+                val ay = event.values[1]
+                val az = event.values[2]
+                if (!motionGravityReady) {
+                    motionGravity[0] = ax; motionGravity[1] = ay; motionGravity[2] = az
+                    motionGravityReady = true
+                } else {
+                    motionGravity[0] = 0.8f * motionGravity[0] + 0.2f * ax
+                    motionGravity[1] = 0.8f * motionGravity[1] + 0.2f * ay
+                    motionGravity[2] = 0.8f * motionGravity[2] + 0.2f * az
+                }
+                val lx = ax - motionGravity[0]
+                val ly = ay - motionGravity[1]
+                val lz = az - motionGravity[2]
+                motionAccel = kotlin.math.sqrt(lx * lx + ly * ly + lz * lz)
+            } else if (event.sensor.type == Sensor.TYPE_GYROSCOPE) {
+                val gx = event.values[0]
+                val gy = event.values[1]
+                val gz = event.values[2]
+                motionGyro = kotlin.math.sqrt(gx * gx + gy * gy + gz * gz)
+            }
+            val moving = motionAccel > 1.5f || motionGyro > 0.25f
+            if (moving) {
+                motionActive = true
+                motionLastAt = System.currentTimeMillis()
+            } else if (System.currentTimeMillis() - motionLastAt > 250) {
+                motionActive = false
+            }
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+    }
 
     @PluginMethod
     fun prewarm(call: PluginCall) {
@@ -239,6 +321,7 @@ class CameraStreamPlugin : Plugin() {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             overlay = ov
             previewView = pv
+            initMotionSensors()
             startCamera()
         }
     }
@@ -253,11 +336,21 @@ class CameraStreamPlugin : Plugin() {
                 val pv = previewView ?: return@addListener
                 val preview = Preview.Builder().build().also { it.surfaceProvider = pv.surfaceProvider }
                 val capture = ImageCapture.Builder().setTargetRotation(pv.display.rotation).build()
+                val analysis = ImageAnalysis.Builder()
+                    .setTargetResolution(Size(1280, 720))
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .setTargetRotation(pv.display.rotation)
+                    .build()
+                analysis.setAnalyzer(executor) { proxy -> handleAutoFrame(proxy) }
                 imageCapture = capture
+                imageAnalysis = analysis
                 provider.unbindAll()
-                camera = provider.bindToLifecycle(act, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture)
+                camera = provider.bindToLifecycle(
+                    act, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture, analysis
+                )
                 currentZoom = 1f
                 applyZoomUi(1f)
+                Handler(Looper.getMainLooper()).postDelayed({ startAutoShutter() }, 150)
             } catch (e: Exception) {
                 hidePreview()
                 pendingCall?.reject("Ошибка камеры: ${e.message}")
@@ -303,7 +396,7 @@ class CameraStreamPlugin : Plugin() {
 
             if (lowQuality) {
                 val warning = TextView(act)
-                warning.text = "Снимок получился нерезким. Лучше переснять."
+                warning.text = "Снимок получился нерезким или пересвеченным. Лучше переснять."
                 warning.setTextColor(Color.WHITE)
                 warning.textSize = 16f
                 warning.gravity = Gravity.CENTER
@@ -325,6 +418,7 @@ class CameraStreamPlugin : Plugin() {
                 ov.removeView(confirmView)
                 confirmView = null
                 capturing = false
+                startAutoShutter()
             }
             val use = Button(act)
             use.text = "Использовать"
@@ -387,54 +481,143 @@ class CameraStreamPlugin : Plugin() {
 
     private fun capturePhoto() {
         if (capturing) return
-        capturing = true
-        val capture = imageCapture ?: run { capturing = false; return }
-        focusCenter()
-        Handler(Looper.getMainLooper()).postDelayed({
-            captureFrames(capture, mutableListOf(), 0)
-        }, captureWaitMs)
-    }
-
-    private fun captureFrames(capture: ImageCapture, files: MutableList<File>, index: Int) {
-        if (index >= captureFrames) {
-            processCapturedFrames(files)
+        if (!autoRunning) {
+            startAutoShutter()
             return
         }
-        val file = File.createTempFile("mytra_capture_${index}_", ".jpg", context.cacheDir)
+        triggerAutoCapture()
+    }
+
+    private fun initMotionSensors() {
+        sensorManager = context.getSystemService(android.content.Context.SENSOR_SERVICE) as? SensorManager
+        accelSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        gyroSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+        motionAvailable = accelSensor != null || gyroSensor != null
+    }
+
+    private fun startMotionSensors() {
+        if (!motionAvailable || motionListenerRegistered) return
+        val sm = sensorManager ?: return
+        try {
+            accelSensor?.let { sm.registerListener(motionListener, it, SensorManager.SENSOR_DELAY_GAME) }
+            gyroSensor?.let { sm.registerListener(motionListener, it, SensorManager.SENSOR_DELAY_GAME) }
+            motionListenerRegistered = accelSensor != null || gyroSensor != null
+        } catch (_: Exception) {
+            motionListenerRegistered = false
+        }
+    }
+
+    private fun stopMotionSensors() {
+        if (!motionListenerRegistered) return
+        try {
+            sensorManager?.unregisterListener(motionListener)
+        } catch (_: Exception) {
+        }
+        motionListenerRegistered = false
+    }
+
+    private fun startAutoShutter() {
+        if (autoRunning || capturing) return
+        val cam = camera ?: return
+        autoRunning = true
+        autoTriggered = false
+        autoStartedAt = System.currentTimeMillis()
+        autoLastScore = 0.0
+        autoMaxScore = 0.0
+        autoStable = 0
+        autoFallbackActive = false
+        autoFallbackRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
+        autoTimeoutRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
+        autoFallbackRunnable = null
+        autoTimeoutRunnable = null
+        autoEffectiveExposureNs = autoExposureNs
+        autoLightingProfile = "normal"
+        autoProfileChanges = 0
+        autoIso = 1600
+        autoIsoMin = 100
+        autoIsoMax = 6400
+        try {
+            val info = Camera2CameraInfo.from(cam.cameraInfo)
+            val range = info.getCameraCharacteristic(
+                CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE
+            )
+            if (range != null) {
+                autoIsoMin = range.lower
+                autoIsoMax = range.upper
+            }
+        } catch (_: Exception) {
+        }
+        autoIso = autoIso.coerceIn(autoIsoMin, autoIsoMax)
+        autoIsoLastAdjustAt = 0L
+        motionActive = false
+        motionLastAt = System.currentTimeMillis()
+        motionGravityReady = false
+        startMotionSensors()
+
+        resetCamera2Options()
+        enableContinuousAf()
+        applyManualExposure(autoEffectiveExposureNs, autoIso)
+
+        val timeout = Runnable { onAutoSoftTimeout() }
+        autoTimeoutRunnable = timeout
+        Handler(Looper.getMainLooper()).postDelayed(timeout, autoTimeoutMs)
+    }
+
+    private fun onAutoSoftTimeout() {
+        if (!autoRunning || capturing) return
+        val elapsed = System.currentTimeMillis() - autoStartedAt
+        if (autoMaxScore > 0.0 && autoLastScore >= 0.85 * autoMaxScore && elapsed >= autoMinWaitMs) {
+            triggerAutoCapture()
+            return
+        }
+        autoFallbackActive = true
+        val hard = Runnable {
+            if (autoRunning) triggerAutoCapture()
+        }
+        autoFallbackRunnable = hard
+        Handler(Looper.getMainLooper()).postDelayed(hard, autoFallbackGraceMs)
+    }
+
+    private fun triggerAutoCapture() {
+        if (capturing) return
+        val capture = imageCapture ?: return
+        autoRunning = false
+        autoTriggered = true
+        capturing = true
+        autoTimeoutRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
+        autoTimeoutRunnable = null
+        autoFallbackRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
+        autoFallbackRunnable = null
+        autoFallbackActive = false
+        stopMotionSensors()
+        val file = File.createTempFile("mytra_auto_", ".jpg", context.cacheDir)
         val output = ImageCapture.OutputFileOptions.Builder(file).build()
         capture.takePicture(output, executor, object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(results: ImageCapture.OutputFileResults) {
-                files.add(file)
-                captureFrames(capture, files, index + 1)
+                processCapturedFrame(file)
             }
 
             override fun onError(exc: ImageCaptureException) {
                 file.delete()
-                if (files.isEmpty()) {
-                    capturing = false
-                    rejectAfterHide("Ошибка съёмки: ${exc.message}")
-                } else {
-                    processCapturedFrames(files)
-                }
+                capturing = false
+                rejectAfterHide("Ошибка съёмки: ${exc.message}")
             }
         })
     }
 
-    private fun processCapturedFrames(files: List<File>) {
+    private fun processCapturedFrame(file: File) {
         try {
-            if (files.isEmpty()) throw IllegalStateException("Нет снятых кадров")
-            val scored = files.map { file -> file to sharpnessScore(file) }
-            val best = scored.maxByOrNull { it.second }
-                ?: throw IllegalStateException("Не удалось выбрать кадр")
-            val lowQuality = best.second < retakeSharpnessThreshold
-            val bmp = BitmapFactory.decodeFile(best.first.absolutePath)
+            val stats = imageStats(file)
+            val lowQuality = stats.first < autoPostcheckMin ||
+                stats.second < 15.0 || stats.second > 240.0 ||
+                stats.third >= autoClipGuard
+            val bmp = BitmapFactory.decodeFile(file.absolutePath)
                 ?: throw IllegalStateException("Не удалось декодировать снимок")
             val resized = resizeTo2560(bmp)
             val withBars = addBars(resized)
             val dataUrl = encodeImage(withBars)
             resized.recycle()
             withBars.recycle()
-
             val res = JSObject().put("dataUrl", dataUrl)
             capturing = false
             if (currentZoom > 1.05f || lowQuality) {
@@ -446,57 +629,203 @@ class CameraStreamPlugin : Plugin() {
             capturing = false
             rejectAfterHide("Ошибка обработки: ${e.message}")
         } finally {
-            files.forEach { it.delete() }
+            file.delete()
         }
     }
 
-    // Оценка резкости по уменьшенной копии: дисперсия лапласиана в центре кадра.
-    private fun sharpnessScore(file: File): Double {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.absolutePath, bounds)
-        var sample = 1
-        val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
-        while (maxDim / sample > 800) sample *= 2
-        val opts = BitmapFactory.Options().apply {
-            inSampleSize = sample
-            inMutable = false
+    private fun handleAutoFrame(proxy: ImageProxy) {
+        if (!autoRunning) {
+            proxy.close()
+            return
         }
-        val bmp = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return 0.0
-        val w = bmp.width
-        val h = bmp.height
-        if (w < 3 || h < 3) {
-            bmp.recycle()
-            return 0.0
+        try {
+            val elapsed = System.currentTimeMillis() - autoStartedAt
+            val stats = autoRoiStats(proxy)
+            val score = stats.first
+            val mean = stats.second
+            val clipHigh = stats.third
+            autoLastScore = score
+            if (score > autoMaxScore) autoMaxScore = score
+            updateLightingProfile(mean, clipHigh)
+            maybeAdjustIso(mean, elapsed)
+            val motionOk = !motionAvailable ||
+                (!motionActive && System.currentTimeMillis() - motionLastAt > 250L)
+            val waitOk = elapsed >= autoMinWaitMs
+            val clipOk = clipHigh < autoClipGuard
+            if (score >= autoThreshold && motionOk && waitOk && clipOk) autoStable++ else autoStable = 0
+            if (autoStable >= autoStableFrames && autoRunning && !autoTriggered) {
+                Handler(Looper.getMainLooper()).post { triggerAutoCapture() }
+            } else if (autoFallbackActive && autoRunning && !autoTriggered &&
+                autoMaxScore > 0.0 && score >= 0.85 * autoMaxScore &&
+                motionOk && waitOk && clipOk
+            ) {
+                Handler(Looper.getMainLooper()).post { triggerAutoCapture() }
+            }
+        } catch (_: Exception) {
+        } finally {
+            proxy.close()
         }
-        val pixels = IntArray(w * h)
-        bmp.getPixels(pixels, 0, w, 0, 0, w, h)
-        bmp.recycle()
-        val gray = FloatArray(w * h)
-        for (i in pixels.indices) {
-            val p = pixels[i]
-            gray[i] = 0.299f * ((p shr 16) and 0xFF) +
-                0.587f * ((p shr 8) and 0xFF) +
-                0.114f * (p and 0xFF)
+    }
+
+    private fun updateLightingProfile(mean: Double, clipHigh: Double) {
+        val profile = when {
+            mean < 55.0 -> "dark"
+            mean > 175.0 || clipHigh > 0.10 -> "bright"
+            else -> "normal"
         }
-        val x0 = (w * 0.15f).toInt()
-        val x1 = (w * 0.85f).toInt()
-        val y0 = (h * 0.15f).toInt()
-        val y1 = (h * 0.85f).toInt()
+        if (profile != autoLightingProfile) {
+            autoLightingProfile = profile
+            autoProfileChanges++
+        }
+        val targetExposure = if (profile == "bright") 12_500_000L else autoExposureNs
+        if (targetExposure != autoEffectiveExposureNs) {
+            autoEffectiveExposureNs = targetExposure
+            Handler(Looper.getMainLooper()).post {
+                if (autoRunning) applyManualExposure(autoEffectiveExposureNs, autoIso)
+            }
+        }
+    }
+
+    private fun maybeAdjustIso(mean: Double, elapsed: Long) {
+        if (elapsed < 250L || elapsed - autoIsoLastAdjustAt < 250L) return
+        autoIsoLastAdjustAt = elapsed
+        val next = when {
+            mean < 55.0 -> (autoIso * 1.5).toInt()
+            mean > 170.0 -> (autoIso * 0.7).toInt()
+            else -> autoIso
+        }.coerceIn(autoIsoMin, autoIsoMax)
+        if (next == autoIso) return
+        autoIso = next
+        Handler(Looper.getMainLooper()).post {
+            if (autoRunning) applyManualExposure(autoEffectiveExposureNs, autoIso)
+        }
+    }
+
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun resetCamera2Options() {
+        val cam = camera ?: return
+        try {
+            Camera2CameraControl.from(cam.cameraControl).clearCaptureRequestOptions()
+        } catch (_: Exception) {
+        }
+    }
+
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun enableContinuousAf() {
+        val cam = camera ?: return
+        try {
+            val options = CaptureRequestOptions.Builder()
+                .setCaptureRequestOption(
+                    CaptureRequest.CONTROL_AF_MODE,
+                    CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE
+                )
+                .build()
+            Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(options)
+        } catch (_: Exception) {
+        }
+    }
+
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun applyManualExposure(exposureNs: Long, iso: Int) {
+        val cam = camera ?: return
+        if (exposureNs <= 0L || iso <= 0) return
+        try {
+            val options = CaptureRequestOptions.Builder()
+                .setCaptureRequestOption(
+                    CaptureRequest.CONTROL_AF_MODE,
+                    CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE
+                )
+                .setCaptureRequestOption(
+                    CaptureRequest.CONTROL_AE_MODE,
+                    CameraMetadata.CONTROL_AE_MODE_OFF
+                )
+                .setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, exposureNs)
+                .setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, iso)
+                .build()
+            Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(options)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun autoRoiStats(proxy: ImageProxy): Triple<Double, Double, Double> {
+        val plane = proxy.planes[0]
+        val buffer = plane.buffer
+        val w = proxy.width
+        val h = proxy.height
+        val roi = minOf(300, w, h)
+        val x0 = (w - roi) / 2
+        val y0 = (h - roi) / 2
+        val gray = FloatArray(roi * roi)
         var sum = 0.0
-        var sumSq = 0.0
+        var high = 0
+        var idx = 0
+        for (y in y0 until y0 + roi) {
+            val row = y * plane.rowStride
+            for (x in x0 until x0 + roi) {
+                val value = (buffer.get(row + x * plane.pixelStride).toInt() and 0xFF).toFloat()
+                gray[idx++] = value
+                sum += value
+                if (value >= 245f) high++
+            }
+        }
+        val mean = sum / (roi * roi)
+        var lapSum = 0.0
+        var lapSq = 0.0
         var n = 0
-        for (y in (y0 + 1) until (y1 - 1)) {
-            val row = y * w
-            for (x in (x0 + 1) until (x1 - 1)) {
+        for (y in 1 until roi - 1) {
+            val row = y * roi
+            for (x in 1 until roi - 1) {
                 val i = row + x
-                val lap = 4f * gray[i] - gray[i - 1] - gray[i + 1] - gray[i - w] - gray[i + w]
-                sum += lap
-                sumSq += lap * lap
+                val lap = 4f * gray[i] - gray[i - 1] - gray[i + 1] - gray[i - roi] - gray[i + roi]
+                lapSum += lap
+                lapSq += lap * lap
                 n++
             }
         }
-        if (n == 0) return 0.0
-        return (sumSq / n - (sum / n) * (sum / n)).coerceAtLeast(0.0)
+        val score = if (n > 0) (lapSq / n - (lapSum / n) * (lapSum / n)).coerceAtLeast(0.0) else 0.0
+        return Triple(score, mean, high.toDouble() / gray.size)
+    }
+
+    private fun imageStats(file: File): Triple<Double, Double, Double> {
+        val bmp = BitmapFactory.decodeFile(file.absolutePath)
+            ?: return Triple(0.0, 0.0, 1.0)
+        try {
+            val w = bmp.width
+            val h = bmp.height
+            val roi = minOf(300, w, h)
+            val x0 = (w - roi) / 2
+            val y0 = (h - roi) / 2
+            val pixels = IntArray(roi * roi)
+            bmp.getPixels(pixels, 0, roi, x0, y0, roi, roi)
+            val gray = FloatArray(roi * roi)
+            var sum = 0.0
+            var high = 0
+            for (i in pixels.indices) {
+                val p = pixels[i]
+                val y = 0.299f * ((p shr 16) and 0xFF) +
+                    0.587f * ((p shr 8) and 0xFF) +
+                    0.114f * (p and 0xFF)
+                gray[i] = y
+                sum += y
+                if (y >= 250f) high++
+            }
+            var lapSum = 0.0
+            var lapSq = 0.0
+            var n = 0
+            for (yy in 1 until roi - 1) {
+                for (xx in 1 until roi - 1) {
+                    val i = yy * roi + xx
+                    val lap = 4f * gray[i] - gray[i - 1] - gray[i + 1] - gray[i - roi] - gray[i + roi]
+                    lapSum += lap
+                    lapSq += lap * lap
+                    n++
+                }
+            }
+            val score = if (n > 0) (lapSq / n - (lapSum / n) * (lapSum / n)).coerceAtLeast(0.0) else 0.0
+            return Triple(score, sum / gray.size, high.toDouble() / gray.size)
+        } finally {
+            bmp.recycle()
+        }
     }
 
     private fun resolveAfterHide(res: JSObject) {
@@ -516,15 +845,25 @@ class CameraStreamPlugin : Plugin() {
     private fun hidePreview() {
         val act = activity ?: return
         act.runOnUiThread {
+            autoRunning = false
+            autoTriggered = false
+            autoFallbackActive = false
+            autoTimeoutRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
+            autoFallbackRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
+            autoTimeoutRunnable = null
+            autoFallbackRunnable = null
+            stopMotionSensors()
             try {
                 if (torchOn) camera?.cameraControl?.enableTorch(false)
             } catch (_: Exception) {
             }
             torchOn = false
             try {
+                imageAnalysis?.clearAnalyzer()
                 cameraProvider?.unbindAll()
             } catch (_: Exception) {
             }
+            imageAnalysis = null
             cameraProvider = null
             camera = null
             imageCapture = null

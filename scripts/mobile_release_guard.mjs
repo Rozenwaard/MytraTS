@@ -309,12 +309,15 @@ check(
 	'таббар должен использовать только CSS-переменную Capacitor, иначе на Android 10 отступ удваивается'
 );
 check(
-	'Камера: ожидание 2.4 с, серия 3 кадров и выбор по резкости',
-	cameraKt.includes('captureWaitMs = 2400L') &&
-		cameraKt.includes('captureFrames = 3') &&
-		cameraKt.includes('sharpnessScore(file)') &&
-		cameraKt.includes('retakeSharpnessThreshold'),
-	'CameraStreamPlugin должен ждать фокус 2.4 с, снимать 3 кадра и выбирать лучший по резкости'
+	'Камера: auto_exp25_fast — 25 мс, авто-ISO, ROI-триггер и post-check',
+	cameraKt.includes('autoExposureNs = 25_000_000L') &&
+		cameraKt.includes('autoThreshold = 80.0') &&
+		cameraKt.includes('autoPostcheckMin = 200.0') &&
+		cameraKt.includes('autoClipGuard = 0.15') &&
+		cameraKt.includes('applyManualExposure') &&
+		cameraKt.includes('handleAutoFrame') &&
+		cameraKt.includes('imageStats(file)'),
+	'CameraStreamPlugin должен использовать быстрый auto-режим: 25 мс + авто-ISO, один финальный кадр и post-check'
 );
 
 let failed = 0;

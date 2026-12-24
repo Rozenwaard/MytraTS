@@ -107,6 +107,8 @@ class MainActivity : AppCompatActivity() {
     private var autoIsoMax = 6400
     private var autoIso = 1600
     private var autoIsoLastAdjustAt = 0L
+    private var autoIsoTargetLow = 55.0
+    private var autoIsoTargetHigh = 170.0
     private var autoIsoAdjustments = 0
     private var autoIsoSamples = JSONArray()
     private var autoLightingProfile = "normal"
@@ -235,8 +237,8 @@ class MainActivity : AppCompatActivity() {
         content.addView(title)
 
         val hint = TextView(this)
-        hint.text = "Отдельный полигон 1.9: 25 мс + авто-ISO, авто-профиль dark/bright, " +
-            "clipping guard и контрольные peak-режимы. Один финальный кадр + post-check."
+        hint.text = "Полигон 2.0: пять микро-вариантов auto_exp25_fast — порог, таймауты, " +
+            "центр AF и целевой ISO. Один финальный кадр + post-check."
         hint.textSize = 14f
         hint.setTextColor(Color.parseColor("#6B7280"))
         val hintLp = LinearLayout.LayoutParams(
@@ -290,11 +292,11 @@ class MainActivity : AppCompatActivity() {
         content.addView(motionCheck)
 
         val modes = listOf(
-            Triple("auto_exp25_iso", "AUTO: 25 мс + авто-ISO", "#85956e"),
-            Triple("auto_exp25_fast", "AUTO: 25 мс + авто-ISO быстро", "#4F6D5A"),
-            Triple("auto_peak150", "AUTO: peak 150 — strict 3 кадра", "#4F6D5A"),
-            Triple("auto_peak100", "AUTO: peak 100 — continuous AF", "#4F6D5A"),
-            Triple("auto_peak100_torch", "AUTO: peak 100 — вспышка +65", "#4F6D5A")
+            Triple("auto_exp25_fast", "AUTO: fast 80 / 400 / 1.8 с", "#85956e"),
+            Triple("auto_exp25_fast_t60", "AUTO: fast 60 / 300 / 1.5 с", "#4F6D5A"),
+            Triple("auto_exp25_fast_t100", "AUTO: fast 100 / 500 / 2.0 с", "#4F6D5A"),
+            Triple("auto_exp25_fast_center", "AUTO: fast 80 — центр AF", "#4F6D5A"),
+            Triple("auto_exp25_fast_iso70", "AUTO: fast 80 — ISO target 70/190", "#4F6D5A")
         )
         for ((mode, titleText, color) in modes) {
             val b = Button(this)
@@ -465,7 +467,9 @@ class MainActivity : AppCompatActivity() {
         val exposureCapNs: Long = 0L,
         val exposureIso: Int = 0,
         val dynamicIso: Boolean = false,
-        val fallbackGraceMs: Long = 600L
+        val fallbackGraceMs: Long = 600L,
+        val isoTargetLow: Double = 55.0,
+        val isoTargetHigh: Double = 170.0
     )
 
     private fun isAutoMode(mode: String): Boolean = mode.startsWith("auto")
@@ -483,6 +487,37 @@ class MainActivity : AppCompatActivity() {
             exposureIso = 1600,
             dynamicIso = true,
             fallbackGraceMs = 400L
+        )
+        "auto_exp25_fast_t60" -> AutoConfig(
+            60.0, 2, 1500L, 300L,
+            exposureCapNs = 25_000_000L,
+            exposureIso = 1600,
+            dynamicIso = true,
+            fallbackGraceMs = 300L
+        )
+        "auto_exp25_fast_t100" -> AutoConfig(
+            100.0, 2, 2000L, 500L,
+            exposureCapNs = 25_000_000L,
+            exposureIso = 1600,
+            dynamicIso = true,
+            fallbackGraceMs = 400L
+        )
+        "auto_exp25_fast_center" -> AutoConfig(
+            80.0, 2, 1800L, 400L,
+            centerFocus = true,
+            exposureCapNs = 25_000_000L,
+            exposureIso = 1600,
+            dynamicIso = true,
+            fallbackGraceMs = 400L
+        )
+        "auto_exp25_fast_iso70" -> AutoConfig(
+            80.0, 2, 1800L, 400L,
+            exposureCapNs = 25_000_000L,
+            exposureIso = 1600,
+            dynamicIso = true,
+            fallbackGraceMs = 400L,
+            isoTargetLow = 70.0,
+            isoTargetHigh = 190.0
         )
         "auto_peak150" -> AutoConfig(150.0, 3, 3500L, 1200L)
         "auto_peak100" -> AutoConfig(100.0, 2, 2500L, 800L)
@@ -514,6 +549,8 @@ class MainActivity : AppCompatActivity() {
         autoExposureCapNs = cfg.exposureCapNs
         autoExposureIso = cfg.exposureIso
         autoDynamicIso = cfg.dynamicIso
+        autoIsoTargetLow = cfg.isoTargetLow
+        autoIsoTargetHigh = cfg.isoTargetHigh
         autoFallbackGraceMs = cfg.fallbackGraceMs
         autoLightingProfile = if (cfg.exposureCapNs > 0L) "normal" else "auto"
         autoLightingChanges = 0
@@ -960,8 +997,8 @@ class MainActivity : AppCompatActivity() {
         if (elapsed < 250L || elapsed - autoIsoLastAdjustAt < 250L) return
         autoIsoLastAdjustAt = elapsed
         val next = when {
-            mean < 55.0 -> (autoIso * 1.5).toInt()
-            mean > 170.0 -> (autoIso * 0.7).toInt()
+            mean < autoIsoTargetLow -> (autoIso * 1.5).toInt()
+            mean > autoIsoTargetHigh -> (autoIso * 0.7).toInt()
             else -> autoIso
         }.coerceIn(autoIsoMin, autoIsoMax)
         if (next == autoIso) return

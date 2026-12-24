@@ -4,13 +4,15 @@
 
 ## Что делает
 
-Для каждого объекта/сценария доступны auto-режимы 1.9:
+Для каждого объекта/сценария доступны микро-варианты `auto_exp25_fast` 2.0:
 
-- `auto_exp25_iso` — выдержка 25 мс + авто-ISO, preview-порог 100, peak-fallback; авто-профиль dark/normal/bright;
-- `auto_exp25_fast` — то же, но порог 80, min-wait 400 мс, таймаут 1.8 с и peak-fallback 400 мс;
-- `auto_peak150` — контрольный quality-режим: порог 150, 3 подтверждения, ожидание 1200 мс, таймаут 3.5 с + peak-fallback;
-- `auto_peak100` — контрольный базовый continuous AF, порог 100;
-- `auto_peak100_torch` — контрольный auto-режим с вспышкой (автоэкспозиция, AE −1, ожидание 350 мс).
+- `auto_exp25_fast` — базовый: порог 80, min-wait 400 мс, таймаут 1.8 с, peak-fallback 400 мс;
+- `auto_exp25_fast_t60` — порог 60, min-wait 300 мс, таймаут 1.5 с, peak-fallback 300 мс;
+- `auto_exp25_fast_t100` — порог 100, min-wait 500 мс, таймаут 2.0 с, peak-fallback 400 мс;
+- `auto_exp25_fast_center` — базовый + центральный AF;
+- `auto_exp25_fast_iso70` — базовый + целевой meanY 70–190 (ISO поднимается раньше).
+
+Все варианты используют выдержку 25 мс + авто-ISO, авто-профиль dark/normal/bright, clipping guard 0.15 и post-check 200.
 
 Авто-профиль: dark при meanY < 55, bright при meanY > 175 или `clipHigh > 0.10`, иначе normal. В bright эффективная выдержка сокращается до 12.5 мс. Профиль и фактическая выдержка пишутся в meta (`lightingProfile`, `lightingProfileChanges`, `effectiveExposureNs`).
 
