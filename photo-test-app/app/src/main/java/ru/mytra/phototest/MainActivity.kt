@@ -109,6 +109,9 @@ class MainActivity : AppCompatActivity() {
     private var autoIsoLastAdjustAt = 0L
     private var autoIsoAdjustments = 0
     private var autoIsoSamples = JSONArray()
+    private var autoLightingProfile = "normal"
+    private var autoLightingChanges = 0
+    private var autoEffectiveExposureNs = 0L
     private var autoAnalysisWidth = 0
     private var autoAnalysisHeight = 0
     private var autoMaxScore = 0.0
@@ -172,7 +175,7 @@ class MainActivity : AppCompatActivity() {
     private var autoLastUiAt = 0L
     private var autoTimeoutRunnable: Runnable? = null
     private var autoFallbackRunnable: Runnable? = null
-    private val autoFallbackGraceMs = 600L
+    private var autoFallbackGraceMs = 600L
     private var videoSaving = false
     private var videoSaved = 0
     private val videoTarget = 15
@@ -232,8 +235,8 @@ class MainActivity : AppCompatActivity() {
         content.addView(title)
 
         val hint = TextView(this)
-        hint.text = "Отдельный полигон 1.8: выдержка 25 мс + авто-ISO, вспышка и контрольные " +
-            "peak-режимы. Один финальный кадр + post-check. Объект — в белый квадрат."
+        hint.text = "Отдельный полигон 1.9: 25 мс + авто-ISO, авто-профиль dark/bright, " +
+            "clipping guard и контрольные peak-режимы. Один финальный кадр + post-check."
         hint.textSize = 14f
         hint.setTextColor(Color.parseColor("#6B7280"))
         val hintLp = LinearLayout.LayoutParams(
@@ -288,7 +291,7 @@ class MainActivity : AppCompatActivity() {
 
         val modes = listOf(
             Triple("auto_exp25_iso", "AUTO: 25 мс + авто-ISO", "#85956e"),
-            Triple("auto_exp25_torch", "AUTO: 25 мс + авто-ISO + вспышка", "#4F6D5A"),
+            Triple("auto_exp25_fast", "AUTO: 25 мс + авто-ISO быстро", "#4F6D5A"),
             Triple("auto_peak150", "AUTO: peak 150 — strict 3 кадра", "#4F6D5A"),
             Triple("auto_peak100", "AUTO: peak 100 — continuous AF", "#4F6D5A"),
             Triple("auto_peak100_torch", "AUTO: peak 100 — вспышка +65", "#4F6D5A")
@@ -461,7 +464,8 @@ class MainActivity : AppCompatActivity() {
         val torchSettleMs: Long = 350L,
         val exposureCapNs: Long = 0L,
         val exposureIso: Int = 0,
-        val dynamicIso: Boolean = false
+        val dynamicIso: Boolean = false,
+        val fallbackGraceMs: Long = 600L
     )
 
     private fun isAutoMode(mode: String): Boolean = mode.startsWith("auto")
@@ -473,14 +477,12 @@ class MainActivity : AppCompatActivity() {
             exposureIso = 1600,
             dynamicIso = true
         )
-        "auto_exp25_torch" -> AutoConfig(
-            100.0, 2, 2500L, 800L,
-            autoTorch = true,
-            torchMeanThreshold = 65.0,
-            torchSettleMs = 350L,
+        "auto_exp25_fast" -> AutoConfig(
+            80.0, 2, 1800L, 400L,
             exposureCapNs = 25_000_000L,
             exposureIso = 1600,
-            dynamicIso = true
+            dynamicIso = true,
+            fallbackGraceMs = 400L
         )
         "auto_peak150" -> AutoConfig(150.0, 3, 3500L, 1200L)
         "auto_peak100" -> AutoConfig(100.0, 2, 2500L, 800L)
@@ -512,6 +514,10 @@ class MainActivity : AppCompatActivity() {
         autoExposureCapNs = cfg.exposureCapNs
         autoExposureIso = cfg.exposureIso
         autoDynamicIso = cfg.dynamicIso
+        autoFallbackGraceMs = cfg.fallbackGraceMs
+        autoLightingProfile = if (cfg.exposureCapNs > 0L) "normal" else "auto"
+        autoLightingChanges = 0
+        autoEffectiveExposureNs = cfg.exposureCapNs
         autoIsoLastAdjustAt = 0L
         autoIsoAdjustments = 0
         autoIsoSamples = JSONArray()
@@ -669,7 +675,10 @@ class MainActivity : AppCompatActivity() {
             val post = imageFileStats(file)
             val postScore = post?.optDouble("score", 0.0) ?: 0.0
             val postMean = post?.optDouble("mean", 0.0) ?: 0.0
-            val postPass = postScore >= postCheckMinScore && postMean in 15.0..240.0
+            val postClipHigh = post?.optDouble("clippedHigh", 0.0) ?: 0.0
+            val postPass = postScore >= postCheckMinScore &&
+                postMean in 15.0..240.0 &&
+                postClipHigh < 0.15
             val meta = JSONObject()
             meta.put("device", "${Build.MANUFACTURER} ${Build.MODEL}")
             meta.put("android", Build.VERSION.SDK_INT)
@@ -727,6 +736,9 @@ class MainActivity : AppCompatActivity() {
                 put("isoFinal", autoIso)
                 put("isoAdjustments", autoIsoAdjustments)
                 put("isoSamples", autoIsoSamples)
+                put("lightingProfile", autoLightingProfile)
+                put("lightingProfileChanges", autoLightingChanges)
+                put("effectiveExposureNs", autoEffectiveExposureNs)
                 put("motionGateEnabled", motionGateEnabled)
                 put("motionAvailable", motionAvailable)
                 put("motionActiveAtTrigger", motionActive)
@@ -737,7 +749,9 @@ class MainActivity : AppCompatActivity() {
             meta.put("postcheck", JSONObject().apply {
                 put("score", postScore)
                 put("meanY", postMean)
+                put("clippedHigh", postClipHigh)
                 put("minScore", postCheckMinScore)
+                put("clipGuard", 0.15)
                 put("pass", postPass)
                 put("retakeSuggested", !postPass)
                 post?.let { put("details", it) }
@@ -776,7 +790,7 @@ class MainActivity : AppCompatActivity() {
             val startedAt = autoStartedAt
             autoAnalysisWidth = proxy.width
             autoAnalysisHeight = proxy.height
-            val (score, mean) = autoRoiStats(proxy)
+            val (score, mean, clipHigh) = autoRoiStats(proxy)
             autoLastScore = score
             autoLastMean = mean
             val elapsed = System.currentTimeMillis() - startedAt
@@ -794,6 +808,7 @@ class MainActivity : AppCompatActivity() {
                     put("moving", motionActive)
                 })
             }
+            updateLightingProfile(mean, clipHigh, elapsed)
             maybeAdjustIso(mean, elapsed)
             if (autoUseTorch && !autoTorchOn && mean < autoTorchMeanThreshold) {
                 enableAutoTorch()
@@ -802,7 +817,8 @@ class MainActivity : AppCompatActivity() {
             val waitOk = elapsed >= autoMinWaitMs
             val torchOk = !autoUseTorch || !autoTorchOn ||
                 System.currentTimeMillis() - autoTorchEnabledAt >= autoTorchSettleMs
-            if (score >= autoThreshold && motionOk && waitOk && torchOk) autoStable++ else autoStable = 0
+            val clipOk = autoExposureCapNs <= 0L || clipHigh < 0.15
+            if (score >= autoThreshold && motionOk && waitOk && torchOk && clipOk) autoStable++ else autoStable = 0
             if (elapsed - autoLastUiAt > 100) {
                 autoLastUiAt = elapsed
                 runOnUiThread { updateAutoInfo(score, mean, autoStable) }
@@ -816,7 +832,7 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread { triggerAutoCapture("threshold") }
             } else if (autoFallbackActive && autoRunning && !autoTriggered &&
                 autoMaxScore > 0.0 && score >= 0.85 * autoMaxScore &&
-                motionOk && waitOk && torchOk
+                motionOk && waitOk && torchOk && clipOk
             ) {
                 autoRunning = false
                 autoTriggered = true
@@ -921,6 +937,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun updateLightingProfile(mean: Double, clipHigh: Double, elapsed: Long) {
+        if (autoExposureCapNs <= 0L) return
+        val profile = when {
+            mean < 55.0 -> "dark"
+            mean > 175.0 || clipHigh > 0.10 -> "bright"
+            else -> "normal"
+        }
+        if (profile != autoLightingProfile) {
+            autoLightingProfile = profile
+            autoLightingChanges++
+        }
+        val targetExposure = if (profile == "bright") minOf(autoExposureCapNs, 12_500_000L) else autoExposureCapNs
+        if (targetExposure != autoEffectiveExposureNs) {
+            autoEffectiveExposureNs = targetExposure
+            runOnUiThread { applyManualExposure(autoEffectiveExposureNs, autoIso) }
+        }
+    }
+
     private fun maybeAdjustIso(mean: Double, elapsed: Long) {
         if (!autoDynamicIso || autoExposureCapNs <= 0L) return
         if (elapsed < 250L || elapsed - autoIsoLastAdjustAt < 250L) return
@@ -940,7 +974,7 @@ class MainActivity : AppCompatActivity() {
                 put("iso", next)
             })
         }
-        runOnUiThread { applyManualExposure(autoExposureCapNs, autoIso) }
+        runOnUiThread { applyManualExposure(autoEffectiveExposureNs, autoIso) }
     }
 
     private fun startMotionSensors() {
@@ -964,7 +998,7 @@ class MainActivity : AppCompatActivity() {
         motionListenerRegistered = false
     }
 
-    private fun autoRoiStats(proxy: ImageProxy): Pair<Double, Double> {
+    private fun autoRoiStats(proxy: ImageProxy): Triple<Double, Double, Double> {
         val plane = proxy.planes[0]
         val buffer = plane.buffer
         val w = proxy.width
@@ -974,6 +1008,7 @@ class MainActivity : AppCompatActivity() {
         val y0 = (h - roi) / 2
         val gray = FloatArray(roi * roi)
         var sum = 0.0
+        var high = 0
         var idx = 0
         for (y in y0 until y0 + roi) {
             val row = y * plane.rowStride
@@ -981,6 +1016,7 @@ class MainActivity : AppCompatActivity() {
                 val value = (buffer.get(row + x * plane.pixelStride).toInt() and 0xFF).toFloat()
                 gray[idx++] = value
                 sum += value
+                if (value >= 245f) high++
             }
         }
         val mean = sum / (roi * roi)
@@ -998,7 +1034,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val score = if (n > 0) (lapSq / n - (lapSum / n) * (lapSum / n)).coerceAtLeast(0.0) else 0.0
-        return Pair(score, mean)
+        return Triple(score, mean, high.toDouble() / gray.size)
     }
 
     private fun imageFileStats(file: File): JSONObject? {

@@ -4,15 +4,17 @@
 
 ## Что делает
 
-Для каждого объекта/сценария доступны auto-режимы 1.8:
+Для каждого объекта/сценария доступны auto-режимы 1.9:
 
-- `auto_exp25_iso` — выдержка 25 мс + авто-ISO по средней яркости, preview-порог 100, peak-fallback;
-- `auto_exp25_torch` — то же + вспышка при среднем Y < 65, ожидание 350 мс после включения;
+- `auto_exp25_iso` — выдержка 25 мс + авто-ISO, preview-порог 100, peak-fallback; авто-профиль dark/normal/bright;
+- `auto_exp25_fast` — то же, но порог 80, min-wait 400 мс, таймаут 1.8 с и peak-fallback 400 мс;
 - `auto_peak150` — контрольный quality-режим: порог 150, 3 подтверждения, ожидание 1200 мс, таймаут 3.5 с + peak-fallback;
 - `auto_peak100` — контрольный базовый continuous AF, порог 100;
 - `auto_peak100_torch` — контрольный auto-режим с вспышкой (автоэкспозиция, AE −1, ожидание 350 мс).
 
-Peak-fallback: если после soft-таймаута порог не достигнут, снимок делается не сразу, а когда score снова достигает `0.85 * maxSeen`; если за 600 мс этого не произошло — жёсткий timeout. В meta пишутся `peakMaxScore`, `peakMaxAtMs`, `torchEnabledAtMs`, `exposureCapNs`, `isoMin`, `isoMax`, `isoFinal`, `isoAdjustments`, `isoSamples`. Авто-ISO: при 25 мс ISO меняется шагом ×1.5 при meanY < 55 и ×0.7 при meanY > 170, с шагом 250 мс. Финальный post-check остаётся независимым: минимум 200; дополнительно пишутся `std`, `scorePerStd`, `scorePerStd2`.
+Авто-профиль: dark при meanY < 55, bright при meanY > 175 или `clipHigh > 0.10`, иначе normal. В bright эффективная выдержка сокращается до 12.5 мс. Профиль и фактическая выдержка пишутся в meta (`lightingProfile`, `lightingProfileChanges`, `effectiveExposureNs`).
+
+Peak-fallback: если после soft-таймаута порог не достигнут, снимок делается не сразу, а когда score снова достигает `0.85 * maxSeen`; если за 600 мс этого не произошло — жёсткий timeout. В meta пишутся `peakMaxScore`, `peakMaxAtMs`, `torchEnabledAtMs`, `exposureCapNs`, `isoMin`, `isoMax`, `isoFinal`, `isoAdjustments`, `isoSamples`. Авто-ISO: при 25 мс ISO меняется шагом ×1.5 при meanY < 55 и ×0.7 при meanY > 170, с шагом 250 мс. Финальный post-check остаётся независимым: минимум 200, `meanY` 15–240 и новый clipping guard `clippedHigh < 0.15`; дополнительно пишутся `std`, `scorePerStd`, `scorePerStd2`.
 
 В auto-режиме анализируется только `Y`-плоскость `ImageAnalysis`, центральная ROI 300×300.
 «2–3 кадра» в подписи — это **подтверждающие кадры анализа**, а не отдельные снимки. Финальный `ImageCapture` всегда один.
