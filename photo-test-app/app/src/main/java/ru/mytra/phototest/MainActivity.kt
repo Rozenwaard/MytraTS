@@ -83,6 +83,7 @@ class MainActivity : AppCompatActivity() {
     private var autoStable = 0
     private var autoLastScore = 0.0
     private var autoLastMean = 0.0
+    private val postCheckMinScore = 200.0
     private var autoThreshold = 40.0
     private var autoStableNeeded = 2
     private var autoTimeoutMs = 2500L
@@ -530,10 +531,15 @@ class MainActivity : AppCompatActivity() {
             val post = imageFileStats(file)
             val postScore = post?.optDouble("score", 0.0) ?: 0.0
             val postMean = post?.optDouble("mean", 0.0) ?: 0.0
-            val postPass = postScore >= autoThreshold && postMean in 15.0..240.0
+            val postPass = postScore >= postCheckMinScore && postMean in 15.0..240.0
             val meta = JSONObject()
             meta.put("device", "${Build.MANUFACTURER} ${Build.MODEL}")
             meta.put("android", Build.VERSION.SDK_INT)
+            try {
+                meta.put("appVersion", packageManager.getPackageInfo(packageName, 0).versionName)
+            } catch (_: Exception) {
+                meta.put("appVersion", "unknown")
+            }
             meta.put("mode", autoModeName)
             meta.put("label", testLabel)
             meta.put("scenario", testScenario)
@@ -570,6 +576,7 @@ class MainActivity : AppCompatActivity() {
             meta.put("postcheck", JSONObject().apply {
                 put("score", postScore)
                 put("meanY", postMean)
+                put("minScore", postCheckMinScore)
                 put("pass", postPass)
                 put("retakeSuggested", !postPass)
                 post?.let { put("details", it) }
