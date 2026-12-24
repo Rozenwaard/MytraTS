@@ -2,11 +2,16 @@ package ru.mytra.phototest
 
 import android.Manifest
 import android.content.ContentValues
+import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Matrix
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureRequest
 import android.os.Build
@@ -19,6 +24,7 @@ import android.util.Size
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -83,6 +89,54 @@ class MainActivity : AppCompatActivity() {
     private var autoUseTorch = false
     private var autoCenterFocus = false
     @Volatile private var autoTorchOn = false
+    private var motionGateEnabled = false
+    private var motionAvailable = false
+    private var sensorManager: SensorManager? = null
+    private var accelSensor: Sensor? = null
+    private var gyroSensor: Sensor? = null
+    private val gravity = FloatArray(3)
+    private var gravityReady = false
+    @Volatile private var motionActive = false
+    @Volatile private var lastMotionAt = 0L
+    @Volatile private var motionAccel = 0f
+    @Volatile private var motionGyro = 0f
+    private var motionCheck: CheckBox? = null
+    private var motionListenerRegistered = false
+    private val motionListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            if (event.sensor.type == Sensor.TYPE_ACCELEROMETER) {
+                val ax = event.values[0]
+                val ay = event.values[1]
+                val az = event.values[2]
+                if (!gravityReady) {
+                    gravity[0] = ax; gravity[1] = ay; gravity[2] = az
+                    gravityReady = true
+                } else {
+                    gravity[0] = 0.8f * gravity[0] + 0.2f * ax
+                    gravity[1] = 0.8f * gravity[1] + 0.2f * ay
+                    gravity[2] = 0.8f * gravity[2] + 0.2f * az
+                }
+                val lx = ax - gravity[0]
+                val ly = ay - gravity[1]
+                val lz = az - gravity[2]
+                motionAccel = kotlin.math.sqrt(lx * lx + ly * ly + lz * lz)
+            } else if (event.sensor.type == Sensor.TYPE_GYROSCOPE) {
+                val gx = event.values[0]
+                val gy = event.values[1]
+                val gz = event.values[2]
+                motionGyro = kotlin.math.sqrt(gx * gx + gy * gy + gz * gz)
+            }
+            val moving = motionAccel > 1.5f || motionGyro > 0.25f
+            if (moving) {
+                motionActive = true
+                lastMotionAt = System.currentTimeMillis()
+            } else if (System.currentTimeMillis() - lastMotionAt > 250) {
+                motionActive = false
+            }
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+    }
     private var autoTriggerType = ""
     private var autoTriggerScore = 0.0
     private var autoTriggerAtMs = 0L
@@ -122,6 +176,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        accelSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        gyroSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+        motionAvailable = accelSensor != null || gyroSensor != null
         buildUi()
     }
 
@@ -183,8 +241,20 @@ class MainActivity : AppCompatActivity() {
         scenarioInput.setTextSize(16f)
         content.addView(scenarioInput)
 
+        motionCheck = CheckBox(this).apply {
+            text = if (motionAvailable) {
+                "Стоп по движению (акселерометр/гироскоп)"
+            } else {
+                "Датчики движения недоступны"
+            }
+            isEnabled = motionAvailable
+            setTextColor(Color.parseColor("#1F2937"))
+            setOnCheckedChangeListener { _, checked -> motionGateEnabled = checked }
+        }
+        content.addView(motionCheck)
+
         val modes = listOf(
-            Triple("auto", "AUTO: базовый — 500 / 2 кадра / 2.5 с", "#85956e"),
+            Triple("auto", "AUTO: базовый — 500 / 2 подтв. / 2.5 с", "#85956e"),
             Triple("auto_center", "AUTO: центр AF — 500 / 2 / 2.5 с", "#4F6D5A"),
             Triple("auto_fast", "AUTO: быстрый — 300 / 2 / 1.5 с", "#4F6D5A"),
             Triple("auto_strict", "AUTO: строгий — 800 / 3 / 3.5 с", "#4F6D5A"),
@@ -370,6 +440,10 @@ class MainActivity : AppCompatActivity() {
         autoTorchOn = false
         autoLastUiAt = 0L
         autoStartedAt = System.currentTimeMillis()
+        motionActive = false
+        lastMotionAt = System.currentTimeMillis()
+        gravityReady = false
+        startMotionSensors()
 
         val base = File(getExternalFilesDir(null) ?: filesDir, "photo-tests")
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US).format(Date())
@@ -467,6 +541,11 @@ class MainActivity : AppCompatActivity() {
                 put("triggerScore", autoTriggerScore)
                 put("torchRequested", autoUseTorch)
                 put("torchEnabled", autoTorchOn)
+                put("motionGateEnabled", motionGateEnabled)
+                put("motionAvailable", motionAvailable)
+                put("motionActiveAtTrigger", motionActive)
+                put("motionAccelAtTrigger", motionAccel)
+                put("motionGyroAtTrigger", motionGyro)
                 put("samples", autoSamples)
             })
             meta.put("postcheck", JSONObject().apply {
@@ -517,12 +596,16 @@ class MainActivity : AppCompatActivity() {
                     put("atMs", elapsed)
                     put("score", score)
                     put("meanY", mean)
+                    put("motionAccel", motionAccel)
+                    put("motionGyro", motionGyro)
+                    put("moving", motionActive)
                 })
             }
             if (autoUseTorch && !autoTorchOn && mean < 70.0) {
                 enableAutoTorch()
             }
-            if (score >= autoThreshold) autoStable++ else autoStable = 0
+            val motionOk = !motionGateEnabled || (!motionActive && System.currentTimeMillis() - lastMotionAt > 250)
+            if (score >= autoThreshold && motionOk) autoStable++ else autoStable = 0
             if (elapsed - autoLastUiAt > 100) {
                 autoLastUiAt = elapsed
                 runOnUiThread { updateAutoInfo(score, mean, autoStable) }
@@ -579,6 +662,27 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {
             focusCenter()
         }
+    }
+
+    private fun startMotionSensors() {
+        if (!motionAvailable || motionListenerRegistered) return
+        val sm = sensorManager ?: return
+        try {
+            accelSensor?.let { sm.registerListener(motionListener, it, SensorManager.SENSOR_DELAY_GAME) }
+            gyroSensor?.let { sm.registerListener(motionListener, it, SensorManager.SENSOR_DELAY_GAME) }
+            motionListenerRegistered = accelSensor != null || gyroSensor != null
+        } catch (_: Exception) {
+            motionListenerRegistered = false
+        }
+    }
+
+    private fun stopMotionSensors() {
+        if (!motionListenerRegistered) return
+        try {
+            sensorManager?.unregisterListener(motionListener)
+        } catch (_: Exception) {
+        }
+        motionListenerRegistered = false
     }
 
     private fun autoRoiStats(proxy: ImageProxy): Pair<Double, Double> {
@@ -915,6 +1019,7 @@ class MainActivity : AppCompatActivity() {
         autoTorchOn = false
         autoTimeoutRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
         autoTimeoutRunnable = null
+        stopMotionSensors()
         try {
             torchOffSafe()
             imageAnalysis?.clearAnalyzer()
