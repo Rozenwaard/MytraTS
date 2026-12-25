@@ -37,6 +37,8 @@ WORK_REPORT_MAP = {
 PHASE_WORKS = {"Проведение инструментальных проверок", "Допуск в эксплуатацию ПУ"}
 # Соисполнитель обязателен только для этих видов работ (3ф).
 COEXECUTOR_REQUIRED_WORKS = {"Инструментальная проверка 3ф", "Допуск ПУ 3ф"}
+ALCOR_TITLE = "Выполнение задания в Алькоре"
+ALCOR_KEY = "__alcor__"
 
 # Приоритет при мердже дублей: успешный акт важнее недопуска.
 ACT_PRIORITY = {
@@ -274,7 +276,10 @@ def parse_balances_workbook(content: bytes, users: list[dict], work_norms: dict[
 
         work_type = _text(value("work_type"))
         phase = _text(value("phase")).lower().replace(" ", "")
-        task_report = _parse_work_report(work_type, phase)
+        if act_type == "Акт недопуска":
+            task_report = "Недопуск без уведомления"
+        else:
+            task_report = _parse_work_report(work_type, phase)
         if task_report is None:
             skipped_unsupported += 1
             unsupported_works[work_type] += 1
@@ -288,6 +293,11 @@ def parse_balances_workbook(content: bytes, users: list[dict], work_norms: dict[
         source_department = _text(value("source_department"))
         address = _text(value("address"))
         region = region_from(None, address) or ""
+        base_norm = (work_norms or {}).get(task_report)
+        norm = (
+            base_norm + int((work_norms or {}).get(ALCOR_KEY, 0))
+            if base_norm is not None else None
+        )
         row_data = {
             "source_row": source_row,
             "source_department": source_department,
@@ -304,7 +314,7 @@ def parse_balances_workbook(content: bytes, users: list[dict], work_norms: dict[
             "region": region,
             "grid": BRANCH_BY_DEPARTMENT.get(source_department, ""),
             "task_report": task_report,
-            "norm": (work_norms or {}).get(task_report),
+            "norm": norm,
             "department": user.get("dept") or "",
             "locale": user.get("locale") or "",
         }
@@ -403,7 +413,12 @@ async def read_work_norms(session) -> dict[str, int]:
         "SELECT short, MIN(norm) AS norm FROM work_catalog "
         "WHERE customer = 'РЛЭ' AND short IS NOT NULL AND TRIM(short) <> '' "
         "GROUP BY short"))).mappings().all()
-    return {r["short"]: int(r["norm"]) for r in rows if r["norm"] is not None}
+    result = {r["short"]: int(r["norm"]) for r in rows if r["norm"] is not None}
+    alcor = (await session.execute(text(
+        "SELECT norm FROM work_catalog WHERE short = :short OR title = :short LIMIT 1"),
+        {"short": ALCOR_TITLE})).scalar()
+    result[ALCOR_KEY] = int(alcor or 0)
+    return result
 
 
 async def read_workers(session) -> list[dict]:

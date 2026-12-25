@@ -293,11 +293,11 @@
 			<colgroup>
 				<col style="width: 3%" />
 				<col style="width: 6%" />
-				<col style="width: 14%" />
+				<col style="width: 11%" />
 				<col style="width: 31%" />
 				<col style="width: 8%" />
 				<col style="width: 15%" />
-				<col style="width: 15%" />
+				<col style="width: 18%" />
 				<col style="width: 4%" />
 				<col style="width: 4%" />
 			</colgroup>

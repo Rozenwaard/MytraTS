@@ -338,6 +338,8 @@ check(
 	balancesService.includes('CREATE TABLE IF NOT EXISTS mobnuis') &&
 		balancesService.includes('WORK_REPORT_MAP') &&
 		balancesService.includes('COEXECUTOR_REQUIRED_WORKS') &&
+		balancesService.includes('ALCOR_TITLE') &&
+		balancesService.includes('Акт недопуска') &&
 		balancesService.includes('read_work_norms') &&
 		balancesService.includes('read_workers') &&
 		balancesService.includes('_match_user') &&
@@ -356,6 +358,7 @@ check(
 		balancesPage.includes('sendBalancesToReport') &&
 		balancesPage.includes('fetchFinReportPeriods') &&
 		balancesPage.includes('setBalanceCoexecutor') &&
+		balancesPage.includes('resetFilters') &&
 		balancesList.includes('balanceReestrUrl'),
 	'новый раздел Балансы должен сохранять фильтр по users, мердж дублей и отдельную загрузку админом'
 );

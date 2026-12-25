@@ -196,6 +196,18 @@
 		void load();
 	}
 
+	function resetFilters() {
+		if (searchTimer) clearTimeout(searchTimer);
+		search = '';
+		branchFilter = '';
+		executorFilter = '';
+		workFilter = '';
+		reportFilter = '';
+		departmentFilter = '';
+		selected = new Set();
+		void load();
+	}
+
 	function toggle(id: number) {
 		const next = new Set(selected);
 		if (next.has(id)) next.delete(id);
@@ -321,11 +333,12 @@
 <div class="flex h-full flex-col p-4">
 	<div class="mb-3 flex flex-wrap items-center gap-2">
 		<Input
-			class="w-[320px]"
+			class="w-[290px]"
 			placeholder="Номер ЭО, исполнитель, адрес…"
 			bind:value={search}
 			oninput={onSearchInput}
 		/>
+		<Button variant="outline" size="sm" onclick={resetFilters}>Сбросить</Button>
 		<select
 			class="h-9 rounded-md border border-input bg-background px-2 text-sm"
 			bind:value={branchFilter}
@@ -401,11 +414,11 @@
 			<colgroup>
 				<col style="width: 3%" />
 				<col style="width: 6%" />
-				<col style="width: 14%" />
+				<col style="width: 11%" />
 				<col style="width: 31%" />
 				<col style="width: 8%" />
 				<col style="width: 15%" />
-				<col style="width: 15%" />
+				<col style="width: 18%" />
 				<col style="width: 4%" />
 				<col style="width: 4%" />
 			</colgroup>
