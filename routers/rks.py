@@ -9,7 +9,7 @@ from litestar import Router
 from litestar.connection import Request
 from litestar.exceptions import NotAuthorizedException
 from litestar.enums import RequestEncodingType
-from litestar.handlers import get, patch, post, put
+from litestar.handlers import delete, get, patch, post, put
 from litestar.params import Body
 from litestar.response import Response
 from sqlalchemy import text
@@ -32,7 +32,7 @@ from services.rks_slots import (
 )
 from services.print_forms import build_registry_xlsx
 from services.reestr import max_reestr_seq, reestr_code
-from services.task_rollback import rollback_completed_task
+from services.task_rollback import delete_rks_task, rollback_completed_task
 
 ADMIN_ROLES = ("администратор", "специалист")
 SCHEDULE_ROLES = ("администратор", "специалист")
@@ -416,6 +416,41 @@ async def api_rks_rollback(
         except ValueError as exc:
             return Response(content=json.dumps({"error": str(exc)}, ensure_ascii=False),
                             media_type="application/json", status_code=409)
+    return Response(content=json.dumps(result, ensure_ascii=False),
+                    media_type="application/json")
+
+
+@delete("/rks/tasks/{task_number:str}", guards=[require_auth], status_code=200)
+async def api_rks_delete_task(
+    request: Request, task_number: str, db_session: AsyncSession,
+) -> Response:
+    """Полное удаление РКС-задания — только администратор."""
+    user = await get_current_user(request, db_session)
+    if not user:
+        raise NotAuthorizedException()
+    if user.effective_role != "администратор":
+        return Response(content=json.dumps({"error": "Нет прав"}, ensure_ascii=False),
+                        media_type="application/json", status_code=403)
+    async with sand_session_factory() as sand_session:
+        try:
+            result = await delete_rks_task(sand_session, task_number)
+        except LookupError as exc:
+            return Response(content=json.dumps({"error": str(exc)}, ensure_ascii=False),
+                            media_type="application/json", status_code=404)
+        except ValueError as exc:
+            return Response(content=json.dumps({"error": str(exc)}, ensure_ascii=False),
+                            media_type="application/json", status_code=400)
+        await sand_session.commit()
+
+    base = Path(PHOTOS_DIR).resolve()
+    for raw in result.pop("photo_paths", []):
+        try:
+            photo = (base / raw).resolve()
+            photo.relative_to(base)
+            if photo.is_file():
+                photo.unlink()
+        except (OSError, ValueError):
+            continue
     return Response(content=json.dumps(result, ensure_ascii=False),
                     media_type="application/json")
 
@@ -1131,5 +1166,5 @@ rks_router = Router("/api", route_handlers=[
     api_rks_task_report, api_rks_task_report_get,
     api_rks_task_photos, api_rks_photo,
     api_rks_change_due_date, api_rks_object_points, api_rks_add_point,
-    api_rks_remove_control, api_rks_tag, api_rks_recall, api_rks_rollback,
+    api_rks_remove_control, api_rks_tag, api_rks_recall, api_rks_rollback, api_rks_delete_task,
 ])

@@ -429,6 +429,24 @@ export async function tagRksTasks(taskNumbers: string[], tag: string): Promise<{
 	return res.json();
 }
 
+export async function deleteRksTask(taskNumber: string): Promise<{
+	success: boolean;
+	task_number: string;
+	status: string | null;
+	reports_deleted: number;
+	photos_deleted: number;
+}> {
+	const res = await fetch(`/api/rks/tasks/${encodeURIComponent(taskNumber)}`, {
+		method: 'DELETE',
+		credentials: 'include'
+	});
+	if (!res.ok) {
+		const body = (await res.json().catch(() => ({}))) as { error?: string };
+		throw new Error(body.error ?? 'Ошибка удаления задания');
+	}
+	return res.json();
+}
+
 export async function rollbackRksTask(taskNumber: string): Promise<{
 	success: boolean;
 	status: string;

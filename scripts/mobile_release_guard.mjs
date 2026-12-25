@@ -328,6 +328,16 @@ check(
 	'галереи должны показывать только последний кадр каждого слота и использовать его в просмотрщике'
 );
 check(
+	'РКС: полное удаление задания — только администратор, через предупреждение',
+	rksRouter.includes('@delete("/rks/tasks/{task_number:str}"') &&
+		rksRouter.includes('user.effective_role != "администратор"') &&
+		rksExecution.includes('deleteRksTask') &&
+		rksExecution.includes('Удалить задание') &&
+		rksExecution.includes('isAdmin') &&
+		rollbackService.includes('async def delete_rks_task'),
+	'кнопка «Удалить» должна быть в раскрытии строки, только у администратора, с подтверждением'
+);
+check(
 	'История РКС: отмена загрузки удаляет задания кроме Выполнено/Отправлено, вместо Excel',
 	rksUploadsService.includes('async def cancel_rks_upload') &&
 		rksUploadsService.includes('not in COMPLETED_STATUSES') &&

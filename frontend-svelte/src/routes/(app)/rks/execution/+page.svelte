@@ -3,7 +3,7 @@
 	import { toStore, fromStore } from 'svelte/store';
 	import { queryClient } from '$lib/query';
 	import { latestPhotosByCaption } from '$lib/photo-gallery';
-	import { fetchRksExecution, updateRksExecution, bulkAssign, createRksReestr, resetRksReestr, rollbackRksTask, tagRksTasks, recallRksTasks, fetchRksTags, changeRksTaskReport, fetchRksOptions, fetchObjectPoints, addPoint, removeControl, assignmentLabel, fetchRksTaskReport, fetchRksTaskPhotos, rksExportUrl, rksReadingsUrl, fetchRksTimeSlots, setRksTime, fetchRksExecutorShortlist, saveRksExecutorShortlist, type RksTask, type RksOptions, type ObjectPoint, type RksTaskReport, type RksTaskPhoto, type RksTimeSlot } from '$lib/api/rks';
+	import { fetchRksExecution, updateRksExecution, bulkAssign, createRksReestr, resetRksReestr, rollbackRksTask, deleteRksTask, tagRksTasks, recallRksTasks, fetchRksTags, changeRksTaskReport, fetchRksOptions, fetchObjectPoints, addPoint, removeControl, assignmentLabel, fetchRksTaskReport, fetchRksTaskPhotos, rksExportUrl, rksReadingsUrl, fetchRksTimeSlots, setRksTime, fetchRksExecutorShortlist, saveRksExecutorShortlist, type RksTask, type RksOptions, type ObjectPoint, type RksTaskReport, type RksTaskPhoto, type RksTimeSlot } from '$lib/api/rks';
 	import {
 		Table,
 		TableBody,
@@ -170,6 +170,7 @@
 	let tagLoading = $state(false);
 	let recallBusy = $state(false);
 	let rollbackBusy = $state<string | null>(null);
+	let deleteBusy = $state<string | null>(null);
 	let timeOpen = $state(false);
 	let timeTask = $state<RksTask | null>(null);
 	let timeDate = $state('');
@@ -924,6 +925,25 @@
 		}
 	}
 
+	async function deleteTask(row: RksTask) {
+		const taskNumber = row.task_number ?? '';
+		if (!taskNumber || deleteBusy || !isAdmin) return;
+		if (!confirm(`Удалить задание ${taskNumber}?\n\nОтчёт, все фото и назначения будут удалены безвозвратно.`)) return;
+		deleteBusy = taskNumber;
+		try {
+			const res = await deleteRksTask(taskNumber);
+			toast(`Задание ${taskNumber} удалено. Удалено фото: ${res.photos_deleted}`);
+			selected = new Set([...selected].filter((id) => id !== taskNumber));
+			await queryClient.invalidateQueries({ queryKey: ['rks-execution'] });
+			await queryClient.invalidateQueries({ queryKey: ['rks-reestr-list'] });
+			await queryClient.invalidateQueries({ queryKey: ['reestr-rows'] });
+		} catch (e) {
+			toast(e instanceof Error ? e.message : 'Ошибка удаления задания');
+		} finally {
+			deleteBusy = null;
+		}
+	}
+
 	async function changeReport(row: RksTask) {
 		const value = reportChoice[row.task_number ?? ''] ?? '';
 		if (!value) return;
@@ -1335,6 +1355,17 @@
 											>
 												<RotateCcw class="size-4" />
 												{rollbackBusy === row.task_number ? 'Отмена…' : 'Отменить'}
+											</Button>
+										{/if}
+										{#if isAdmin}
+											<Button
+												size="sm"
+												variant="destructive"
+												disabled={deleteBusy === row.task_number}
+												onclick={(e) => { e.stopPropagation(); deleteTask(row); }}
+											>
+												<Trash2 class="size-4" />
+												{deleteBusy === row.task_number ? 'Удаление…' : 'Удалить'}
 											</Button>
 										{/if}
 										{#if !isRksExternal && row.reestr_number && row.reestr_number !== 'Отклонён'}
