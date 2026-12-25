@@ -57,6 +57,7 @@
 		if (page > totalPages) page = totalPages;
 	});
 	const selectedRows = $derived(rows.filter((r) => selected.has(r.id)));
+	const registryTargets = $derived(selectedRows.filter((r) => !r.reestr_number));
 	const reportTargets = $derived(selectedRows.filter((r) => r.reestr_number && !r.report));
 
 	function formatDate(value: string | null): string {
@@ -186,10 +187,10 @@
 	}
 
 	async function createReestrs() {
-		if (selected.size === 0) return;
+		if (registryTargets.length === 0) return;
 		creating = true;
 		try {
-			const res = await createBalanceReestr([...selected]);
+			const res = await createBalanceReestr(registryTargets.map((r) => r.id));
 			const names = res.reestrs.map((r) => `${r.reestr_number} (${r.count})`).join(', ');
 			toast(`${names || 'Реестры созданы'}${res.skipped ? `, пропущено: ${res.skipped}` : ''}`);
 			await load(false);
@@ -294,7 +295,7 @@
 			</select>
 		{/if}
 		<div class="ml-auto flex flex-wrap items-center gap-2">
-			<Button size="sm" disabled={selected.size === 0 || creating} onclick={createReestrs}>
+			<Button size="sm" disabled={registryTargets.length === 0 || creating} onclick={createReestrs}>
 				{creating ? 'Формируем…' : 'В реестр'}
 			</Button>
 			{#if isAdmin}
