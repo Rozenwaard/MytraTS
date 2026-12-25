@@ -30,6 +30,7 @@ const photoGallery = read('frontend-svelte/src/lib/photo-gallery.ts');
 const rksExecution = read('frontend-svelte/src/routes/(app)/rks/execution/+page.svelte');
 const ownExecution = read('frontend-svelte/src/lib/components/owntask/execution.svelte');
 const rollbackService = read('services/task_rollback.py');
+const rksUploadsService = read('services/rks_uploads.py');
 const rksRouter = read('routers/rks.py');
 const ownRouter = read('routers/owntask.py');
 
@@ -323,6 +324,14 @@ check(
 		reportPage.includes('visiblePhotos.length') &&
 		reportPage.includes('photoSrc[visiblePhotos[photoIndex].id]'),
 	'галереи должны показывать только последний кадр каждого слота и использовать его в просмотрщике'
+);
+check(
+	'РКС ЮЛ: несколько ПУ по одному договору/адресу не схлопываются в одну строку',
+	rksUploadsService.includes('def _pu_key') &&
+		rksUploadsService.includes('p.meter_serial, p.meter_model') &&
+		rksUploadsService.includes('_pu_key(row["meter_serial"], row["meter_model"])') &&
+		rksUploadsService.includes('_pu_key(row["meter_serial"], row["meter_model"]) == raw_pu_key'),
+	'поиск активного дубля должен учитывать серийник/модель ПУ, а не только адрес и вид работ'
 );
 check(
 	'Откат выполненного/отправленного задания в Создано с очисткой отчёта и фото',

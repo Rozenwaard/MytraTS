@@ -132,6 +132,14 @@ _ADDRESS_TYPE_WORDS = frozenset(
 )
 
 
+def _pu_key(serial: Any, model: Any) -> str:
+    """Идентификатор ПУ в рамках одной точки: серийник, при его отсутствии — модель."""
+    serial_text = re.sub(r"\s+", "", str(serial or "").strip().lower())
+    if serial_text:
+        return serial_text
+    return re.sub(r"[^0-9a-zа-яё]+", "", str(model or "").strip().lower())
+
+
 def _address_key(value: Any) -> str:
     """Ключ адреса для поиска активного дубля.
 
@@ -398,10 +406,11 @@ async def import_rks_upload(
                         {"phone": raw["phone"] or None, "updated_at": created_at, "id": consumer_id})
             consumer_cache[consumer_key] = consumer_id
 
-        # Активный дубль: договор + нормализованный адрес + вид работ.
-        # Серийник/модель ПУ могут отличаться — это не мешает мёрджу.
+        # Активный дубль: договор + нормализованный адрес + вид работ + ПУ.
+        # Один договор/адрес может содержать несколько ПУ — их нельзя схлопывать.
         active_rows = (await sand_session.execute(text(
-            "SELECT t.id, t.task_number, t.point_id, t.status, t.upload_id, p.address "
+            "SELECT t.id, t.task_number, t.point_id, t.status, t.upload_id, p.address, "
+            "p.meter_serial, p.meter_model "
             "FROM rks_task t JOIN rks_consumer_point p ON p.id = t.point_id "
             "WHERE p.consumer_id = :cid AND COALESCE(t.work_type, '') = :wt "
             "AND t.status NOT IN (:done, :sent) "
@@ -409,8 +418,13 @@ async def import_rks_upload(
             "WHEN 'Назначено' THEN 2 ELSE 3 END, t.id"),
             {"cid": consumer_id, "wt": raw["work_type"], "done": STATUS_DONE, "sent": STATUS_SENT}
         )).mappings().all()
+        raw_pu_key = _pu_key(raw.get("meter_serial"), raw.get("meter_model"))
         target = next(
-            (row for row in active_rows if _address_key(row["address"]) == _address_key(raw["address"])),
+            (
+                row for row in active_rows
+                if _address_key(row["address"]) == _address_key(raw["address"])
+                and _pu_key(row["meter_serial"], row["meter_model"]) == raw_pu_key
+            ),
             None,
         )
 
