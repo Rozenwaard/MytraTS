@@ -23,6 +23,7 @@ from services.balances import (
     read_users,
     replace_balances,
 )
+from services.periods import _next_period as next_report_period
 from services.reestr import _build_reestr_xlsx, max_reestr_seq, reestr_code, reestr_sort_key
 
 
@@ -85,6 +86,8 @@ async def api_balances_list(
     request: Request, db_session: AsyncSession,
     page: int = 1, page_size: int = 2000,
     search: str = "", reestr: str = "", only_without_reestr: bool = False,
+    branch: str = "", executor: str = "", work: str = "", report: str = "",
+    department: str = "",
 ) -> Response:
     await _require_balances_user(request, db_session)
     page = max(1, page)
@@ -94,13 +97,31 @@ async def api_balances_list(
     q = search.strip()
     if q:
         where.append(
-            "(eo_number LIKE :q OR eo_code LIKE :q OR executor LIKE :q OR address LIKE :q "
+            "(eo_number LIKE :q OR executor LIKE :q OR address LIKE :q "
             "OR route_number LIKE :q OR district LIKE :q OR task_report LIKE :q)"
         )
         params["q"] = f"%{q}%"
     if reestr:
         where.append("reestr_number = :reestr")
         params["reestr"] = reestr
+    if branch:
+        where.append("grid = :branch")
+        params["branch"] = branch
+    if executor:
+        where.append("executor = :executor")
+        params["executor"] = executor
+    if work:
+        where.append("task_report = :work")
+        params["work"] = work
+    if department:
+        where.append("department = :department")
+        params["department"] = department
+    if report:
+        if report == "__none__":
+            where.append("(report IS NULL OR TRIM(report) = '')")
+        else:
+            where.append("report = :report")
+            params["report"] = report
     if only_without_reestr:
         where.append("(reestr_number IS NULL OR TRIM(reestr_number) = '')")
     where_sql = (" WHERE " + " AND ".join(where)) if where else ""
@@ -113,12 +134,30 @@ async def api_balances_list(
             "SELECT * FROM mobnuis" + where_sql +
             " ORDER BY source_row, id LIMIT :limit OFFSET :offset"),
             {**params, "limit": page_size, "offset": (page - 1) * page_size})).mappings().all()
+        filter_rows = (await session.execute(text(
+            "SELECT "
+            "GROUP_CONCAT(DISTINCT grid) AS grids, "
+            "GROUP_CONCAT(DISTINCT executor) AS executors, "
+            "GROUP_CONCAT(DISTINCT task_report) AS works, "
+            "GROUP_CONCAT(DISTINCT report) AS reports, "
+            "GROUP_CONCAT(DISTINCT department) AS departments "
+            "FROM mobnuis"))).mappings().first()
+        def split_values(value: str | None) -> list[str]:
+            return sorted({v for v in (value or "").split(",") if v})
+        filters = {
+            "branches": split_values(filter_rows["grids"]),
+            "executors": split_values(filter_rows["executors"]),
+            "works": split_values(filter_rows["works"]),
+            "reports": split_values(filter_rows["reports"]),
+            "departments": split_values(filter_rows["departments"]),
+        }
 
     return _json({
         "rows": [dict(row) for row in rows],
         "total": total,
         "page": page,
         "page_size": page_size,
+        "filters": filters,
     })
 
 
@@ -204,6 +243,55 @@ async def api_balances_create_reestr(
     return _json({"success": True, "reestrs": reestrs, "skipped": skipped, "reestr_date": reestr_date})
 
 
+@post("/balances/report", guards=[require_auth])
+async def api_balances_to_report(
+    request: Request, db_session: AsyncSession,
+    data: dict = Body(media_type=RequestEncodingType.JSON),
+) -> Response:
+    user = await _require_balances_user(request, db_session)
+    if user.effective_role != "администратор":
+        return _json({"error": "Отправлять Балансы в отчёт может только администратор"}, 403)
+    raw_ids = data.get("ids") or []
+    try:
+        ids = [int(x) for x in raw_ids]
+    except (TypeError, ValueError):
+        return _json({"error": "Некорректные идентификаторы строк"}, 400)
+    if not ids:
+        return _json({"error": "Не выбраны строки"}, 400)
+
+    async with async_session_factory() as session:
+        await ensure_balances_schema(session)
+        names = ", ".join(f":id{i}" for i in range(len(ids)))
+        params = {f"id{i}": value for i, value in enumerate(ids)}
+        rows = (await session.execute(text(
+            f"SELECT id, reestr_number, report FROM mobnuis WHERE id IN ({names})"), params)).mappings().all()
+        eligible = [
+            r for r in rows
+            if (r["reestr_number"] or "").strip() and not (r["report"] or "").strip()
+        ]
+        skipped = len(rows) - len(eligible)
+        if not eligible:
+            return _json({
+                "error": "Нет выбранных строк с реестром и без отчёта",
+                "skipped": skipped,
+            }, 400)
+        period = await next_report_period(session)
+        eligible_ids = [r["id"] for r in eligible]
+        id_names = ", ".join(f":rid{i}" for i in range(len(eligible_ids)))
+        id_params = {f"rid{i}": value for i, value in enumerate(eligible_ids)}
+        await session.execute(text(
+            f"UPDATE mobnuis SET report = :period WHERE id IN ({id_names})"),
+            {"period": period, **id_params})
+        await session.commit()
+
+    return _json({
+        "success": True,
+        "updated": len(eligible),
+        "skipped": skipped,
+        "period": period,
+    })
+
+
 @post("/balances/reestr/reset", guards=[require_auth])
 async def api_balances_reset_reestr(
     request: Request, db_session: AsyncSession,
@@ -279,6 +367,6 @@ async def _to_thread_reestr(*args) -> bytes:
 
 balances_router = Router("/api", route_handlers=[
     api_balances_upload, api_balances_list, api_balances_reestr_list,
-    api_balances_create_reestr, api_balances_reset_reestr,
+    api_balances_create_reestr, api_balances_to_report, api_balances_reset_reestr,
     api_balances_download_reestr,
 ])

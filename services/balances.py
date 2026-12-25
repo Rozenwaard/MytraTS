@@ -93,20 +93,6 @@ def _date_iso(value: Any) -> str:
     return ""
 
 
-def _report_period(rows: list[list[Any]]) -> str:
-    title = " ".join(
-        str(cell) for row in rows[:4] for cell in row if cell not in (None, "")
-    )
-    match = re.search(r"(\d{2}\.\d{2}\.\d{4})\s*[-–—]\s*(\d{2}\.\d{2}\.\d{4})", title)
-    if not match:
-        return ""
-    try:
-        end = datetime.strptime(match.group(2), "%d.%m.%Y")
-    except ValueError:
-        return ""
-    return end.strftime("%Y %m")
-
-
 def _norm_person(value: Any) -> str:
     raw = str(value or "").strip()
     raw = re.sub(r"\([^)]*\)", " ", raw)
@@ -250,7 +236,6 @@ def parse_balances_workbook(content: bytes, users: list[dict]) -> dict[str, Any]
     if missing:
         raise ValueError("В файле не найдены колонки: " + ", ".join(missing))
 
-    report = _report_period(all_rows[:header_idx])
     exact, by_sf, by_initials = _user_index(users)
 
     total_rows = 0
@@ -311,7 +296,6 @@ def parse_balances_workbook(content: bytes, users: list[dict]) -> dict[str, Any]
             "act_date": _date_iso(value("act_date")),
             "address": address,
             "eo_number": eo_number,
-            "eo_code": eo_code,
             "phase": phase,
             "work_type": work_type,
             "region": region,
@@ -319,7 +303,6 @@ def parse_balances_workbook(content: bytes, users: list[dict]) -> dict[str, Any]
             "task_report": task_report,
             "department": user.get("dept") or "",
             "locale": user.get("locale") or "",
-            "report": report,
         }
         phase_rows.append(row_data)
         matched += 1
@@ -341,7 +324,6 @@ def parse_balances_workbook(content: bytes, users: list[dict]) -> dict[str, Any]
         "unsupported_works": dict(unsupported_works),
         "empty_eo_rows": empty_eo_rows,
         "empty_region_rows": empty_region_rows,
-        "report": report,
         "unmatched_by_name": dict(unmatched_names),
     }
 
@@ -360,7 +342,6 @@ async def ensure_balances_schema(session) -> None:
         "act_date TEXT, "
         "address TEXT, "
         "eo_number TEXT, "
-        "eo_code TEXT, "
         "phase TEXT, "
         "work_type TEXT, "
         "region TEXT, "
@@ -374,6 +355,9 @@ async def ensure_balances_schema(session) -> None:
         "loaded_at TEXT, "
         "UNIQUE(eo_number, act_date))"
     ))
+    cols = {r[1] for r in (await session.execute(text("PRAGMA table_info('mobnuis')"))).all()}
+    if "eo_code" in cols:
+        await session.execute(text("ALTER TABLE mobnuis DROP COLUMN eo_code"))
     for index, column in (
         ("ix_mobnuis_eo", "eo_number"),
         ("ix_mobnuis_reestr", "reestr_number"),
@@ -390,11 +374,11 @@ async def replace_balances(session, rows: list[dict], filename: str, now: dateti
     for row in rows:
         await session.execute(text(
             "INSERT INTO mobnuis (source_row, source_department, district, route_number, "
-            "executor, co_executors, act_type, act_date, address, eo_number, eo_code, phase, "
-            "work_type, region, grid, task_report, department, locale, report, loaded_at) "
+            "executor, co_executors, act_type, act_date, address, eo_number, phase, "
+            "work_type, region, grid, task_report, department, locale, loaded_at) "
             "VALUES (:source_row, :source_department, :district, :route_number, :executor, "
-            ":co_executors, :act_type, :act_date, :address, :eo_number, :eo_code, :phase, "
-            ":work_type, :region, :grid, :task_report, :department, :locale, :report, :loaded_at)"),
+            ":co_executors, :act_type, :act_date, :address, :eo_number, :phase, "
+            ":work_type, :region, :grid, :task_report, :department, :locale, :loaded_at)"),
             {**row, "loaded_at": loaded_at},
         )
     await session.commit()

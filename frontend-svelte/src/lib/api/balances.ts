@@ -10,7 +10,6 @@ export type BalanceRow = {
 	act_date: string | null;
 	address: string | null;
 	eo_number: string | null;
-	eo_code: string | null;
 	phase: string | null;
 	work_type: string | null;
 	region: string | null;
@@ -38,8 +37,15 @@ export type BalanceUploadResult = {
 	unsupported_works: Record<string, number>;
 	empty_eo_rows: number[];
 	empty_region_rows: number[];
-	report: string;
 	loaded_at: string;
+};
+
+export type BalanceFilters = {
+	branches: string[];
+	executors: string[];
+	works: string[];
+	reports: string[];
+	departments: string[];
 };
 
 export type BalanceReestrMeta = {
@@ -71,13 +77,29 @@ export async function fetchBalances(params: {
 	search?: string;
 	reestr?: string;
 	only_without_reestr?: boolean;
+	branch?: string;
+	executor?: string;
+	work?: string;
+	report?: string;
+	department?: string;
 	page?: number;
 	page_size?: number;
-} = {}): Promise<{ rows: BalanceRow[]; total: number; page: number; page_size: number }> {
+} = {}): Promise<{
+	rows: BalanceRow[];
+	total: number;
+	page: number;
+	page_size: number;
+	filters: BalanceFilters;
+}> {
 	const q = new URLSearchParams();
 	if (params.search) q.set('search', params.search);
 	if (params.reestr) q.set('reestr', params.reestr);
 	if (params.only_without_reestr) q.set('only_without_reestr', 'true');
+	if (params.branch) q.set('branch', params.branch);
+	if (params.executor) q.set('executor', params.executor);
+	if (params.work) q.set('work', params.work);
+	if (params.report) q.set('report', params.report);
+	if (params.department) q.set('department', params.department);
 	if (params.page) q.set('page', String(params.page));
 	if (params.page_size) q.set('page_size', String(params.page_size));
 	const res = await fetch(`/api/balances?${q.toString()}`, { credentials: 'include' });
@@ -109,6 +131,25 @@ export async function createBalanceReestr(ids: number[]): Promise<{
 	if (!res.ok) {
 		const payload = (await res.json().catch(() => ({}))) as { error?: string };
 		throw new Error(payload.error ?? 'Ошибка создания реестра');
+	}
+	return res.json();
+}
+
+export async function sendBalancesToReport(ids: number[]): Promise<{
+	success: boolean;
+	updated: number;
+	skipped: number;
+	period: string;
+}> {
+	const res = await fetch('/api/balances/report', {
+		method: 'POST',
+		credentials: 'include',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ ids })
+	});
+	if (!res.ok) {
+		const payload = (await res.json().catch(() => ({}))) as { error?: string; skipped?: number };
+		throw new Error(payload.error ?? 'Ошибка отправки в отчёт');
 	}
 	return res.json();
 }

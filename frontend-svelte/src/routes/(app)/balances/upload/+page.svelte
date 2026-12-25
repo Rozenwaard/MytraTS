@@ -66,7 +66,7 @@
 			<Card>
 				<CardHeader>
 					<CardTitle>Результат загрузки</CardTitle>
-					<CardDescription>Отчётный период: {result.report || '—'}</CardDescription>
+					<CardDescription>Отчётный период назначается кнопкой «В отчёт» в реестрах.</CardDescription>
 				</CardHeader>
 				<CardContent class="space-y-1.5 text-sm">
 					<div>Всего строк в файле: <b>{result.rows_total}</b></div>
