@@ -35,6 +35,8 @@ WORK_REPORT_MAP = {
     "Восстановление опроса ИИК": "Восстановление опроса",
 }
 PHASE_WORKS = {"Проведение инструментальных проверок", "Допуск в эксплуатацию ПУ"}
+# Соисполнитель обязателен только для этих видов работ (3ф).
+COEXECUTOR_REQUIRED_WORKS = {"Инструментальная проверка 3ф", "Допуск ПУ 3ф"}
 
 # Приоритет при мердже дублей: успешный акт важнее недопуска.
 ACT_PRIORITY = {
@@ -207,7 +209,7 @@ def _merge_duplicates(rows: list[dict]) -> tuple[list[dict], int]:
     return merged, merged_count
 
 
-def parse_balances_workbook(content: bytes, users: list[dict]) -> dict[str, Any]:
+def parse_balances_workbook(content: bytes, users: list[dict], work_norms: dict[str, int] | None = None) -> dict[str, Any]:
     """Разбирает файл Балансов и возвращает строки + статистику отсева."""
     try:
         wb = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
@@ -277,6 +279,7 @@ def parse_balances_workbook(content: bytes, users: list[dict]) -> dict[str, Any]
             skipped_unsupported += 1
             unsupported_works[work_type] += 1
             continue
+        co_executors = _text(value("co_executors")) if task_report in COEXECUTOR_REQUIRED_WORKS else ""
 
         subject = _text(value("subject"))
         contract = _text(value("contract"))
@@ -291,7 +294,7 @@ def parse_balances_workbook(content: bytes, users: list[dict]) -> dict[str, Any]
             "district": _text(value("district")),
             "route_number": _text(value("route_number")),
             "executor": executor_name,
-            "co_executors": _text(value("co_executors")),
+            "co_executors": co_executors,
             "act_type": act_type,
             "act_date": _date_iso(value("act_date")),
             "address": address,
@@ -301,6 +304,7 @@ def parse_balances_workbook(content: bytes, users: list[dict]) -> dict[str, Any]
             "region": region,
             "grid": BRANCH_BY_DEPARTMENT.get(source_department, ""),
             "task_report": task_report,
+            "norm": (work_norms or {}).get(task_report),
             "department": user.get("dept") or "",
             "locale": user.get("locale") or "",
         }
@@ -347,6 +351,7 @@ async def ensure_balances_schema(session) -> None:
         "region TEXT, "
         "grid TEXT, "
         "task_report TEXT, "
+        "norm INTEGER, "
         "department TEXT, "
         "locale TEXT, "
         "report TEXT, "
@@ -358,6 +363,8 @@ async def ensure_balances_schema(session) -> None:
     cols = {r[1] for r in (await session.execute(text("PRAGMA table_info('mobnuis')"))).all()}
     if "eo_code" in cols:
         await session.execute(text("ALTER TABLE mobnuis DROP COLUMN eo_code"))
+    if "norm" not in cols:
+        await session.execute(text("ALTER TABLE mobnuis ADD COLUMN norm INTEGER"))
     for index, column in (
         ("ix_mobnuis_eo", "eo_number"),
         ("ix_mobnuis_reestr", "reestr_number"),
@@ -375,10 +382,10 @@ async def replace_balances(session, rows: list[dict], filename: str, now: dateti
         await session.execute(text(
             "INSERT INTO mobnuis (source_row, source_department, district, route_number, "
             "executor, co_executors, act_type, act_date, address, eo_number, phase, "
-            "work_type, region, grid, task_report, department, locale, loaded_at) "
+            "work_type, region, grid, task_report, norm, department, locale, loaded_at) "
             "VALUES (:source_row, :source_department, :district, :route_number, :executor, "
             ":co_executors, :act_type, :act_date, :address, :eo_number, :phase, "
-            ":work_type, :region, :grid, :task_report, :department, :locale, :loaded_at)"),
+            ":work_type, :region, :grid, :task_report, :norm, :department, :locale, :loaded_at)"),
             {**row, "loaded_at": loaded_at},
         )
     await session.commit()
@@ -389,3 +396,20 @@ async def read_users(session) -> list[dict]:
     result = await session.execute(text(
         "SELECT id, full_name, executor_name, dept, locale FROM users"))
     return [dict(row._mapping) for row in result]
+
+
+async def read_work_norms(session) -> dict[str, int]:
+    rows = (await session.execute(text(
+        "SELECT short, MIN(norm) AS norm FROM work_catalog "
+        "WHERE customer = 'РЛЭ' AND short IS NOT NULL AND TRIM(short) <> '' "
+        "GROUP BY short"))).mappings().all()
+    return {r["short"]: int(r["norm"]) for r in rows if r["norm"] is not None}
+
+
+async def read_workers(session) -> list[dict]:
+    """Кандидаты в соисполнители — инженеры/контролёры с активной ролью."""
+    rows = (await session.execute(text(
+        "SELECT full_name, dept, position FROM users "
+        "WHERE position IN ('Инженер 1 категории', 'Инженер 2 категории', 'Контролёр') "
+        "AND role IS NOT NULL AND TRIM(role) <> '' ORDER BY dept, full_name"))).mappings().all()
+    return [dict(r) for r in rows]

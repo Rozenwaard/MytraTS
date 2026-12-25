@@ -15,6 +15,7 @@ export type BalanceRow = {
 	region: string | null;
 	grid: string | null;
 	task_report: string | null;
+	norm: number | null;
 	department: string | null;
 	locale: string | null;
 	report: string | null;
@@ -46,6 +47,12 @@ export type BalanceFilters = {
 	works: string[];
 	reports: string[];
 	departments: string[];
+};
+
+export type BalanceWorker = {
+	full_name: string;
+	dept: string;
+	position: string;
 };
 
 export type BalanceReestrMeta = {
@@ -90,6 +97,7 @@ export async function fetchBalances(params: {
 	page: number;
 	page_size: number;
 	filters: BalanceFilters;
+	workers: BalanceWorker[];
 }> {
 	const q = new URLSearchParams();
 	if (params.search) q.set('search', params.search);
@@ -135,7 +143,24 @@ export async function createBalanceReestr(ids: number[]): Promise<{
 	return res.json();
 }
 
-export async function sendBalancesToReport(ids: number[]): Promise<{
+export async function setBalanceCoexecutor(id: number, coExecutor: string): Promise<{
+	success: boolean;
+	co_executor: string;
+}> {
+	const res = await fetch('/api/balances/co-executor', {
+		method: 'POST',
+		credentials: 'include',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ id, co_executor: coExecutor })
+	});
+	if (!res.ok) {
+		const payload = (await res.json().catch(() => ({}))) as { error?: string };
+		throw new Error(payload.error ?? 'Ошибка выбора соисполнителя');
+	}
+	return res.json();
+}
+
+export async function sendBalancesToReport(ids: number[], period: string): Promise<{
 	success: boolean;
 	updated: number;
 	skipped: number;
@@ -145,7 +170,7 @@ export async function sendBalancesToReport(ids: number[]): Promise<{
 		method: 'POST',
 		credentials: 'include',
 		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ ids })
+		body: JSON.stringify({ ids, period })
 	});
 	if (!res.ok) {
 		const payload = (await res.json().catch(() => ({}))) as { error?: string; skipped?: number };

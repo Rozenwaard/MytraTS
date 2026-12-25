@@ -8,16 +8,27 @@
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import ChevronsLeft from '@lucide/svelte/icons/chevrons-left';
 	import ChevronsRight from '@lucide/svelte/icons/chevrons-right';
+	import ListChecks from '@lucide/svelte/icons/list-checks';
+	import Coins from '@lucide/svelte/icons/coins';
+	import { fetchFinReportPeriods, type FinReportPeriod } from '$lib/api/fin-report';
 	import {
 		createBalanceReestr,
 		fetchBalances,
 		resetBalanceReestr,
 		sendBalancesToReport,
+		setBalanceCoexecutor,
 		type BalanceFilters,
-		type BalanceRow
+		type BalanceRow,
+		type BalanceWorker
 	} from '$lib/api/balances';
 
-	type SortKey = 'eo_number' | 'grid' | 'executor' | 'act_date' | 'address' | 'task_report' | 'reestr_number' | 'reestr_date';
+	type SortKey = 'grid' | 'eo_number' | 'address' | 'act_date' | 'task_report' | 'executor' | 'reestr_number' | 'norm';
+
+	const COEXECUTOR_REQUIRED_WORKS = new Set(['Инструментальная проверка 3ф', 'Допуск ПУ 3ф']);
+	const MONTHS = [
+		'январь', 'февраль', 'март', 'апрель', 'май', 'июнь',
+		'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'
+	];
 
 	let rows = $state<BalanceRow[]>([]);
 	let total = $state(0);
@@ -35,15 +46,21 @@
 		reports: [],
 		departments: []
 	});
+	let workers = $state<BalanceWorker[]>([]);
 	let selected = $state<Set<number>>(new Set());
 	let expanded = $state<Set<number>>(new Set());
 	let creating = $state(false);
 	let reporting = $state(false);
+	let coexecSaving = $state<number | null>(null);
 	let searchTimer: ReturnType<typeof setTimeout> | undefined;
 	let sortKey = $state<SortKey | null>(null);
 	let sortDesc = $state(false);
 	let page = $state(1);
-	let pageSize = $state(50);
+	const pageSize = 50;
+	let reportOpen = $state(false);
+	let reportPeriods = $state<FinReportPeriod[]>([]);
+	let reportPeriod = $state('');
+	let reportPeriodsLoading = $state(false);
 
 	const isAdmin = $derived(auth.user?.role === 'администратор');
 	const isAdminOrSpecialist = $derived(
@@ -56,14 +73,39 @@
 	$effect(() => {
 		if (page > totalPages) page = totalPages;
 	});
+
 	const selectedRows = $derived(rows.filter((r) => selected.has(r.id)));
-	const registryTargets = $derived(selectedRows.filter((r) => !r.reestr_number));
+	const registryTargets = $derived(
+		selectedRows.filter((r) => !r.reestr_number && !missingCoexecutor(r))
+	);
 	const reportTargets = $derived(selectedRows.filter((r) => r.reestr_number && !r.report));
+
+	function needsCoexecutor(row: BalanceRow): boolean {
+		return COEXECUTOR_REQUIRED_WORKS.has(row.task_report ?? '');
+	}
+
+	function missingCoexecutor(row: BalanceRow): boolean {
+		return needsCoexecutor(row) && !(row.co_executors ?? '').trim();
+	}
+
+	function coexecutorOptions(row: BalanceRow): BalanceWorker[] {
+		return workers.filter(
+			(w) => w.dept === row.department && w.full_name !== row.executor
+		);
+	}
 
 	function formatDate(value: string | null): string {
 		if (!value) return '—';
 		const parts = value.split('-');
 		return parts.length === 3 ? `${parts[2]}.${parts[1]}.${parts[0]}` : value;
+	}
+
+	function periodLabel(value: string): string {
+		const [year, month] = value.split('-');
+		const index = Number(month) - 1;
+		return Number.isInteger(index) && MONTHS[index]
+			? `${MONTHS[index]} ${year}`
+			: value;
 	}
 
 	function cellValue(row: BalanceRow, key: SortKey): string {
@@ -76,6 +118,15 @@
 		const key = sortKey;
 		if (!key) return list;
 		list.sort((a, b) => {
+			if (key === 'norm') {
+				const av = a.norm;
+				const bv = b.norm;
+				if (av == null && bv == null) return 0;
+				if (av == null) return 1;
+				if (bv == null) return -1;
+				const cmp = av - bv;
+				return sortDesc ? -cmp : cmp;
+			}
 			const av = cellValue(a, key);
 			const bv = cellValue(b, key);
 			if (!av && !bv) return 0;
@@ -125,6 +176,7 @@
 			rows = data.rows;
 			total = data.total;
 			filters = data.filters;
+			workers = data.workers ?? [];
 			selected = new Set();
 			if (resetPage) page = 1;
 		} catch (e) {
@@ -201,19 +253,52 @@
 		}
 	}
 
+	async function openReportModal() {
+		if (reportTargets.length === 0) return;
+		reportOpen = true;
+		reportPeriodsLoading = true;
+		reportPeriod = '';
+		try {
+			const data = await fetchFinReportPeriods();
+			reportPeriods = data.periods;
+			reportPeriod = reportFilter && reportFilter !== '__none__' && reportFilter !== ''
+				? reportFilter.replace(' ', '-')
+				: data.default || data.periods[0]?.value || '';
+		} catch (e) {
+			reportOpen = false;
+			toast(e instanceof Error ? e.message : 'Не удалось загрузить отчётные периоды');
+		} finally {
+			reportPeriodsLoading = false;
+		}
+	}
+
 	async function sendToReport() {
 		const ids = reportTargets.map((r) => r.id);
-		if (ids.length === 0) return;
+		if (ids.length === 0 || !reportPeriod) return;
 		reporting = true;
 		try {
-			const res = await sendBalancesToReport(ids);
+			const res = await sendBalancesToReport(ids, reportPeriod);
 			toast(`В отчёт: ${res.updated}${res.skipped ? `, пропущено: ${res.skipped}` : ''} (${res.period})`);
+			reportOpen = false;
 			selected = new Set();
 			await load(false);
 		} catch (e) {
 			toast(e instanceof Error ? e.message : 'Ошибка отправки в отчёт');
 		} finally {
 			reporting = false;
+		}
+	}
+
+	async function selectCoexecutor(row: BalanceRow, value: string) {
+		if (!value || coexecSaving !== null) return;
+		coexecSaving = row.id;
+		try {
+			const res = await setBalanceCoexecutor(row.id, value);
+			rows = rows.map((r) => r.id === row.id ? { ...r, co_executors: res.co_executor } : r);
+		} catch (e) {
+			toast(e instanceof Error ? e.message : 'Ошибка выбора соисполнителя');
+		} finally {
+			coexecSaving = null;
 		}
 	}
 
@@ -236,7 +321,7 @@
 <div class="flex h-full flex-col p-4">
 	<div class="mb-3 flex flex-wrap items-center gap-2">
 		<Input
-			class="w-[260px]"
+			class="w-[320px]"
 			placeholder="Номер ЭО, исполнитель, адрес…"
 			bind:value={search}
 			oninput={onSearchInput}
@@ -303,7 +388,7 @@
 					size="sm"
 					variant="outline"
 					disabled={reportTargets.length === 0 || reporting}
-					onclick={sendToReport}
+					onclick={openReportModal}
 				>
 					{reporting ? 'Отправляем…' : 'В отчёт'}
 				</Button>
@@ -314,59 +399,71 @@
 	<div class="min-h-0 flex-1 overflow-y-auto rounded-md border">
 		<table class="w-full table-fixed text-sm">
 			<colgroup>
-				<col style="width: 4%" />
-				<col style="width: 14%" />
+				<col style="width: 3%" />
 				<col style="width: 6%" />
-				<col style="width: 16%" />
+				<col style="width: 14%" />
+				<col style="width: 31%" />
 				<col style="width: 8%" />
-				<col style="width: 24%" />
-				<col style="width: 12%" />
-				<col style="width: 8%" />
-				<col style="width: 8%" />
+				<col style="width: 15%" />
+				<col style="width: 15%" />
+				<col style="width: 4%" />
+				<col style="width: 4%" />
 			</colgroup>
 			<thead class="sticky top-0 z-10 bg-muted">
-				<tr class="border-b text-left text-muted-foreground">
+				<tr class="border-b text-center text-muted-foreground">
 					<th class="p-2 text-center">
 						<input type="checkbox" class="size-4" checked={allSelected} onchange={toggleAll} />
 					</th>
 					<th class="p-2">
-						<button type="button" class="text-left hover:text-foreground" onclick={() => setSort('eo_number')}>
-							Номер ЭО{sortIndicator('eo_number')}
-						</button>
-					</th>
-					<th class="p-2">
-						<button type="button" class="text-left hover:text-foreground" onclick={() => setSort('grid')}>
+						<button type="button" class="mx-auto block text-center hover:text-foreground" onclick={() => setSort('grid')}>
 							Филиал{sortIndicator('grid')}
 						</button>
 					</th>
 					<th class="p-2">
-						<button type="button" class="text-left hover:text-foreground" onclick={() => setSort('executor')}>
-							Исполнитель{sortIndicator('executor')}
+						<button type="button" class="mx-auto block text-center hover:text-foreground" onclick={() => setSort('eo_number')}>
+							Номер ЭО{sortIndicator('eo_number')}
 						</button>
 					</th>
 					<th class="p-2">
-						<button type="button" class="text-left hover:text-foreground" onclick={() => setSort('act_date')}>
-							Дата работ{sortIndicator('act_date')}
-						</button>
-					</th>
-					<th class="p-2">
-						<button type="button" class="text-left hover:text-foreground" onclick={() => setSort('address')}>
+						<button type="button" class="mx-auto block text-center hover:text-foreground" onclick={() => setSort('address')}>
 							Адрес{sortIndicator('address')}
 						</button>
 					</th>
 					<th class="p-2">
-						<button type="button" class="text-left hover:text-foreground" onclick={() => setSort('task_report')}>
+						<button type="button" class="mx-auto block text-center hover:text-foreground" onclick={() => setSort('act_date')}>
+							Дата работ{sortIndicator('act_date')}
+						</button>
+					</th>
+					<th class="p-2">
+						<button type="button" class="mx-auto block text-center hover:text-foreground" onclick={() => setSort('task_report')}>
 							Вид работ{sortIndicator('task_report')}
 						</button>
 					</th>
 					<th class="p-2">
-						<button type="button" class="text-left hover:text-foreground" onclick={() => setSort('reestr_number')}>
-							Реестр{sortIndicator('reestr_number')}
+						<button type="button" class="mx-auto block text-center hover:text-foreground" onclick={() => setSort('executor')}>
+							Исполнитель{sortIndicator('executor')}
 						</button>
 					</th>
 					<th class="p-2">
-						<button type="button" class="text-left hover:text-foreground" onclick={() => setSort('reestr_date')}>
-							Дата реестра{sortIndicator('reestr_date')}
+						<button
+							type="button"
+							class="mx-auto inline-flex items-center justify-center hover:text-foreground"
+							title="Реестр"
+							onclick={() => setSort('reestr_number')}
+						>
+							<ListChecks class="size-4" />
+							{sortIndicator('reestr_number')}
+						</button>
+					</th>
+					<th class="p-2">
+						<button
+							type="button"
+							class="mx-auto inline-flex items-center justify-center hover:text-foreground"
+							title="Норматив"
+							onclick={() => setSort('norm')}
+						>
+							<Coins class="size-4" />
+							{sortIndicator('norm')}
 						</button>
 					</th>
 				</tr>
@@ -385,23 +482,54 @@
 							<td class="p-2 text-center" onclick={(e) => e.stopPropagation()}>
 								<input type="checkbox" class="size-4" checked={selected.has(row.id)} onchange={() => toggle(row.id)} />
 							</td>
-							<td class="truncate p-2" title={row.eo_number || ''}>{row.eo_number || '—'}</td>
 							<td class="truncate p-2" title={row.grid || ''}>{row.grid || '—'}</td>
-							<td class="truncate p-2" title={row.executor || ''}>{row.executor || '—'}</td>
-							<td class="whitespace-nowrap p-2">{formatDate(row.act_date)}</td>
+							<td class="truncate p-2" title={row.eo_number || ''}>{row.eo_number || '—'}</td>
 							<td class="truncate p-2" title={row.address || ''}>{row.address || '—'}</td>
+							<td class="whitespace-nowrap p-2">{formatDate(row.act_date)}</td>
 							<td class="truncate p-2" title={row.task_report || ''}>{row.task_report || '—'}</td>
-							<td class="truncate p-2" title={row.reestr_number || ''}>{row.reestr_number || '—'}</td>
-							<td class="whitespace-nowrap p-2">{formatDate(row.reestr_date)}</td>
+							<td class="truncate p-2" title={row.executor || ''}>{row.executor || '—'}</td>
+							<td class="p-2 text-center" title={row.reestr_number || 'Без реестра'}>
+								{#if row.reestr_number}
+									<span class="font-bold text-brand-brown">Р</span>
+								{:else}
+									—
+								{/if}
+							</td>
+							<td class="p-2 text-center" title="Норматив, мин">
+								{row.norm ?? '—'}
+							</td>
 						</tr>
 						{#if expanded.has(row.id)}
 							<tr class="border-b bg-muted/30">
 								<td colspan="9" class="px-4 py-2">
 									<div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
 										<span>№ маршрута: <b>{row.route_number || '—'}</b></span>
-										<span>Соисполнитель: <b>{row.co_executors || '—'}</b></span>
+										{#if needsCoexecutor(row)}
+											{#if row.co_executors}
+												<span>Соисполнитель: <b>{row.co_executors}</b></span>
+											{:else}
+												<label class="flex items-center gap-2">
+													<span>Соисполнитель:</span>
+													<select
+														class="h-8 min-w-48 rounded-md border border-input bg-background px-2 text-sm"
+														value=""
+														disabled={coexecSaving === row.id}
+														onchange={(e) => selectCoexecutor(row, e.currentTarget.value)}
+													>
+														<option value="">— выберите —</option>
+														{#each coexecutorOptions(row) as worker (worker.full_name)}
+															<option value={worker.full_name}>{worker.full_name}</option>
+														{/each}
+													</select>
+												</label>
+											{/if}
+										{:else}
+											<span>Соисполнитель: <b>{row.co_executors || '—'}</b></span>
+										{/if}
 										<span>Тип акта: <b>{row.act_type || '—'}</b></span>
 										<span>Регион: <b>{row.region || '—'}</b></span>
+										<span>Номер реестра: <b>{row.reestr_number || '—'}</b></span>
+										<span>Дата реестра: <b>{formatDate(row.reestr_date)}</b></span>
 										<span>Отчёт: <b>{row.report || '—'}</b></span>
 										{#if row.reestr_number}
 											<Button
@@ -454,3 +582,36 @@
 		</div>
 	</div>
 </div>
+
+{#if reportOpen}
+	<button type="button" class="fixed inset-0 z-40 bg-black/50" aria-label="Закрыть" onclick={() => (reportOpen = false)}></button>
+	<div class="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4">
+		<div class="pointer-events-auto w-full max-w-md rounded-lg border bg-card p-6 shadow-lg" role="dialog" aria-modal="true" tabindex="-1">
+			<h2 class="text-lg font-semibold">Выберите отчётный период</h2>
+			<p class="mt-1 text-sm text-muted-foreground">
+				Будут отправлены выбранные строки с реестром и без отчёта. Строки с уже назначенным отчётом не изменятся.
+			</p>
+			{#if reportPeriodsLoading}
+				<p class="mt-4 text-sm text-muted-foreground">Загрузка периодов…</p>
+			{:else}
+				<select
+					class="mt-4 h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+					bind:value={reportPeriod}
+				>
+					{#if reportPeriods.length === 0}
+						<option value="">Нет периодов</option>
+					{/if}
+					{#each reportPeriods as period (period.value)}
+						<option value={period.value}>{periodLabel(period.value)}</option>
+					{/each}
+				</select>
+			{/if}
+			<div class="mt-6 flex justify-end gap-2">
+				<Button variant="outline" size="sm" disabled={reporting} onclick={() => (reportOpen = false)}>Отмена</Button>
+				<Button size="sm" disabled={!reportPeriod || reporting} onclick={sendToReport}>
+					{reporting ? 'Отправляем…' : 'В отчёт'}
+				</Button>
+			</div>
+		</div>
+	</div>
+{/if}

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import date, datetime
 from urllib.parse import quote
 
@@ -18,12 +19,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from data.config import async_session_factory
 from deps import get_current_user, require_auth
 from services.balances import (
+    COEXECUTOR_REQUIRED_WORKS,
     ensure_balances_schema,
     parse_balances_workbook,
     read_users,
+    read_work_norms,
+    read_workers,
     replace_balances,
 )
-from services.periods import _next_period as next_report_period
 from services.reestr import _build_reestr_xlsx, max_reestr_seq, reestr_code, reestr_sort_key
 
 
@@ -63,8 +66,9 @@ async def api_balances_upload(request: Request, db_session: AsyncSession) -> Res
     now = datetime.now()
     async with async_session_factory() as session:
         users = await read_users(session)
+        work_norms = await read_work_norms(session)
         try:
-            parsed = parse_balances_workbook(content, users)
+            parsed = parse_balances_workbook(content, users, work_norms)
         except ValueError as exc:
             return _json({"error": str(exc)}, 400)
         if not parsed["rows"]:
@@ -152,12 +156,16 @@ async def api_balances_list(
             "departments": split_values(filter_rows["departments"]),
         }
 
+    async with async_session_factory() as session:
+        workers = await read_workers(session)
+
     return _json({
         "rows": [dict(row) for row in rows],
         "total": total,
         "page": page,
         "page_size": page_size,
         "filters": filters,
+        "workers": workers,
     })
 
 
@@ -208,9 +216,16 @@ async def api_balances_create_reestr(
         names = ", ".join(f":id{i}" for i in range(len(ids)))
         params = {f"id{i}": value for i, value in enumerate(ids)}
         rows = (await session.execute(text(
-            f"SELECT id, department, locale, grid, task_report, reestr_number "
+            f"SELECT id, department, locale, grid, task_report, reestr_number, co_executors "
             f"FROM mobnuis WHERE id IN ({names})"), params)).mappings().all()
-        eligible = [r for r in rows if not r["reestr_number"]]
+        eligible = [
+            r for r in rows
+            if not r["reestr_number"]
+            and not (
+                r["task_report"] in COEXECUTOR_REQUIRED_WORKS
+                and not (r["co_executors"] or "").strip()
+            )
+        ]
         skipped = len(rows) - len(eligible)
         groups: dict[tuple, list[int]] = {}
         for r in eligible:
@@ -258,6 +273,9 @@ async def api_balances_to_report(
         return _json({"error": "Некорректные идентификаторы строк"}, 400)
     if not ids:
         return _json({"error": "Не выбраны строки"}, 400)
+    period = str(data.get("period") or "").strip().replace("-", " ")
+    if not re.fullmatch(r"\d{4} (0[1-9]|1[0-2])", period):
+        return _json({"error": "Выберите отчётный период (ГГГГ-ММ)"}, 400)
 
     async with async_session_factory() as session:
         await ensure_balances_schema(session)
@@ -275,7 +293,6 @@ async def api_balances_to_report(
                 "error": "Нет выбранных строк с реестром и без отчёта",
                 "skipped": skipped,
             }, 400)
-        period = await next_report_period(session)
         eligible_ids = [r["id"] for r in eligible]
         id_names = ", ".join(f":rid{i}" for i in range(len(eligible_ids)))
         id_params = {f"rid{i}": value for i, value in enumerate(eligible_ids)}
@@ -290,6 +307,44 @@ async def api_balances_to_report(
         "skipped": skipped,
         "period": period,
     })
+
+
+@post("/balances/co-executor", guards=[require_auth])
+async def api_balances_set_coexecutor(
+    request: Request, db_session: AsyncSession,
+    data: dict = Body(media_type=RequestEncodingType.JSON),
+) -> Response:
+    await _require_balances_user(request, db_session)
+    try:
+        row_id = int(data.get("id"))
+    except (TypeError, ValueError):
+        return _json({"error": "Некорректная строка"}, 400)
+    co_executor = str(data.get("co_executor") or "").strip()
+    if not co_executor:
+        return _json({"error": "Выберите соисполнителя"}, 400)
+
+    async with async_session_factory() as session:
+        await ensure_balances_schema(session)
+        row = (await session.execute(text(
+            "SELECT id, task_report, department, executor, reestr_number FROM mobnuis WHERE id = :id"),
+            {"id": row_id})).mappings().first()
+        if row is None:
+            return _json({"error": "Строка не найдена"}, 404)
+        if row["task_report"] not in COEXECUTOR_REQUIRED_WORKS:
+            return _json({"error": "Соисполнитель не требуется для этого вида работ"}, 400)
+        if co_executor == (row["executor"] or "").strip():
+            return _json({"error": "Первый исполнитель не может быть соисполнителем"}, 400)
+        workers = await read_workers(session)
+        if not any(
+            w["full_name"] == co_executor and w["dept"] == row["department"]
+            for w in workers
+        ):
+            return _json({"error": "Соисполнитель должен быть из отделения первого исполнителя"}, 400)
+        await session.execute(text(
+            "UPDATE mobnuis SET co_executors = :co WHERE id = :id"),
+            {"co": co_executor, "id": row_id})
+        await session.commit()
+    return _json({"success": True, "co_executor": co_executor})
 
 
 @post("/balances/reestr/reset", guards=[require_auth])
@@ -367,6 +422,6 @@ async def _to_thread_reestr(*args) -> bytes:
 
 balances_router = Router("/api", route_handlers=[
     api_balances_upload, api_balances_list, api_balances_reestr_list,
-    api_balances_create_reestr, api_balances_to_report, api_balances_reset_reestr,
-    api_balances_download_reestr,
+    api_balances_create_reestr, api_balances_to_report, api_balances_set_coexecutor,
+    api_balances_reset_reestr, api_balances_download_reestr,
 ])

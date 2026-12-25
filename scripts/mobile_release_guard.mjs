@@ -337,12 +337,16 @@ check(
 	'Балансы: mobnuis, фильтр акт/users, дедуп по ЭО+дате, загрузка только админ, А/М/Б',
 	balancesService.includes('CREATE TABLE IF NOT EXISTS mobnuis') &&
 		balancesService.includes('WORK_REPORT_MAP') &&
+		balancesService.includes('COEXECUTOR_REQUIRED_WORKS') &&
+		balancesService.includes('read_work_norms') &&
+		balancesService.includes('read_workers') &&
 		balancesService.includes('_match_user') &&
 		balancesService.includes('_merge_duplicates') &&
 		balancesService.includes('region_from(None, address)') &&
 		balancesService.includes('ALTER TABLE mobnuis DROP COLUMN eo_code') &&
 		balancesRouter.includes('/balances/upload') &&
 		balancesRouter.includes('/balances/report') &&
+		balancesRouter.includes('/balances/co-executor') &&
 		balancesRouter.includes('user.effective_role != "администратор"') &&
 		balancesRouter.includes('reestr_number = :rn') &&
 		balancesNav.includes("label: 'Балансы'") &&
@@ -350,6 +354,8 @@ check(
 		balancesUpload.includes('uploadBalances') &&
 		balancesPage.includes('createBalanceReestr') &&
 		balancesPage.includes('sendBalancesToReport') &&
+		balancesPage.includes('fetchFinReportPeriods') &&
+		balancesPage.includes('setBalanceCoexecutor') &&
 		balancesList.includes('balanceReestrUrl'),
 	'новый раздел Балансы должен сохранять фильтр по users, мердж дублей и отдельную загрузку админом'
 );
