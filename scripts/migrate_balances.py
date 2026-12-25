@@ -1,5 +1,9 @@
 """Миграция раздела «Балансы»: создаёт/дополняет mobnuis без загрузки данных."""
 import asyncio
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from sqlalchemy import text
 
