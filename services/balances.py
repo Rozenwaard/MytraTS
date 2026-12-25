@@ -39,6 +39,15 @@ PHASE_WORKS = {"Проведение инструментальных прове
 COEXECUTOR_REQUIRED_WORKS = {"Инструментальная проверка 3ф", "Допуск ПУ 3ф"}
 ALCOR_TITLE = "Выполнение задания в Алькоре"
 ALCOR_KEY = "__alcor__"
+# Фолбэк региона по отделению исполнителя (когда адрес не распознан).
+REGION_BY_DEPARTMENT = {
+    "Выборгское отделение": "ЛО",
+    "Приозерское отделение": "ЛО",
+    "Кингисеппское отделение": "ЛО",
+    "Гатчинское отделение": "ЛО",
+    "Тихвинское отделение": "ЛО",
+    "Новоладожское отделение": "ЛО",
+}
 
 # Приоритет при мердже дублей: успешный акт важнее недопуска.
 ACT_PRIORITY = {
@@ -211,6 +220,38 @@ def _merge_duplicates(rows: list[dict]) -> tuple[list[dict], int]:
     return merged, merged_count
 
 
+def _apply_region_fallbacks(rows: list[dict]) -> tuple[list[dict], int, int]:
+    """ФЛ без региона: регион по префиксу ЭО до \\; затем шесть отделений → ЛО."""
+    prefix_regions: dict[str, set[str]] = defaultdict(set)
+    for row in rows:
+        eo = (row.get("eo_number") or "").strip()
+        region = (row.get("region") or "").strip()
+        if "\\" in eo and region:
+            prefix = eo.split("\\", 1)[0].strip()
+            if prefix:
+                prefix_regions[prefix].add(region)
+
+    by_prefix = 0
+    by_department = 0
+    for row in rows:
+        if (row.get("region") or "").strip():
+            continue
+        eo = (row.get("eo_number") or "").strip()
+        if "\\" in eo:
+            prefix = eo.split("\\", 1)[0].strip()
+            regions = prefix_regions.get(prefix, set())
+            if len(regions) == 1:
+                row["region"] = next(iter(regions))
+                by_prefix += 1
+                continue
+        department = (row.get("department") or "").strip()
+        region = REGION_BY_DEPARTMENT.get(department)
+        if region:
+            row["region"] = region
+            by_department += 1
+    return rows, by_prefix, by_department
+
+
 def parse_balances_workbook(content: bytes, users: list[dict], work_norms: dict[str, int] | None = None) -> dict[str, Any]:
     """Разбирает файл Балансов и возвращает строки + статистику отсева."""
     try:
@@ -322,6 +363,7 @@ def parse_balances_workbook(content: bytes, users: list[dict], work_norms: dict[
         matched += 1
 
     deduped, duplicates_merged = _merge_duplicates(phase_rows)
+    deduped, region_by_prefix, region_by_department = _apply_region_fallbacks(deduped)
     empty_eo_rows = [r["source_row"] for r in deduped if not r.get("eo_number")]
     empty_region_rows = [r["source_row"] for r in deduped if not r.get("region")]
     return {
@@ -338,6 +380,8 @@ def parse_balances_workbook(content: bytes, users: list[dict], work_norms: dict[
         "unsupported_works": dict(unsupported_works),
         "empty_eo_rows": empty_eo_rows,
         "empty_region_rows": empty_region_rows,
+        "region_fallback_prefix": region_by_prefix,
+        "region_fallback_department": region_by_department,
         "unmatched_by_name": dict(unmatched_names),
     }
 

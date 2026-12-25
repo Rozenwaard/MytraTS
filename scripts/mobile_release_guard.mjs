@@ -339,6 +339,8 @@ check(
 		balancesService.includes('WORK_REPORT_MAP') &&
 		balancesService.includes('COEXECUTOR_REQUIRED_WORKS') &&
 		balancesService.includes('ALCOR_TITLE') &&
+		balancesService.includes('REGION_BY_DEPARTMENT') &&
+		balancesService.includes('_apply_region_fallbacks') &&
 		balancesService.includes('Акт недопуска') &&
 		balancesService.includes('read_work_norms') &&
 		balancesService.includes('read_workers') &&
