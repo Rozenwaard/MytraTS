@@ -5,8 +5,8 @@
 	import { Input } from '$lib/components/ui/input';
 	import { toast } from '$lib/store/toast.svelte';
 	import {
+		cancelRksUpload,
 		fetchRksUploads,
-		rksExportUrl,
 		uploadRksNew,
 		type RksUploadBatch,
 		type RksUploadNewResult
@@ -21,6 +21,7 @@
 	let result = $state<RksUploadNewResult | null>(null);
 	let history = $state<RksUploadBatch[]>([]);
 	let historyLoading = $state(false);
+	let cancelBusy = $state<number | null>(null);
 
 	async function loadHistory() {
 		historyLoading = true;
@@ -40,6 +41,25 @@
 	function onFileChange(e: Event) {
 		const input = e.currentTarget as HTMLInputElement;
 		file = input.files?.[0] ?? null;
+	}
+
+	async function cancelUpload(item: RksUploadBatch) {
+		if (cancelBusy !== null) return;
+		const label = item.source_filename || `загрузка №${item.id}`;
+		if (!confirm(`Отменить загрузку «${label}»?\n\nБудут удалены её задания, кроме «Выполнено» и «Отправлено».`)) return;
+		cancelBusy = item.id;
+		try {
+			const res = await cancelRksUpload(item.id);
+			toast(
+				`Удалено заданий: ${res.deleted_tasks}` +
+					(res.kept_tasks ? `, сохранено: ${res.kept_tasks}` : '')
+			);
+			await loadHistory();
+		} catch (e) {
+			toast(e instanceof Error ? e.message : 'Ошибка отмены загрузки');
+		} finally {
+			cancelBusy = null;
+		}
 	}
 
 	function setFormat(value: 'ФЛ' | 'ЮЛ') {
@@ -199,7 +219,18 @@
 										<td class="max-w-64 truncate py-2 pr-3" title={item.source_filename ?? ''}>{item.source_filename ?? '—'}</td>
 										<td class="py-2 pr-3 whitespace-nowrap">{item.rows_imported ?? 0} / {item.rows_total ?? 0}</td>
 										<td class="py-2 whitespace-nowrap">
-											<a class="text-primary underline" href={rksExportUrl(item.id)}>Excel</a>
+											<Button
+												size="sm"
+												variant="outline"
+												class="text-destructive"
+												disabled={cancelBusy === item.id || item.tasks_deletable === 0}
+												title={item.tasks_deletable === 0
+													? 'Нет заданий для отмены: все выполнены или отправлены'
+													: undefined}
+												onclick={() => cancelUpload(item)}
+											>
+												{cancelBusy === item.id ? 'Отмена…' : 'Отменить'}
+											</Button>
 										</td>
 									</tr>
 								{/each}

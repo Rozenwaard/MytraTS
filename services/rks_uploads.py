@@ -515,3 +515,84 @@ async def import_rks_upload(
         {"imported": imported, "skipped": skipped, "errors": json.dumps(errors, ensure_ascii=False),
          "id": upload_id})
     return {"upload_id": upload_id, "rows_imported": imported, "rows_skipped": skipped, "errors": errors}
+
+
+async def cancel_rks_upload(sand_session, upload_id: int) -> dict:
+    """Удаляет задания загрузки, кроме выполненных и отправленных.
+
+    Вызывающий код отвечает за commit и удаление файлов из photo_paths.
+    """
+    upload = (await sand_session.execute(
+        text("SELECT id, source_filename, customer, created_by FROM rks_upload WHERE id = :id"),
+        {"id": upload_id},
+    )).mappings().first()
+    if upload is None:
+        raise LookupError("Загрузка не найдена")
+
+    tasks = (await sand_session.execute(text(
+        "SELECT id, task_number, point_id, status FROM rks_task WHERE upload_id = :id"),
+        {"id": upload_id})).mappings().all()
+    deletable = [r for r in tasks if (r["status"] or "") not in COMPLETED_STATUSES]
+    kept = [r for r in tasks if (r["status"] or "") in COMPLETED_STATUSES]
+    if not deletable:
+        raise ValueError("Нет заданий для отмены: все выполнены или отправлены")
+
+    task_numbers = [r["task_number"] for r in deletable if r["task_number"]]
+    point_ids = sorted({r["point_id"] for r in deletable if r["point_id"] is not None})
+    photo_paths: list[str] = []
+    reports_deleted = 0
+    photos_deleted = 0
+
+    if task_numbers:
+        names = ", ".join(f":tn{i}" for i in range(len(task_numbers)))
+        params = {f"tn{i}": tn for i, tn in enumerate(task_numbers)}
+        photo_rows = (await sand_session.execute(text(
+            f"SELECT path FROM rks_mobile_photos WHERE task_number IN ({names})"), params)).mappings().all()
+        photo_paths = [r["path"] for r in photo_rows if r["path"]]
+        photos_deleted = len(photo_rows)
+        await sand_session.execute(text(
+            f"DELETE FROM rks_mobile_photos WHERE task_number IN ({names})"), params)
+        reports_deleted = (await sand_session.execute(text(
+            f"DELETE FROM rks_mobile_reports WHERE task_number IN ({names})"), params)).rowcount or 0
+        await sand_session.execute(text(
+            f"DELETE FROM rks_task_assignees WHERE task_number IN ({names})"), params)
+        await sand_session.execute(text(
+            f"DELETE FROM rks_task WHERE task_number IN ({names})"), params)
+
+    consumer_ids: list[int] = []
+    if point_ids:
+        pnames = ", ".join(f":pid{i}" for i in range(len(point_ids)))
+        pparams = {f"pid{i}": pid for i, pid in enumerate(point_ids)}
+        consumer_ids = sorted({
+            r[0] for r in (await sand_session.execute(text(
+                f"SELECT DISTINCT consumer_id FROM rks_consumer_point WHERE id IN ({pnames})"), pparams)).all()
+            if r[0] is not None
+        })
+        await sand_session.execute(text(
+            f"DELETE FROM rks_consumer_point WHERE id IN ({pnames}) AND NOT EXISTS "
+            "(SELECT 1 FROM rks_task t WHERE t.point_id = rks_consumer_point.id)"), pparams)
+
+    if consumer_ids:
+        cnames = ", ".join(f":cid{i}" for i in range(len(consumer_ids)))
+        cparams = {f"cid{i}": cid for i, cid in enumerate(consumer_ids)}
+        await sand_session.execute(text(
+            f"DELETE FROM rks_consumer WHERE id IN ({cnames}) AND NOT EXISTS "
+            "(SELECT 1 FROM rks_consumer_point p WHERE p.consumer_id = rks_consumer.id)"), cparams)
+
+    remaining = (await sand_session.execute(text(
+        "SELECT COUNT(*) FROM rks_task WHERE upload_id = :id"), {"id": upload_id})).scalar() or 0
+    upload_deleted = False
+    if remaining == 0:
+        await sand_session.execute(text("DELETE FROM rks_upload WHERE id = :id"), {"id": upload_id})
+        upload_deleted = True
+
+    return {
+        "success": True,
+        "upload_id": upload_id,
+        "deleted_tasks": len(deletable),
+        "kept_tasks": len(kept),
+        "reports_deleted": reports_deleted,
+        "photos_deleted": photos_deleted,
+        "upload_deleted": upload_deleted,
+        "photo_paths": photo_paths,
+    }

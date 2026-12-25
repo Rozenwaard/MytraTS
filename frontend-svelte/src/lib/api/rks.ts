@@ -121,6 +121,9 @@ export type RksUploadBatch = {
 	rows_imported: number | null;
 	rows_skipped: number | null;
 	errors: { row?: number; error: string }[];
+	tasks_total: number;
+	tasks_kept: number;
+	tasks_deletable: number;
 };
 
 export async function uploadRksNew(form: {
@@ -150,6 +153,26 @@ export async function uploadRksNew(form: {
 export async function fetchRksUploads(limit = 50): Promise<{ items: RksUploadBatch[] }> {
 	const res = await fetch(`/api/rks/uploads?limit=${limit}`, { credentials: 'include' });
 	if (!res.ok) throw new Error('Не удалось получить историю загрузок');
+	return res.json();
+}
+
+export async function cancelRksUpload(uploadId: number): Promise<{
+	success: boolean;
+	upload_id: number;
+	deleted_tasks: number;
+	kept_tasks: number;
+	reports_deleted: number;
+	photos_deleted: number;
+	upload_deleted: boolean;
+}> {
+	const res = await fetch(`/api/rks/uploads/${uploadId}/cancel`, {
+		method: 'POST',
+		credentials: 'include'
+	});
+	if (!res.ok) {
+		const body = (await res.json().catch(() => ({}))) as { error?: string };
+		throw new Error(body.error ?? 'Ошибка отмены загрузки');
+	}
 	return res.json();
 }
 

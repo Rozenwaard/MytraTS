@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
+from pathlib import Path
 from urllib.parse import quote
 
 from litestar import Router
@@ -15,12 +16,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from data.config import sand_session_factory
 from deps import get_current_user, require_auth
-from services.rks import STATUS_DONE, STATUS_SENT
+from services.rks import PHOTOS_DIR, STATUS_DONE, STATUS_SENT
 from services.rks_uploads import (
     FL_FORMAT,
     RKS_OBJECT_TYPE,
     UL_FORMAT,
     WORK_TYPES,
+    cancel_rks_upload,
     ensure_rks_upload_schema,
     import_rks_upload,
     parse_rks_upload,
@@ -112,7 +114,12 @@ async def api_rks_uploads(request: Request, db_session: AsyncSession,
                           limit: int = 50, offset: int = 0) -> Response:
     user = await _require_uploader(request, db_session)
     where = ""
-    params: dict = {"limit": max(1, min(limit, 200)), "offset": max(0, offset)}
+    params: dict = {
+        "limit": max(1, min(limit, 200)),
+        "offset": max(0, offset),
+        "done": STATUS_DONE,
+        "sent": STATUS_SENT,
+    }
     if user.effective_role == RKS_EXTERNAL_ROLE:
         where = " WHERE (customer = 'РКС' OR created_by = :uid)"
         params["uid"] = user.id
@@ -121,7 +128,13 @@ async def api_rks_uploads(request: Request, db_session: AsyncSession,
         rows = (await sand_session.execute(text(
             "SELECT id, created_at, created_by, source_format, source_filename, "
             "request_number, letter_number, work_type, customer, grid, rows_total, rows_imported, "
-            "rows_skipped, errors_json FROM rks_upload" + where +
+            "rows_skipped, errors_json, "
+            "(SELECT COUNT(*) FROM rks_task t WHERE t.upload_id = rks_upload.id) AS tasks_total, "
+            "(SELECT COUNT(*) FROM rks_task t WHERE t.upload_id = rks_upload.id "
+            " AND t.status IN (:done, :sent)) AS tasks_kept, "
+            "(SELECT COUNT(*) FROM rks_task t WHERE t.upload_id = rks_upload.id "
+            " AND (t.status IS NULL OR t.status NOT IN (:done, :sent))) AS tasks_deletable "
+            "FROM rks_upload" + where +
             " ORDER BY id DESC LIMIT :limit OFFSET :offset"), params)).mappings().all()
     items = []
     for r in rows:
@@ -132,6 +145,41 @@ async def api_rks_uploads(request: Request, db_session: AsyncSession,
             item["errors"] = []
         items.append(item)
     return _json({"items": items})
+
+
+@post("/rks/uploads/{upload_id:int}/cancel", guards=[require_auth])
+async def api_rks_upload_cancel(request: Request, db_session: AsyncSession,
+                                upload_id: int) -> Response:
+    user = await _require_uploader(request, db_session)
+    async with sand_session_factory() as sand_session:
+        await ensure_rks_upload_schema(sand_session)
+        if user.effective_role == RKS_EXTERNAL_ROLE:
+            upload = (await sand_session.execute(text(
+                "SELECT customer, created_by FROM rks_upload WHERE id = :id"),
+                {"id": upload_id})).mappings().first()
+            if upload is None or not (
+                upload["customer"] == "РКС" or upload["created_by"] == user.id
+            ):
+                return _json({"error": "Загрузка не найдена"}, 404)
+        try:
+            result = await cancel_rks_upload(sand_session, upload_id)
+        except LookupError as exc:
+            return _json({"error": str(exc)}, 404)
+        except ValueError as exc:
+            return _json({"error": str(exc)}, 409)
+        await sand_session.commit()
+
+    base = Path(PHOTOS_DIR).resolve()
+    for raw in result.pop("photo_paths", []):
+        try:
+            photo = (base / raw).resolve()
+            photo.relative_to(base)
+            if photo.is_file():
+                photo.unlink()
+        except (OSError, ValueError):
+            continue
+
+    return _json(result)
 
 
 @get("/rks/uploads/export", guards=[require_auth])
@@ -232,5 +280,6 @@ async def api_rks_readings(request: Request, db_session: AsyncSession) -> Respon
 
 
 rks_uploads_router = Router("/api", route_handlers=[
-    api_rks_upload_new, api_rks_uploads, api_rks_uploads_export, api_rks_readings,
+    api_rks_upload_new, api_rks_uploads, api_rks_upload_cancel,
+    api_rks_uploads_export, api_rks_readings,
 ])

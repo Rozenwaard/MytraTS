@@ -31,6 +31,8 @@ const rksExecution = read('frontend-svelte/src/routes/(app)/rks/execution/+page.
 const ownExecution = read('frontend-svelte/src/lib/components/owntask/execution.svelte');
 const rollbackService = read('services/task_rollback.py');
 const rksUploadsService = read('services/rks_uploads.py');
+const rksUploadRouter = read('routers/rks_uploads.py');
+const rksRegistrationPage = read('frontend-svelte/src/routes/(app)/rks/+page.svelte');
 const rksRouter = read('routers/rks.py');
 const ownRouter = read('routers/owntask.py');
 
@@ -324,6 +326,15 @@ check(
 		reportPage.includes('visiblePhotos.length') &&
 		reportPage.includes('photoSrc[visiblePhotos[photoIndex].id]'),
 	'галереи должны показывать только последний кадр каждого слота и использовать его в просмотрщике'
+);
+check(
+	'История РКС: отмена загрузки удаляет задания кроме Выполнено/Отправлено, вместо Excel',
+	rksUploadsService.includes('async def cancel_rks_upload') &&
+		rksUploadsService.includes('not in COMPLETED_STATUSES') &&
+		rksUploadRouter.includes('/rks/uploads/{upload_id:int}/cancel') &&
+		rksRegistrationPage.includes('cancelRksUpload') &&
+		rksRegistrationPage.includes('rksExportUrl(item.id)') === false,
+	'в истории регистрации не должно быть Excel; отмена должна удалять только незавершённые задания'
 );
 check(
 	'РКС ЮЛ: несколько ПУ по одному договору/адресу не схлопываются в одну строку',
