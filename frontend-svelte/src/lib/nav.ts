@@ -10,7 +10,8 @@ export interface SubTab {
 
 export const TOP_NAV: NavItem[] = [
 	{ href: '/dashboard', label: 'Дашборд' },
-	{ href: '/main-afl', label: 'Реестры' },
+	{ href: '/main-afl', label: 'Алькор' },
+	{ href: '/balances', label: 'Балансы' },
 	{ href: '/reports', label: 'Отчёты' },
 	{ href: '/archive', label: 'Архив' },
 	{ href: '/admin', label: 'Админ' },
@@ -29,6 +30,11 @@ export const SUB_NAV: Record<string, SubTab[]> = {
 		{ href: '/main-afl/upload', label: 'Загрузка' },
 		{ href: '/main-afl', label: 'Обзор' },
 		{ href: '/main-afl/list', label: 'Список' }
+	],
+	'/balances': [
+		{ href: '/balances/upload', label: 'Загрузка' },
+		{ href: '/balances', label: 'Реестры' },
+		{ href: '/balances/list', label: 'Список' }
 	],
 	'/rks': [
 		{ href: '/rks/execution', label: 'Выполнение' },

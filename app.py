@@ -35,6 +35,7 @@ from routers.owntask import own_task_router
 from routers.mytrago_update import mytrago_update_router
 from routers.maps import maps_router
 from routers.upload import upload_router
+from routers.balances import balances_router
 from routers.users import users_router
 from middleware import CustomerAccessMiddleware
 
@@ -75,6 +76,7 @@ app = Litestar(
         mobile_router,
         mytrago_update_router,
         maps_router,
+        balances_router,
     ],
     plugins=[sqlalchemy_plugin],
     middleware=[session_config.middleware, CustomerAccessMiddleware],

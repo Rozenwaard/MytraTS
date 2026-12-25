@@ -13,7 +13,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from deps import get_current_user, require_auth, role_scope_clauses
 from sql import build_in_clause
-from services.reestr import DEPT_PREFIXES, LOCALE_SUFFIXES, generate_reestr_xlsx_bytes
+from services.reestr import (
+    DEPT_PREFIXES,
+    LOCALE_SUFFIXES,
+    generate_reestr_xlsx_bytes,
+    max_reestr_seq,
+    reestr_sort_key,
+)
 from services.report_check import is_stop_blocked
 
 
@@ -93,10 +99,9 @@ async def api_reestr(
             text("SELECT reestr_number FROM main_afl WHERE reestr_number LIKE :pattern AND reestr_number != 'Отклонён'"),
             {"pattern": pattern})
         existing_numbers = [row[0] for row in count_result]
-        max_num = max([int(n.split('-')[0]) for n in existing_numbers
-                       if n and '-' in n and n.split('-')[0].isdigit()], default=0)
-        count = max_num + 1
-        reestr_number = f"{count}-{prefix}{suffix}" if suffix else f"{count}-{prefix}"
+        code = f"{prefix}{suffix}"
+        count = max_reestr_seq(existing_numbers, code) + 1
+        reestr_number = f"А{count}-{code}"
 
         for i in range(0, len(new_tasks), _IN_CHUNK):
             chunk = new_tasks[i:i + _IN_CHUNK]
@@ -169,7 +174,7 @@ async def api_reestr_list(request: Request, db_session: AsyncSession) -> Respons
     for row in reestrs_raw:
         if row[0] not in reestr_meta:
             reestr_meta[row[0]] = {"task_report": row[1], "customer": row[2]}
-    reestrs = [row[0] for row in result]
+    reestrs = sorted([row[0] for row in result], key=reestr_sort_key)
     return Response(content=json.dumps({"reestrs": reestrs, "meta": reestr_meta}, ensure_ascii=False), media_type="application/json")
 
 

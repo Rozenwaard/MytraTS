@@ -1,5 +1,6 @@
 import asyncio
 import io as io_module
+import re
 from datetime import datetime
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
@@ -25,15 +26,25 @@ def reestr_code(dept: str | None, locale: str | None) -> str:
 
 
 def max_reestr_seq(existing_numbers, code: str) -> int:
-    """Максимальный номер среди реестров с тем же кодом (1-Вс, 2-ВсВ...)."""
+    """Максимальный номер среди реестров с тем же кодом (1-Вс, А2-Вс...)."""
     best = 0
     for value in existing_numbers:
         if not value or "-" not in value:
             continue
         first, tail = value.split("-", 1)
+        first = re.sub(r"^[^\d]+", "", first)
         if first.isdigit() and tail == code:
             best = max(best, int(first))
     return best
+
+
+def reestr_sort_key(value: str | None) -> tuple:
+    """Сортировка реестров: номер по порядку, затем префикс/суффикс."""
+    raw = (value or "").strip()
+    match = re.match(r"^([^\d]*)(\d+)(?:-(.*))?$", raw)
+    if match:
+        return (0, int(match.group(2)), match.group(1), match.group(3) or "", raw)
+    return (1, 0, "", "", raw)
 
 
 LOCALE_SUFFIXES = {

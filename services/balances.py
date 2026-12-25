@@ -1,0 +1,407 @@
+"""Балансы: импорт выгрузки «cf_doned_work» и реестры."""
+from __future__ import annotations
+
+import io
+import re
+from collections import Counter, defaultdict
+from datetime import date, datetime
+from typing import Any
+
+from openpyxl import load_workbook
+from sqlalchemy import text
+
+from services.address import region_from
+
+TABLE = "mobnuis"
+
+# Файловое «Отделение» → код сети (для поля «Филиал»).
+BRANCH_BY_DEPARTMENT = {
+    "Кингисеппские ЭС": "КнЭС",
+    "Выборгские ЭС": "ВЭС",
+    "Кабельная сеть": "КС",
+    "Тихвинские ЭС": "ТхЭС",
+    "Новоладожские ЭС": "НлЭС",
+    "Северные ЭС": "СЭС",
+    "Гатчинские ЭС": "ГтЭС",
+    "Южные ЭС": "ЮЭС",
+    "Санкт-Петербургские высоковольтные электрические сети": "СПбВЭС",
+}
+
+# Вид работ из файла → вид работ в отчёте (work_catalog, заказчик РЛЭ).
+WORK_REPORT_MAP = {
+    "Снятие показаний": "Массовое КСП",
+    "Проведение инструментальных проверок": "Инструментальная проверка",
+    "Допуск в эксплуатацию ПУ": "Допуск ПУ",
+    "Восстановление опроса ИИК": "Восстановление опроса",
+}
+PHASE_WORKS = {"Проведение инструментальных проверок", "Допуск в эксплуатацию ПУ"}
+
+# Приоритет при мердже дублей: успешный акт важнее недопуска.
+ACT_PRIORITY = {
+    "Акт снятия контрольного показания": 3,
+    "Акт инструментальной проверки": 2,
+    "Акт допуска в эксплуатацию прибора учета": 1,
+    "Акт недопуска": 0,
+}
+
+FIELD_HEADERS = {
+    "source_department": "Отделение",
+    "district": "Участок",
+    "route_number": "№ маршрута",
+    "executor": "Исполнитель",
+    "co_executors": "Соисполнители",
+    "act_type": "Тип акта",
+    "act_date": "Дата акта",
+    "address": "Адрес ТУ",
+    "contract": "№ Договора энергоснабжения",
+    "subject": "Субъект (физическое /юридическое лицо)",
+    "eo_code": "Код энергообъекта",
+    "phase": "ПУ однофазный/трехфазный",
+    "work_type": "Вид работ",
+}
+
+
+def _norm_header(value: Any) -> str:
+    return " ".join(str(value or "").replace("\n", " ").split()).strip().lower()
+
+
+def _text(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, datetime):
+        return value.strftime("%Y-%m-%d")
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value).strip()
+
+
+def _date_iso(value: Any) -> str:
+    if value is None or value == "":
+        return ""
+    if isinstance(value, datetime):
+        return value.date().isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    raw = str(value).strip()
+    for fmt in ("%d.%m.%Y", "%Y-%m-%d", "%d.%m.%y", "%Y.%m.%d"):
+        try:
+            return datetime.strptime(raw, fmt).date().isoformat()
+        except ValueError:
+            continue
+    return ""
+
+
+def _report_period(rows: list[list[Any]]) -> str:
+    title = " ".join(
+        str(cell) for row in rows[:4] for cell in row if cell not in (None, "")
+    )
+    match = re.search(r"(\d{2}\.\d{2}\.\d{4})\s*[-–—]\s*(\d{2}\.\d{2}\.\d{4})", title)
+    if not match:
+        return ""
+    try:
+        end = datetime.strptime(match.group(2), "%d.%m.%Y")
+    except ValueError:
+        return ""
+    return end.strftime("%Y %m")
+
+
+def _norm_person(value: Any) -> str:
+    raw = str(value or "").strip()
+    raw = re.sub(r"\([^)]*\)", " ", raw)
+    raw = raw.lower().replace("ё", "е")
+    raw = re.sub(r"[^0-9a-zа-я]+", " ", raw)
+    return " ".join(raw.split())
+
+
+def _user_index(users: list[dict]) -> tuple[dict, dict, dict]:
+    exact: dict[str, dict] = {}
+    by_surname_first: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    by_initials: dict[tuple[str, str, str], list[dict]] = defaultdict(list)
+    for user in users:
+        names = [user.get("full_name"), user.get("executor_name")]
+        for raw in names:
+            norm = _norm_person(raw)
+            if not norm:
+                continue
+            exact.setdefault(norm, user)
+            tokens = norm.split()
+            if len(tokens) >= 2:
+                by_surname_first[(tokens[0], tokens[1])].append(user)
+            if len(tokens) >= 3:
+                by_initials[(tokens[0], tokens[1][:1], tokens[2][:1])].append(user)
+
+    def dedupe(index):
+        result = {}
+        for key, values in index.items():
+            uniq = []
+            seen = set()
+            for item in values:
+                ident = item.get("id")
+                if ident not in seen:
+                    seen.add(ident)
+                    uniq.append(item)
+            result[key] = uniq
+        return result
+
+    return exact, dedupe(by_surname_first), dedupe(by_initials)
+
+
+def _match_user(raw: str, exact: dict, by_sf: dict, by_initials: dict) -> dict | None:
+    norm = _norm_person(raw)
+    if not norm:
+        return None
+    if norm in exact:
+        return exact[norm]
+    tokens = norm.split()
+    if len(tokens) >= 2:
+        candidates = by_sf.get((tokens[0], tokens[1]), [])
+        if len(candidates) == 1:
+            return candidates[0]
+    if len(tokens) >= 3 and (len(tokens[1]) <= 1 or len(tokens[2]) <= 1):
+        candidates = by_initials.get((tokens[0], tokens[1][:1], tokens[2][:1]), [])
+        if len(candidates) == 1:
+            return candidates[0]
+    return None
+
+
+def _parse_work_report(work_type: str, phase: str) -> str | None:
+    if work_type not in WORK_REPORT_MAP:
+        return None
+    base = WORK_REPORT_MAP[work_type]
+    if work_type in PHASE_WORKS:
+        phase = phase.strip().lower().replace(" ", "")
+        if phase not in ("1ф", "3ф"):
+            return None
+        return f"{base} {phase}"
+    return base
+
+
+def _act_priority(act_type: str) -> int:
+    return ACT_PRIORITY.get((act_type or "").strip(), -1)
+
+
+def _nonempty_count(row: dict) -> int:
+    return sum(1 for value in row.values() if value not in (None, ""))
+
+
+def _merge_duplicates(rows: list[dict]) -> tuple[list[dict], int]:
+    grouped: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    passthrough: list[dict] = []
+    for row in rows:
+        if row.get("eo_number") and row.get("act_date"):
+            grouped[(row["eo_number"], row["act_date"])].append(row)
+        else:
+            passthrough.append(row)
+
+    merged = list(passthrough)
+    merged_count = 0
+    for group in grouped.values():
+        if len(group) == 1:
+            merged.append(group[0])
+            continue
+        group.sort(
+            key=lambda r: (
+                -_act_priority(r.get("act_type", "")),
+                -_nonempty_count(r),
+                r.get("source_row") or 0,
+            )
+        )
+        primary = dict(group[0])
+        for candidate in group[1:]:
+            for field, value in candidate.items():
+                if field in {"source_row", "source_department"}:
+                    continue
+                if primary.get(field) in (None, "") and value not in (None, ""):
+                    primary[field] = value
+        merged.append(primary)
+        merged_count += len(group) - 1
+    merged.sort(key=lambda r: r.get("source_row") or 0)
+    return merged, merged_count
+
+
+def parse_balances_workbook(content: bytes, users: list[dict]) -> dict[str, Any]:
+    """Разбирает файл Балансов и возвращает строки + статистику отсева."""
+    try:
+        wb = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+        ws = wb.worksheets[0]
+        all_rows = [list(row) for row in ws.iter_rows(values_only=True)]
+    except Exception as exc:
+        raise ValueError("Не удалось прочитать Excel-файл") from exc
+
+    if not all_rows:
+        raise ValueError("В файле нет строк")
+
+    header_idx = None
+    headers: list[str] = []
+    for idx, row in enumerate(all_rows):
+        candidate = [_norm_header(cell) for cell in row]
+        if "тип акта" in candidate and "вид работ" in candidate and "исполнитель" in candidate:
+            header_idx = idx
+            headers = candidate
+            break
+    if header_idx is None:
+        raise ValueError("Не найдена строка заголовков (нужны «Тип акта», «Вид работ», «Исполнитель»)")
+
+    header_pos = {name: pos for pos, name in enumerate(headers) if name}
+    positions = {field: header_pos.get(_norm_header(header)) for field, header in FIELD_HEADERS.items()}
+    missing = [header for field, header in FIELD_HEADERS.items() if positions.get(field) is None]
+    if missing:
+        raise ValueError("В файле не найдены колонки: " + ", ".join(missing))
+
+    report = _report_period(all_rows[:header_idx])
+    exact, by_sf, by_initials = _user_index(users)
+
+    total_rows = 0
+    with_act = 0
+    matched = 0
+    skipped_no_act = 0
+    skipped_unmatched = 0
+    skipped_unsupported = 0
+    unmatched_names: Counter = Counter()
+    unsupported_works: Counter = Counter()
+    phase_rows: list[dict] = []
+
+    for source_row, row in enumerate(all_rows[header_idx + 1:], start=header_idx + 2):
+        if not any(cell not in (None, "") for cell in row):
+            continue
+        total_rows += 1
+
+        def value(field: str) -> Any:
+            pos = positions.get(field)
+            return row[pos] if pos is not None and pos < len(row) else None
+
+        act_type = _text(value("act_type"))
+        if not act_type:
+            skipped_no_act += 1
+            continue
+        with_act += 1
+
+        executor_name = _text(value("executor"))
+        user = _match_user(executor_name, exact, by_sf, by_initials)
+        if user is None:
+            skipped_unmatched += 1
+            unmatched_names[executor_name] += 1
+            continue
+
+        work_type = _text(value("work_type"))
+        phase = _text(value("phase")).lower().replace(" ", "")
+        task_report = _parse_work_report(work_type, phase)
+        if task_report is None:
+            skipped_unsupported += 1
+            unsupported_works[work_type] += 1
+            continue
+
+        subject = _text(value("subject"))
+        contract = _text(value("contract"))
+        eo_code = _text(value("eo_code"))
+        eo_number = contract if subject == "ФЛ" else eo_code if subject == "ЮЛ" else ""
+        source_department = _text(value("source_department"))
+        address = _text(value("address"))
+        region = region_from(None, address) or ""
+        row_data = {
+            "source_row": source_row,
+            "source_department": source_department,
+            "district": _text(value("district")),
+            "route_number": _text(value("route_number")),
+            "executor": executor_name,
+            "co_executors": _text(value("co_executors")),
+            "act_type": act_type,
+            "act_date": _date_iso(value("act_date")),
+            "address": address,
+            "eo_number": eo_number,
+            "eo_code": eo_code,
+            "phase": phase,
+            "work_type": work_type,
+            "region": region,
+            "grid": BRANCH_BY_DEPARTMENT.get(source_department, ""),
+            "task_report": task_report,
+            "department": user.get("dept") or "",
+            "locale": user.get("locale") or "",
+            "report": report,
+        }
+        phase_rows.append(row_data)
+        matched += 1
+
+    deduped, duplicates_merged = _merge_duplicates(phase_rows)
+    empty_eo_rows = [r["source_row"] for r in deduped if not r.get("eo_number")]
+    empty_region_rows = [r["source_row"] for r in deduped if not r.get("region")]
+    return {
+        "rows": deduped,
+        "rows_total": total_rows,
+        "rows_with_act": with_act,
+        "rows_matched": matched,
+        "rows_imported": len(deduped),
+        "duplicates_merged": duplicates_merged,
+        "skipped_no_act": skipped_no_act,
+        "skipped_unmatched_executor": skipped_unmatched,
+        "unmatched_executors": sorted(unmatched_names),
+        "skipped_unsupported_work": skipped_unsupported,
+        "unsupported_works": dict(unsupported_works),
+        "empty_eo_rows": empty_eo_rows,
+        "empty_region_rows": empty_region_rows,
+        "report": report,
+        "unmatched_by_name": dict(unmatched_names),
+    }
+
+
+async def ensure_balances_schema(session) -> None:
+    await session.execute(text(
+        "CREATE TABLE IF NOT EXISTS mobnuis ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "source_row INTEGER, "
+        "source_department TEXT, "
+        "district TEXT, "
+        "route_number TEXT, "
+        "executor TEXT, "
+        "co_executors TEXT, "
+        "act_type TEXT, "
+        "act_date TEXT, "
+        "address TEXT, "
+        "eo_number TEXT, "
+        "eo_code TEXT, "
+        "phase TEXT, "
+        "work_type TEXT, "
+        "region TEXT, "
+        "grid TEXT, "
+        "task_report TEXT, "
+        "department TEXT, "
+        "locale TEXT, "
+        "report TEXT, "
+        "reestr_number TEXT, "
+        "reestr_date TEXT, "
+        "loaded_at TEXT, "
+        "UNIQUE(eo_number, act_date))"
+    ))
+    for index, column in (
+        ("ix_mobnuis_eo", "eo_number"),
+        ("ix_mobnuis_reestr", "reestr_number"),
+        ("ix_mobnuis_dept", "department"),
+    ):
+        await session.execute(text(
+            f"CREATE INDEX IF NOT EXISTS {index} ON mobnuis ({column})"))
+
+
+async def replace_balances(session, rows: list[dict], filename: str, now: datetime) -> int:
+    await ensure_balances_schema(session)
+    await session.execute(text("DELETE FROM mobnuis"))
+    loaded_at = now.strftime("%Y-%m-%d %H:%M:%S")
+    for row in rows:
+        await session.execute(text(
+            "INSERT INTO mobnuis (source_row, source_department, district, route_number, "
+            "executor, co_executors, act_type, act_date, address, eo_number, eo_code, phase, "
+            "work_type, region, grid, task_report, department, locale, report, loaded_at) "
+            "VALUES (:source_row, :source_department, :district, :route_number, :executor, "
+            ":co_executors, :act_type, :act_date, :address, :eo_number, :eo_code, :phase, "
+            ":work_type, :region, :grid, :task_report, :department, :locale, :report, :loaded_at)"),
+            {**row, "loaded_at": loaded_at},
+        )
+    await session.commit()
+    return len(rows)
+
+
+async def read_users(session) -> list[dict]:
+    result = await session.execute(text(
+        "SELECT id, full_name, executor_name, dept, locale FROM users"))
+    return [dict(row._mapping) for row in result]

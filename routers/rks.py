@@ -31,7 +31,7 @@ from services.rks_slots import (
     validate_slot,
 )
 from services.print_forms import build_registry_xlsx
-from services.reestr import max_reestr_seq, reestr_code
+from services.reestr import max_reestr_seq, reestr_code, reestr_sort_key
 from services.task_rollback import delete_rks_task, rollback_completed_task
 
 ADMIN_ROLES = ("администратор", "специалист")
@@ -339,7 +339,7 @@ async def api_rks_reestr_list(request: Request, db_session: AsyncSession) -> Res
             "AND reestr_number <> 'Отклонён' GROUP BY reestr_number "
             "ORDER BY CAST(substr(reestr_number, 1, instr(reestr_number, '-') - 1) AS INTEGER), "
             "reestr_number"))).mappings().all()
-    reestrs = [r["reestr_number"] for r in rows]
+    reestrs = sorted([r["reestr_number"] for r in rows], key=reestr_sort_key)
     meta = {
         r["reestr_number"]: {
             "task_report": r["work_type"],
@@ -860,7 +860,7 @@ async def api_rks_reestr(
             if code not in seq_by_code:
                 seq_by_code[code] = max_reestr_seq(existing_numbers, code)
             seq_by_code[code] += 1
-            rn = f"{seq_by_code[code]}-{code}"
+            rn = f"М{seq_by_code[code]}-{code}"
             display = f"{assignee or '-'} / {work_type or 'Без категории'}"
             tn_names = ", ".join(f":rn{i}" for i in range(len(tns)))
             tn_params = {f"rn{i}": tn for i, tn in enumerate(tns)}

@@ -29,6 +29,12 @@ const cameraKt = read('frontend-svelte/android/app/src/main/java/ru/mytra/rks/Ca
 const photoGallery = read('frontend-svelte/src/lib/photo-gallery.ts');
 const rksExecution = read('frontend-svelte/src/routes/(app)/rks/execution/+page.svelte');
 const ownExecution = read('frontend-svelte/src/lib/components/owntask/execution.svelte');
+const balancesService = read('services/balances.py');
+const balancesRouter = read('routers/balances.py');
+const balancesNav = read('frontend-svelte/src/lib/nav.ts');
+const balancesUpload = read('frontend-svelte/src/routes/(app)/balances/upload/+page.svelte');
+const balancesPage = read('frontend-svelte/src/routes/(app)/balances/+page.svelte');
+const balancesList = read('frontend-svelte/src/routes/(app)/balances/list/+page.svelte');
 const rollbackService = read('services/task_rollback.py');
 const rksUploadsService = read('services/rks_uploads.py');
 const rksUploadRouter = read('routers/rks_uploads.py');
@@ -326,6 +332,23 @@ check(
 		reportPage.includes('visiblePhotos.length') &&
 		reportPage.includes('photoSrc[visiblePhotos[photoIndex].id]'),
 	'галереи должны показывать только последний кадр каждого слота и использовать его в просмотрщике'
+);
+check(
+	'Балансы: mobnuis, фильтр акт/users, дедуп по ЭО+дате, загрузка только админ, А/М/Б',
+	balancesService.includes('CREATE TABLE IF NOT EXISTS mobnuis') &&
+		balancesService.includes('WORK_REPORT_MAP') &&
+		balancesService.includes('_match_user') &&
+		balancesService.includes('_merge_duplicates') &&
+		balancesService.includes('region_from(None, address)') &&
+		balancesRouter.includes('/balances/upload') &&
+		balancesRouter.includes('user.effective_role != "администратор"') &&
+		balancesRouter.includes('reestr_number = :rn') &&
+		balancesNav.includes("label: 'Балансы'") &&
+		balancesNav.includes("label: 'Алькор'") &&
+		balancesUpload.includes('uploadBalances') &&
+		balancesPage.includes('createBalanceReestr') &&
+		balancesList.includes('balanceReestrUrl'),
+	'новый раздел Балансы должен сохранять фильтр по users, мердж дублей и отдельную загрузку админом'
 );
 check(
 	'РКС: полное удаление задания — только администратор, через предупреждение',

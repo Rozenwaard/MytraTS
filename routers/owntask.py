@@ -21,7 +21,7 @@ from services.inbound import (
     upload_batch as inbound_upload_batch, upload_options as inbound_upload_options,
 )
 from services.print_forms import build_registry_xlsx, build_vedomost_xlsx
-from services.reestr import max_reestr_seq, reestr_code
+from services.reestr import max_reestr_seq, reestr_code, reestr_sort_key
 from services.assignees import resolve_device_user_names
 from services.rks_mytrago_report import build_report_xlsx, fetch_report_rows, report_filename
 from services.task_rollback import rollback_completed_task
@@ -395,7 +395,7 @@ async def api_own_reestr_list(request: Request, db_session: AsyncSession) -> Res
             f"FROM owntask WHERE {' AND '.join(where)} GROUP BY reestr_number "
             "ORDER BY CAST(substr(reestr_number, 1, instr(reestr_number, '-') - 1) AS INTEGER), "
             "reestr_number"), params)).mappings().all()
-    reestrs = [r["reestr_number"] for r in rows]
+    reestrs = sorted([r["reestr_number"] for r in rows], key=reestr_sort_key)
     meta = {
         r["reestr_number"]: {
             "task_report": r["work_type"],
@@ -842,7 +842,7 @@ async def api_own_reestr(request: Request, db_session: AsyncSession,
             if code not in seq_by_code:
                 seq_by_code[code] = max_reestr_seq(existing_numbers, code)
             seq_by_code[code] += 1
-            rn = f"{seq_by_code[code]}-{code}"
+            rn = f"М{seq_by_code[code]}-{code}"
             tn_names = ", ".join(f":rn{i}" for i in range(len(tns)))
             tn_params = {f"rn{i}": tn for i, tn in enumerate(tns)}
             await sand_session.execute(text(

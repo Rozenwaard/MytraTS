@@ -66,6 +66,11 @@
 		if (currentSection === '/dashboard' && user?.role !== 'администратор') {
 			return tabs.filter((t) => t.href !== '/dashboard/priorities');
 		}
+		if (currentSection === '/balances') {
+			return tabs.filter(
+				(t) => t.href !== '/balances/upload' || user?.role === 'администратор'
+			);
+		}
 		if (currentSection === '/rks' && user?.role === 'заказчик') {
 			return tabs.filter((t) => t.href !== '/rks/reestr');
 		}
