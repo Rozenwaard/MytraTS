@@ -68,6 +68,7 @@ SETTLEMENT_DEPT = {
     'красное село': 'Петродворец', 'петергоф': 'Петродворец', 'ломоносов': 'Петродворец',
     'стрельна': 'Петродворец',
     'павловск': 'Пушкин', 'александровская': 'Пушкин', 'тярлево': 'Пушкин',
+    'колпино': 'Пушкин',
     'петро-славянка': 'Пушкин', 'саперный': 'Пушкин', 'сапёрный': 'Пушкин',
     'понтонный': 'Пушкин', 'усть-ижора': 'Пушкин', 'шушары': 'Пушкин',
     'пушкин': 'Пушкин', 'заозерное': 'Пушкин',
@@ -93,14 +94,18 @@ def district_from_address(address: str | None) -> str:
     return m.group(1) or m.group(2) or ''
 
 
-def dept_by_district(district: str | None, settlement: str | None, address: str | None = '') -> str | None:
+def dept_by_district(
+    district: str | None, settlement: str | None, address: str | None = '',
+    region: str | None = '',
+) -> str | None:
     st = (settlement or '').lower().replace('ё', 'е')
     for key, dept in SETTLEMENT_DEPT.items():
         if key in st:
             return dept
     d = norm_district(district)
     src = f'{district or ""} {address or ""}'.lower().replace('ё', 'е')
-    is_spb = ('санкт-петербург' in src) or ('спб' in src)
+    region_src = (region or '').lower().replace('ё', 'е')
+    is_spb = ('санкт-петербург' in src) or ('спб' in src) or ('санкт-петербург' in region_src) or region_src.strip() in ('спб', 'г. спб')
     table = SPB_DISTRICT_DEPT if is_spb else DISTRICT_DEPT
     for key, dept in table.items():
         if key in d:
@@ -147,7 +152,10 @@ def assign(con: sqlite3.Connection, table: str, cells: dict[str, str], dry: bool
             district = district_from_address(r['address'] if 'address' in r.keys() else '')
         settlement = r['settlement'] if 'settlement' in r.keys() else None
         cur = r['department'] if 'department' in r.keys() else None
-        short = dept_by_district(district, settlement, r['address'] if 'address' in r.keys() else '')
+        short = dept_by_district(
+            district, settlement, r['address'] if 'address' in r.keys() else '',
+            r['region'] if 'region' in r.keys() else '',
+        )
         source = 'district'
         if not short:
             lat, lng = r['lat'], r['lng']
