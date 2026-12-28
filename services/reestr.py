@@ -99,7 +99,7 @@ def _build_reestr_xlsx(
     # Колонки A-G (без дырки)
     col_widths = BALANCES_REESTR_WIDTHS if form == "balances" else DEFAULT_REESTR_WIDTHS
     for col, width in col_widths.items():
-        ws.column_dimensions[col].width = width
+        ws.column_dimensions[col].width = round(width)
     
     thin_border = Border(
         left=Side(style='thin'), right=Side(style='thin'),
