@@ -10,6 +10,8 @@ export type BalanceRow = {
 	act_date: string | null;
 	address: string | null;
 	eo_number: string | null;
+	tu_code: string | null;
+	meter_number: string | null;
 	phase: string | null;
 	work_type: string | null;
 	region: string | null;

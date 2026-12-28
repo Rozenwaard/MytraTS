@@ -396,6 +396,8 @@
 								<td colspan="9" class="px-4 py-2">
 									<div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
 										<span>№ маршрута: <b>{row.route_number || '—'}</b></span>
+										<span>ПУ: <b>{row.meter_number || '—'}</b></span>
+										<span>Код ТУ: <b>{row.tu_code || '—'}</b></span>
 										{#if needsCoexecutor(row)}
 											{#if row.co_executors}
 												<span>Соисполнитель: <b>{row.co_executors}</b></span>

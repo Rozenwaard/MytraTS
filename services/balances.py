@@ -13,6 +13,38 @@ from sqlalchemy import text
 from services.address import region_from
 
 TABLE = "mobnuis"
+_MOBNUIS_COLUMNS = (
+    ("id", "INTEGER PRIMARY KEY AUTOINCREMENT"),
+    ("source_row", "INTEGER"),
+    ("source_department", "TEXT"),
+    ("district", "TEXT"),
+    ("route_number", "TEXT"),
+    ("executor", "TEXT"),
+    ("co_executors", "TEXT"),
+    ("act_type", "TEXT"),
+    ("act_date", "TEXT"),
+    ("address", "TEXT"),
+    ("eo_number", "TEXT"),
+    ("tu_code", "TEXT"),
+    ("meter_number", "TEXT"),
+    ("phase", "TEXT"),
+    ("work_type", "TEXT"),
+    ("region", "TEXT"),
+    ("grid", "TEXT"),
+    ("task_report", "TEXT"),
+    ("norm", "INTEGER"),
+    ("department", "TEXT"),
+    ("locale", "TEXT"),
+    ("report", "TEXT"),
+    ("reestr_number", "TEXT"),
+    ("reestr_date", "TEXT"),
+    ("loaded_at", "TEXT"),
+)
+
+
+def _mobnuis_create_sql(table: str = TABLE) -> str:
+    columns = ", ".join(f"{name} {kind}" for name, kind in _MOBNUIS_COLUMNS)
+    return f"CREATE TABLE {table} ({columns})"
 
 # Файловое «Отделение» → код сети (для поля «Филиал»).
 BRANCH_BY_DEPARTMENT = {
@@ -69,6 +101,8 @@ FIELD_HEADERS = {
     "contract": "№ Договора энергоснабжения",
     "subject": "Субъект (физическое /юридическое лицо)",
     "eo_code": "Код энергообъекта",
+    "tu_code": "Код ТУ",
+    "meter_number": "Номер ПУ",
     "phase": "ПУ однофазный/трехфазный",
     "work_type": "Вид работ",
 }
@@ -186,11 +220,14 @@ def _nonempty_count(row: dict) -> int:
 
 
 def _merge_duplicates(rows: list[dict]) -> tuple[list[dict], int]:
-    grouped: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    # Один ЭО/дата может иметь несколько ПУ (законно). Различаем их номером ПУ;
+    # код ТУ — только фолбэк, если номер ПУ вдруг пуст.
+    grouped: dict[tuple[str, str, str], list[dict]] = defaultdict(list)
     passthrough: list[dict] = []
     for row in rows:
         if row.get("eo_number") and row.get("act_date"):
-            grouped[(row["eo_number"], row["act_date"])].append(row)
+            meter_key = (row.get("meter_number") or row.get("tu_code") or "").strip()
+            grouped[(row["eo_number"], row["act_date"], meter_key)].append(row)
         else:
             passthrough.append(row)
 
@@ -333,6 +370,8 @@ def parse_balances_workbook(content: bytes, users: list[dict], work_norms: dict[
         eo_number = contract if subject == "ФЛ" else eo_code if subject == "ЮЛ" else ""
         source_department = _text(value("source_department"))
         address = _text(value("address"))
+        tu_code = _text(value("tu_code"))
+        meter_number = _text(value("meter_number"))
         region = region_from(None, address) or ""
         base_norm = (work_norms or {}).get(task_report)
         norm = (
@@ -350,6 +389,8 @@ def parse_balances_workbook(content: bytes, users: list[dict], work_norms: dict[
             "act_date": _date_iso(value("act_date")),
             "address": address,
             "eo_number": eo_number,
+            "tu_code": tu_code,
+            "meter_number": meter_number,
             "phase": phase,
             "work_type": work_type,
             "region": region,
@@ -387,38 +428,28 @@ def parse_balances_workbook(content: bytes, users: list[dict], work_norms: dict[
 
 
 async def ensure_balances_schema(session) -> None:
-    await session.execute(text(
-        "CREATE TABLE IF NOT EXISTS mobnuis ("
-        "id INTEGER PRIMARY KEY AUTOINCREMENT, "
-        "source_row INTEGER, "
-        "source_department TEXT, "
-        "district TEXT, "
-        "route_number TEXT, "
-        "executor TEXT, "
-        "co_executors TEXT, "
-        "act_type TEXT, "
-        "act_date TEXT, "
-        "address TEXT, "
-        "eo_number TEXT, "
-        "phase TEXT, "
-        "work_type TEXT, "
-        "region TEXT, "
-        "grid TEXT, "
-        "task_report TEXT, "
-        "norm INTEGER, "
-        "department TEXT, "
-        "locale TEXT, "
-        "report TEXT, "
-        "reestr_number TEXT, "
-        "reestr_date TEXT, "
-        "loaded_at TEXT, "
-        "UNIQUE(eo_number, act_date))"
-    ))
+    await session.execute(text("CREATE TABLE IF NOT EXISTS mobnuis (" + ", ".join(
+        f"{name} {kind}" for name, kind in _MOBNUIS_COLUMNS
+    ) + ")"))
     cols = {r[1] for r in (await session.execute(text("PRAGMA table_info('mobnuis')"))).all()}
     if "eo_code" in cols:
         await session.execute(text("ALTER TABLE mobnuis DROP COLUMN eo_code"))
     if "norm" not in cols:
         await session.execute(text("ALTER TABLE mobnuis ADD COLUMN norm INTEGER"))
+    if "tu_code" not in cols:
+        await session.execute(text("ALTER TABLE mobnuis ADD COLUMN tu_code TEXT"))
+    if "meter_number" not in cols:
+        await session.execute(text("ALTER TABLE mobnuis ADD COLUMN meter_number TEXT"))
+    # Старая таблица имела UNIQUE(eo_number, act_date). Для двух ПУ это
+    # неверно — пересобираем таблицу с сохранением строк.
+    indexes = (await session.execute(text("PRAGMA index_list('mobnuis')"))).all()
+    if any(row[2] and row[3] == "u" for row in indexes):
+        await session.execute(text("ALTER TABLE mobnuis RENAME TO mobnuis_legacy"))
+        await session.execute(text(_mobnuis_create_sql()))
+        names = ", ".join(name for name, _ in _MOBNUIS_COLUMNS)
+        await session.execute(text(
+            f"INSERT INTO mobnuis ({names}) SELECT {names} FROM mobnuis_legacy"))
+        await session.execute(text("DROP TABLE mobnuis_legacy"))
     for index, column in (
         ("ix_mobnuis_eo", "eo_number"),
         ("ix_mobnuis_reestr", "reestr_number"),
@@ -426,6 +457,10 @@ async def ensure_balances_schema(session) -> None:
     ):
         await session.execute(text(
             f"CREATE INDEX IF NOT EXISTS {index} ON mobnuis ({column})"))
+    await session.execute(text(
+        "CREATE UNIQUE INDEX IF NOT EXISTS ux_mobnuis_eo_act_meter "
+        "ON mobnuis (eo_number, act_date, "
+        "COALESCE(NULLIF(TRIM(meter_number), ''), NULLIF(TRIM(tu_code), ''), ''))"))
 
 
 async def replace_balances(session, rows: list[dict], filename: str, now: datetime) -> int:
@@ -435,10 +470,10 @@ async def replace_balances(session, rows: list[dict], filename: str, now: dateti
     for row in rows:
         await session.execute(text(
             "INSERT INTO mobnuis (source_row, source_department, district, route_number, "
-            "executor, co_executors, act_type, act_date, address, eo_number, phase, "
+            "executor, co_executors, act_type, act_date, address, eo_number, tu_code, meter_number, phase, "
             "work_type, region, grid, task_report, norm, department, locale, loaded_at) "
             "VALUES (:source_row, :source_department, :district, :route_number, :executor, "
-            ":co_executors, :act_type, :act_date, :address, :eo_number, :phase, "
+            ":co_executors, :act_type, :act_date, :address, :eo_number, :tu_code, :meter_number, :phase, "
             ":work_type, :region, :grid, :task_report, :norm, :department, :locale, :loaded_at)"),
             {**row, "loaded_at": loaded_at},
         )

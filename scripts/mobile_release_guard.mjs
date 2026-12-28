@@ -346,6 +346,8 @@ check(
 		balancesService.includes('read_workers') &&
 		balancesService.includes('_match_user') &&
 		balancesService.includes('_merge_duplicates') &&
+		balancesService.includes('meter_number') &&
+		balancesService.includes('tu_code') &&
 		balancesService.includes('region_from(None, address)') &&
 		balancesService.includes('ALTER TABLE mobnuis DROP COLUMN eo_code') &&
 		balancesRouter.includes('/balances/upload') &&
