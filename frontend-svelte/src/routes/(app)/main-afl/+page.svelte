@@ -39,6 +39,7 @@
 	import Coins from '@lucide/svelte/icons/coins';
 	import type { Component } from 'svelte';
 	import { search } from '$lib/store/search.svelte';
+	import { loadFilterState, saveFilterState } from '$lib/filter-persistence';
 	import ChevronsLeft from '@lucide/svelte/icons/chevrons-left';
 	import ChevronsRight from '@lucide/svelte/icons/chevrons-right';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
@@ -66,7 +67,21 @@
 	let sorting = $state<SortingState>([]);
 	let expanded = $state<Set<string>>(new Set());
 
-	let searchValue = $state('');
+	const FILTER_DEFAULTS = {
+		search: '',
+		customer: undefined as string | undefined,
+		taskType: undefined as string | undefined,
+		onlyCompleted: false,
+		taskReport: undefined as string | undefined,
+		executorFilter: undefined as string | undefined,
+		executorOrg: undefined as string | undefined,
+		onlyWithoutReestr: false,
+		done_day: ''
+	};
+	const restoredFilters = loadFilterState('main-afl', FILTER_DEFAULTS);
+	search.value = restoredFilters.search;
+
+	let searchValue = $state(restoredFilters.search);
 	let debounceTimer: ReturnType<typeof setTimeout> | undefined;
 
 	$effect(() => {
@@ -111,17 +126,31 @@
 	let selected = $state<Set<string>>(new Set());
 	let allSelected = $state(false);
 	let selectingAll = $state(false);
-	let done_day = $state('');
+	let done_day = $state(restoredFilters.done_day);
 	let stats = $state<MainAflStats | null>(null);
 	let statsError = $state(false);
 
-	let customer = $state<string | undefined>(undefined);
-	let taskType = $state<string | undefined>(undefined);
-	let onlyCompleted = $state(false);
-	let taskReport = $state<string | undefined>(undefined);
-	let executorFilter = $state<string | undefined>(undefined);
-	let executorOrg = $state<string | undefined>(undefined);
-	let onlyWithoutReestr = $state(false);
+	let customer = $state<string | undefined>(restoredFilters.customer);
+	let taskType = $state<string | undefined>(restoredFilters.taskType);
+	let onlyCompleted = $state(restoredFilters.onlyCompleted);
+	let taskReport = $state<string | undefined>(restoredFilters.taskReport);
+	let executorFilter = $state<string | undefined>(restoredFilters.executorFilter);
+	let executorOrg = $state<string | undefined>(restoredFilters.executorOrg);
+	let onlyWithoutReestr = $state(restoredFilters.onlyWithoutReestr);
+
+	$effect(() => {
+		saveFilterState('main-afl', {
+			search: search.value,
+			customer,
+			taskType,
+			onlyCompleted,
+			taskReport,
+			executorFilter,
+			executorOrg,
+			onlyWithoutReestr,
+			done_day
+		});
+	});
 
 	function toggleSelected(id: string) {
 		const next = new Set(selected);
@@ -170,7 +199,9 @@
 	}
 
 	function resetFilters() {
+		if (debounceTimer) clearTimeout(debounceTimer);
 		search.value = '';
+		searchValue = '';
 		customer = undefined;
 		taskType = undefined;
 		onlyCompleted = false;

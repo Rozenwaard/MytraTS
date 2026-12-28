@@ -3,6 +3,7 @@
 	import { toStore, fromStore } from 'svelte/store';
 	import { queryClient } from '$lib/query';
 	import { latestPhotosByCaption } from '$lib/photo-gallery';
+	import { loadFilterState, saveFilterState } from '$lib/filter-persistence';
 	import { fetchOwnExecution as fetchRksExecution, updateOwnExecution as updateRksExecution, bulkAssignOwn as bulkAssign, createOwnReestr as createRksReestr, resetOwnReestr as resetRksReestr, changeOwnTaskReport as changeRksTaskReport, fetchOwnOptions as fetchRksOptions, fetchOwnObjectPoints as fetchObjectPoints, addOwnPoint as addPoint, removeOwnControl as removeControl, fetchOwnTaskReport as fetchRksTaskReport, fetchOwnTaskPhotos as fetchRksTaskPhotos, fetchOwnTags, addOwnTag, tagOwnTasks, recallOwnTasks, rollbackOwnTask, reassignOwnTasks, ownReport25Url, type OwnTask as RksTask, type OwnOptions as RksOptions, type OwnObjectPoint as ObjectPoint, type OwnTaskReport as RksTaskReport, type OwnTaskPhoto as RksTaskPhoto } from '$lib/api/owntask';
 	import { assignmentLabel } from '$lib/api/rks';
 	import {
@@ -108,16 +109,44 @@
 		}
 	];
 
-	let searchQuery = $state('');
-	let workTypeFilter = $state('');
-	let statusFilter = $state('');
-	let executorFilter = $state('');
-	let departmentFilter = $state('');
-	let districtFilter = $state<string[]>([]);
-	let tagFilter = $state('');
-	let flYulFilter = $state('');
-	let doneFrom = $state('');
-	let doneTo = $state('');
+	const FILTER_DEFAULTS = {
+		searchQuery: '',
+		workTypeFilter: '',
+		statusFilter: '',
+		executorFilter: '',
+		departmentFilter: '',
+		districtFilter: [] as string[],
+		tagFilter: '',
+		flYulFilter: '',
+		doneFrom: '',
+		doneTo: ''
+	};
+	const restoredFilters = loadFilterState('mytrago-execution', FILTER_DEFAULTS);
+	let searchQuery = $state(restoredFilters.searchQuery);
+	let workTypeFilter = $state(restoredFilters.workTypeFilter);
+	let statusFilter = $state(restoredFilters.statusFilter);
+	let executorFilter = $state(restoredFilters.executorFilter);
+	let departmentFilter = $state(restoredFilters.departmentFilter);
+	let districtFilter = $state<string[]>(restoredFilters.districtFilter);
+	let tagFilter = $state(restoredFilters.tagFilter);
+	let flYulFilter = $state(restoredFilters.flYulFilter);
+	let doneFrom = $state(restoredFilters.doneFrom);
+	let doneTo = $state(restoredFilters.doneTo);
+
+	$effect(() => {
+		saveFilterState('mytrago-execution', {
+			searchQuery,
+			workTypeFilter,
+			statusFilter,
+			executorFilter,
+			departmentFilter,
+			districtFilter,
+			tagFilter,
+			flYulFilter,
+			doneFrom,
+			doneTo
+		});
+	});
 	let sortKey = $state<keyof RksTask | null>(null);
 	let sortDesc = $state(false);
 	let page = $state(1);

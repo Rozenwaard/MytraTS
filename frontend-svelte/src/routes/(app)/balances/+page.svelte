@@ -4,6 +4,7 @@
 	import { Input } from '$lib/components/ui/input';
 	import { toast } from '$lib/store/toast.svelte';
 	import { auth } from '$lib/store/auth.svelte';
+	import { loadFilterState, saveFilterState } from '$lib/filter-persistence';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import ChevronsLeft from '@lucide/svelte/icons/chevrons-left';
@@ -32,13 +33,22 @@
 
 	let rows = $state<BalanceRow[]>([]);
 	let total = $state(0);
+	const FILTER_DEFAULTS = {
+		search: '',
+		branchFilter: '',
+		executorFilter: '',
+		workFilter: '',
+		reportFilter: '',
+		departmentFilter: ''
+	};
+	const restoredFilters = loadFilterState('balances', FILTER_DEFAULTS);
 	let loading = $state(false);
-	let search = $state('');
-	let branchFilter = $state('');
-	let executorFilter = $state('');
-	let workFilter = $state('');
-	let reportFilter = $state('');
-	let departmentFilter = $state('');
+	let search = $state(restoredFilters.search);
+	let branchFilter = $state(restoredFilters.branchFilter);
+	let executorFilter = $state(restoredFilters.executorFilter);
+	let workFilter = $state(restoredFilters.workFilter);
+	let reportFilter = $state(restoredFilters.reportFilter);
+	let departmentFilter = $state(restoredFilters.departmentFilter);
 	let filters = $state<BalanceFilters>({
 		branches: [],
 		executors: [],
@@ -61,6 +71,17 @@
 	let reportPeriods = $state<FinReportPeriod[]>([]);
 	let reportPeriod = $state('');
 	let reportPeriodsLoading = $state(false);
+
+	$effect(() => {
+		saveFilterState('balances', {
+			search,
+			branchFilter,
+			executorFilter,
+			workFilter,
+			reportFilter,
+			departmentFilter
+		});
+	});
 
 	const isAdmin = $derived(auth.user?.role === 'администратор');
 	const isAdminOrSpecialist = $derived(

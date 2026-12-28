@@ -3,6 +3,7 @@
 	import { toStore, fromStore } from 'svelte/store';
 	import { queryClient } from '$lib/query';
 	import { latestPhotosByCaption } from '$lib/photo-gallery';
+	import { loadFilterState, saveFilterState } from '$lib/filter-persistence';
 	import { fetchRksExecution, updateRksExecution, bulkAssign, createRksReestr, resetRksReestr, rollbackRksTask, deleteRksTask, tagRksTasks, recallRksTasks, fetchRksTags, changeRksTaskReport, fetchRksOptions, fetchObjectPoints, addPoint, removeControl, assignmentLabel, fetchRksTaskReport, fetchRksTaskPhotos, rksExportUrl, rksReadingsUrl, fetchRksTimeSlots, setRksTime, fetchRksExecutorShortlist, saveRksExecutorShortlist, type RksTask, type RksOptions, type ObjectPoint, type RksTaskReport, type RksTaskPhoto, type RksTimeSlot } from '$lib/api/rks';
 	import {
 		Table,
@@ -148,15 +149,41 @@
 		return Number.isNaN(n) ? 0 : n;
 	}
 
-	let searchQuery = $state('');
-	let customerFilter = $state('');
-	let workTypeFilter = $state('');
-	let flYulFilter = $state('');
-	let statusFilter = $state('');
-	let executorFilter = $state('');
-	let districtFilter = $state<string[]>([]);
-	let doneFrom = $state('');
-	let doneTo = $state('');
+	const FILTER_DEFAULTS = {
+		searchQuery: '',
+		customerFilter: '',
+		workTypeFilter: '',
+		flYulFilter: '',
+		statusFilter: '',
+		executorFilter: '',
+		districtFilter: [] as string[],
+		doneFrom: '',
+		doneTo: ''
+	};
+	const restoredFilters = loadFilterState('rks-execution', FILTER_DEFAULTS);
+	let searchQuery = $state(restoredFilters.searchQuery);
+	let customerFilter = $state(restoredFilters.customerFilter);
+	let workTypeFilter = $state(restoredFilters.workTypeFilter);
+	let flYulFilter = $state(restoredFilters.flYulFilter);
+	let statusFilter = $state(restoredFilters.statusFilter);
+	let executorFilter = $state(restoredFilters.executorFilter);
+	let districtFilter = $state<string[]>(restoredFilters.districtFilter);
+	let doneFrom = $state(restoredFilters.doneFrom);
+	let doneTo = $state(restoredFilters.doneTo);
+
+	$effect(() => {
+		saveFilterState('rks-execution', {
+			searchQuery,
+			customerFilter,
+			workTypeFilter,
+			flYulFilter,
+			statusFilter,
+			executorFilter,
+			districtFilter,
+			doneFrom,
+			doneTo
+		});
+	});
 	let nearbyOpen = $state(false);
 	let nearbyZoom = $state(5);
 	let nearbyRef = $state<string | null>(null);
