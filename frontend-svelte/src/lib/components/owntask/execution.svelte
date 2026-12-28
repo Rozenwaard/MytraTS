@@ -16,6 +16,7 @@
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
+	import MultiSelect from '$lib/components/ui/multi-select.svelte';
 	import { toast } from '$lib/store/toast.svelte';
 	import { auth } from '$lib/store/auth.svelte';
 	import { copyText } from '$lib/clipboard';
@@ -112,7 +113,7 @@
 	let statusFilter = $state('');
 	let executorFilter = $state('');
 	let departmentFilter = $state('');
-	let districtFilter = $state('');
+	let districtFilter = $state<string[]>([]);
 	let tagFilter = $state('');
 	let flYulFilter = $state('');
 	let doneFrom = $state('');
@@ -150,7 +151,7 @@
 				status: statusFilter,
 				executor: executorFilter,
 				department: departmentFilter,
-				district: districtFilter,
+				district: districtFilter.join('|'),
 				tag: tagFilter,
 				fl_yul: flYulFilter,
 				done_from: doneFrom,
@@ -220,7 +221,7 @@
 		statusFilter = '';
 		executorFilter = '';
 		departmentFilter = '';
-		districtFilter = '';
+		districtFilter = [];
 		tagFilter = '';
 		flYulFilter = '';
 		doneFrom = '';
@@ -925,12 +926,7 @@
 					{/each}
 				</select>
 			{/if}
-			<select bind:value={districtFilter} class="h-8 max-w-[300px] rounded-md border border-input bg-background px-2 text-sm">
-				<option value="">Все поселения</option>
-				{#each districtOptions as d}
-					<option value={d}>{d}</option>
-				{/each}
-			</select>
+			<MultiSelect options={districtOptions} bind:value={districtFilter} allLabel="Все поселения" />
 			<select bind:value={flYulFilter} class="h-8 max-w-[300px] rounded-md border border-input bg-background px-2 text-sm">
 				<option value="">ЮЛ и ФЛ</option>
 				<option value="ЮЛ">ЮЛ</option>
@@ -946,7 +942,7 @@
 				<Search class="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
 				<Input bind:value={searchQuery} placeholder="Основание, Потребитель, Адрес, №ЭО" class="bg-background pl-8" />
 			</div>
-			<Button variant="outline" size="sm" disabled={!searchQuery && !workTypeFilter && !statusFilter && !executorFilter && !departmentFilter && !districtFilter && !tagFilter && !flYulFilter && !doneFrom && !doneTo && selected.size === 0} onclick={resetFilters}>
+			<Button variant="outline" size="sm" disabled={!searchQuery && !workTypeFilter && !statusFilter && !executorFilter && !departmentFilter && districtFilter.length === 0 && !tagFilter && !flYulFilter && !doneFrom && !doneTo && selected.size === 0} onclick={resetFilters}>
 				Сбросить
 			</Button>
 			<div class="ml-auto flex flex-wrap items-center gap-2">

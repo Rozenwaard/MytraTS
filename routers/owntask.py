@@ -124,7 +124,8 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
     status = (qp.get("status") or "").strip()
     executor_filter = (qp.get("executor") or "").strip()
     department_filter = (qp.get("department") or "").strip()
-    district = (qp.get("district") or "").strip()
+    district_raw = (qp.get("district") or "").strip()
+    districts = [part.strip() for part in district_raw.split("|") if part.strip()]
     tag = (qp.get("tag") or "").strip()
     fl_yul = (qp.get("fl_yul") or "").strip()
     done_from = (qp.get("done_from") or "").strip()
@@ -166,9 +167,10 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
     if department_filter:
         where.append("department = :department")
         params["department"] = department_filter
-    if district:
-        where.append("(settlement = :district OR district = :district)")
-        params["district"] = district
+    if districts:
+        placeholders = ", ".join(f":district{i}" for i in range(len(districts)))
+        where.append(f"(settlement IN ({placeholders}) OR district IN ({placeholders}))")
+        params.update({f"district{i}": value for i, value in enumerate(districts)})
     if tag == "__none__":
         where.append("(tag IS NULL OR TRIM(tag) IN ('', '[]'))")
     elif tag:
