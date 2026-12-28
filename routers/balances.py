@@ -390,7 +390,7 @@ async def api_balances_download_reestr(
         if header is None or header["reestr_date"] is None:
             return _json({"error": "Реестр не найден"}, 404)
         rows = (await session.execute(text(
-            "SELECT route_number, eo_number, district, address, act_date "
+            "SELECT route_number, eo_number, meter_number, address, act_date "
             "FROM mobnuis WHERE reestr_number = :rn ORDER BY source_row, id"),
             {"rn": reestr_number})).mappings().all()
         dept = header["department"] or ""
@@ -401,7 +401,7 @@ async def api_balances_download_reestr(
             {
                 "task_number": r["route_number"] or r["eo_number"] or "",
                 "personal_account": r["eo_number"] or "",
-                "municipal_district": r["district"] or "",
+                "meter_number": r["meter_number"] or "",
                 "address": r["address"] or "",
                 "done_day": _date_ru(r["act_date"]),
             }
@@ -410,7 +410,7 @@ async def api_balances_download_reestr(
 
     output = await _to_thread_reestr(
         data_rows, chief, _date_ru(header["reestr_date"]), reestr_number,
-        "Балансы", header["grid"] or "", header["task_report"] or "",
+        "Балансы", header["grid"] or "", header["task_report"] or "", "balances",
     )
     filename = f"Реестр_{reestr_number}.xlsx"
     return Response(

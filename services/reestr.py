@@ -70,7 +70,20 @@ LOCALE_SUFFIXES = {
     "Тосно": "Т",
 }
 
-def _build_reestr_xlsx(data_rows, chief, reestr_date_formatted, reestr_number, customer, grid, task_report) -> bytes:
+DEFAULT_REESTR_WIDTHS = {'A': 5, 'B': 22, 'C': 18, 'D': 32, 'E': 43, 'F': 10}
+BALANCES_REESTR_WIDTHS = {
+    **DEFAULT_REESTR_WIDTHS,
+    # 150 px переносим из «Номер ПУ»: 130 — адресу, 20 — маршрутному листу.
+    'B': 22 + 20 / 7,
+    'D': 32 - 150 / 7,
+    'E': 43 + 130 / 7,
+}
+
+
+def _build_reestr_xlsx(
+    data_rows, chief, reestr_date_formatted, reestr_number, customer, grid, task_report,
+    form: str = "default",
+) -> bytes:
     wb = Workbook()
     ws = wb.active
     ws.title = "Реестр"
@@ -84,7 +97,7 @@ def _build_reestr_xlsx(data_rows, chief, reestr_date_formatted, reestr_number, c
     ws.sheet_properties.pageSetUpPr = None
     
     # Колонки A-G (без дырки)
-    col_widths = {'A': 5, 'B': 22, 'C': 18, 'D': 32, 'E': 43, 'F': 10}
+    col_widths = BALANCES_REESTR_WIDTHS if form == "balances" else DEFAULT_REESTR_WIDTHS
     for col, width in col_widths.items():
         ws.column_dimensions[col].width = width
     
@@ -129,6 +142,8 @@ def _build_reestr_xlsx(data_rows, chief, reestr_date_formatted, reestr_number, c
     
     # Заголовки таблицы (A-G)
     headers = ['№ п/п', 'Основание', 'Абонентский номер', 'Административный район', 'Адрес объекта', 'Дата акта']
+    if form == "balances":
+        headers = ['№ п/п', 'Маршрутный лист', 'Номер ЭО', 'Номер ПУ', 'Адрес объекта', 'Дата акта']
     cols = ['A', 'B', 'C', 'D', 'E', 'F']
     
     for header, col in zip(headers, cols):
@@ -147,7 +162,7 @@ def _build_reestr_xlsx(data_rows, chief, reestr_date_formatted, reestr_number, c
             i,
             d.get('task_number', ''),
             d.get('personal_account', ''),
-            d.get('municipal_district', ''),
+            d.get('meter_number', '') if form == "balances" else d.get('municipal_district', ''),
             d.get('address', ''),
             d.get('done_day', ''),
         ]
@@ -156,7 +171,7 @@ def _build_reestr_xlsx(data_rows, chief, reestr_date_formatted, reestr_number, c
             cell.value = val
             cell.font = Font(size=9)
             cell.border = thin_border
-            if col in ('A', 'B', 'C', 'F'):
+            if col in ('A', 'B', 'C', 'F') or (form == "balances" and col == 'D'):
                 cell.alignment = Alignment(horizontal='center')
             else:
                 cell.alignment = Alignment(wrap_text=True)
