@@ -40,6 +40,11 @@ export type BalanceUploadResult = {
 	unsupported_works: Record<string, number>;
 	empty_eo_rows: number[];
 	empty_region_rows: number[];
+	rows_inserted: number;
+	rows_updated: number;
+	reported_duplicates: number;
+	reported_kept: number;
+	unmatched_existing: number;
 	loaded_at: string;
 };
 

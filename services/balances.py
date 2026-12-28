@@ -457,10 +457,24 @@ async def ensure_balances_schema(session) -> None:
     ):
         await session.execute(text(
             f"CREATE INDEX IF NOT EXISTS {index} ON mobnuis ({column})"))
+    await session.execute(text("DROP INDEX IF EXISTS ux_mobnuis_eo_act_meter"))
     await session.execute(text(
         "CREATE UNIQUE INDEX IF NOT EXISTS ux_mobnuis_eo_act_meter "
         "ON mobnuis (eo_number, act_date, "
-        "COALESCE(NULLIF(TRIM(meter_number), ''), NULLIF(TRIM(tu_code), ''), ''))"))
+        "COALESCE(NULLIF(TRIM(meter_number), ''), NULLIF(TRIM(tu_code), ''), '')) "
+        "WHERE TRIM(COALESCE(report, '')) = ''"))
+
+
+async def _insert_balance_row(session, row: dict, loaded_at: str) -> None:
+    await session.execute(text(
+        "INSERT INTO mobnuis (source_row, source_department, district, route_number, "
+        "executor, co_executors, act_type, act_date, address, eo_number, tu_code, meter_number, phase, "
+        "work_type, region, grid, task_report, norm, department, locale, loaded_at) "
+        "VALUES (:source_row, :source_department, :district, :route_number, :executor, "
+        ":co_executors, :act_type, :act_date, :address, :eo_number, :tu_code, :meter_number, :phase, "
+        ":work_type, :region, :grid, :task_report, :norm, :department, :locale, :loaded_at)"),
+        {**row, "loaded_at": loaded_at},
+    )
 
 
 async def replace_balances(session, rows: list[dict], filename: str, now: datetime) -> int:
@@ -468,17 +482,76 @@ async def replace_balances(session, rows: list[dict], filename: str, now: dateti
     await session.execute(text("DELETE FROM mobnuis"))
     loaded_at = now.strftime("%Y-%m-%d %H:%M:%S")
     for row in rows:
-        await session.execute(text(
-            "INSERT INTO mobnuis (source_row, source_department, district, route_number, "
-            "executor, co_executors, act_type, act_date, address, eo_number, tu_code, meter_number, phase, "
-            "work_type, region, grid, task_report, norm, department, locale, loaded_at) "
-            "VALUES (:source_row, :source_department, :district, :route_number, :executor, "
-            ":co_executors, :act_type, :act_date, :address, :eo_number, :tu_code, :meter_number, :phase, "
-            ":work_type, :region, :grid, :task_report, :norm, :department, :locale, :loaded_at)"),
-            {**row, "loaded_at": loaded_at},
-        )
+        await _insert_balance_row(session, row, loaded_at)
     await session.commit()
     return len(rows)
+
+
+async def merge_balances(session, rows: list[dict], now: datetime) -> dict:
+    """Мердж без удаления: обновить строки без отчёта, новые добавить рядом.
+
+    Строки с заполненным report не трогаются: для них добавляется новая строка
+    с тем же ключом, поэтому дубли отчётных строк разрешены.
+    """
+    await ensure_balances_schema(session)
+    by_source = {
+        int(row["source_row"]): row
+        for row in rows
+        if row.get("source_row") is not None
+    }
+    existing = (await session.execute(text(
+        "SELECT id, source_row, report, co_executors FROM mobnuis"))).mappings().all()
+    existing_by_source: dict[int, list[dict]] = defaultdict(list)
+    reported_kept = 0
+    for item in existing:
+        if (item["report"] or "").strip():
+            reported_kept += 1
+        if item["source_row"] is not None:
+            existing_by_source[int(item["source_row"])].append(dict(item))
+
+    inserted = updated = reported_duplicates = 0
+    loaded_at = now.strftime("%Y-%m-%d %H:%M:%S")
+    update_fields = (
+        "source_department", "district", "route_number", "executor", "act_type",
+        "act_date", "address", "eo_number", "tu_code", "meter_number", "phase",
+        "work_type", "region", "grid", "task_report", "norm", "department",
+        "locale", "loaded_at",
+    )
+    for row in rows:
+        source_row = row.get("source_row")
+        source_key = int(source_row) if source_row is not None else None
+        candidates = existing_by_source.get(source_key, []) if source_key is not None else []
+        unreported = [item for item in candidates if not (item["report"] or "").strip()]
+        if unreported:
+            target = unreported[0]
+            params = {field: row.get(field) for field in update_fields}
+            params["loaded_at"] = loaded_at
+            sets = [f"{field} = :{field}" for field in update_fields]
+            if not (target["co_executors"] or "").strip() and row.get("co_executors"):
+                sets.append("co_executors = :co_executors")
+                params["co_executors"] = row["co_executors"]
+            params["id"] = target["id"]
+            await session.execute(text(
+                f"UPDATE mobnuis SET {', '.join(sets)} WHERE id = :id"), params)
+            updated += 1
+            continue
+
+        await _insert_balance_row(session, row, loaded_at)
+        inserted += 1
+        if candidates:
+            reported_duplicates += 1
+
+    unmatched = (
+        set(existing_by_source) - set(by_source) if existing_by_source else set()
+    )
+    await session.commit()
+    return {
+        "rows_inserted": inserted,
+        "rows_updated": updated,
+        "reported_duplicates": reported_duplicates,
+        "reported_kept": reported_kept,
+        "unmatched_existing": len(unmatched),
+    }
 
 
 async def read_users(session) -> list[dict]:

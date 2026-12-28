@@ -348,6 +348,8 @@ check(
 		balancesService.includes('_merge_duplicates') &&
 		balancesService.includes('meter_number') &&
 		balancesService.includes('tu_code') &&
+		balancesService.includes('merge_balances') &&
+		balancesService.includes('reported_duplicates') &&
 		balancesService.includes('region_from(None, address)') &&
 		balancesService.includes('ALTER TABLE mobnuis DROP COLUMN eo_code') &&
 		balancesRouter.includes('/balances/upload') &&
@@ -355,9 +357,11 @@ check(
 		balancesRouter.includes('/balances/co-executor') &&
 		balancesRouter.includes('user.effective_role != "администратор"') &&
 		balancesRouter.includes('reestr_number = :rn') &&
+		balancesRouter.includes('merge_balances') &&
 		balancesNav.includes("label: 'Балансы'") &&
 		balancesNav.includes("label: 'Алькор'") &&
 		balancesUpload.includes('uploadBalances') &&
+		balancesUpload.includes('rows_inserted') &&
 		balancesPage.includes('createBalanceReestr') &&
 		balancesPage.includes('sendBalancesToReport') &&
 		balancesPage.includes('fetchFinReportPeriods') &&

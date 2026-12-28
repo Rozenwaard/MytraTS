@@ -25,7 +25,7 @@ from services.balances import (
     read_users,
     read_work_norms,
     read_workers,
-    replace_balances,
+    merge_balances,
 )
 from services.reestr import _build_reestr_xlsx, max_reestr_seq, reestr_code, reestr_sort_key
 
@@ -79,10 +79,15 @@ async def api_balances_upload(request: Request, db_session: AsyncSession) -> Res
                 "skipped_unmatched_executor": parsed["skipped_unmatched_executor"],
                 "unmatched_executors": parsed["unmatched_executors"],
             }, 400)
-        await replace_balances(session, parsed["rows"], filename, now)
+        merge_stats = await merge_balances(session, parsed["rows"], now)
 
     result = {key: value for key, value in parsed.items() if key not in ("rows", "unmatched_by_name")}
-    return _json({"success": True, **result, "loaded_at": now.strftime("%Y-%m-%d %H:%M:%S")})
+    return _json({
+        "success": True,
+        **result,
+        **merge_stats,
+        "loaded_at": now.strftime("%Y-%m-%d %H:%M:%S"),
+    })
 
 
 @get("/balances", guards=[require_auth])

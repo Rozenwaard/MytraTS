@@ -22,7 +22,7 @@
 		result = null;
 		try {
 			result = await uploadBalances(file);
-			toast(`Загружено строк: ${result.rows_imported}`);
+			toast(`Добавлено: ${result.rows_inserted}, обновлено: ${result.rows_updated}`);
 			file = null;
 		} catch (e) {
 			toast(e instanceof Error ? e.message : 'Ошибка загрузки Балансов');
@@ -38,8 +38,8 @@
 			<CardHeader>
 				<CardTitle>Загрузка Балансов</CardTitle>
 				<CardDescription>
-					<p>Один файл — полная замена таблицы Балансов.</p>
-					<p>Берутся только строки с актом, исполнитель из справочника пользователей и поддерживаемый вид работ; дубли по номеру ЭО + дате акта объединяются.</p>
+					<p>Один файл — мердж: существующие строки не удаляются.</p>
+					<p>Строки без отчёта обновляются, новые добавляются рядом, старые строки с заполненным отчётом сохраняются. Берутся только строки с актом, исполнитель из пользователей и поддерживаемый вид работ; дубли считаются по номеру ЭО + дате акта + номеру ПУ.</p>
 				</CardDescription>
 			</CardHeader>
 			<CardContent class="space-y-4">
@@ -72,8 +72,12 @@
 					<div>Всего строк в файле: <b>{result.rows_total}</b></div>
 					<div>С актом: <b>{result.rows_with_act}</b></div>
 					<div>Прошло фильтр по ФИО: <b>{result.rows_matched ?? '—'}</b></div>
-					<div>Загружено в таблицу: <b>{result.rows_imported}</b></div>
-					<div>Объединено дублей: <b>{result.duplicates_merged}</b></div>
+					<div>После фильтра и дедупликации: <b>{result.rows_imported}</b></div>
+					<div>Добавлено: <b>{result.rows_inserted}</b></div>
+					<div>Обновлено без отчёта: <b>{result.rows_updated}</b></div>
+					<div>Сохранено строк с отчётом: <b>{result.reported_kept}</b></div>
+					<div>Добавлено дублей к отчётным строкам: <b>{result.reported_duplicates}</b></div>
+					<div>Объединено дублей в файле: <b>{result.duplicates_merged}</b></div>
 					<div class="pt-2 text-muted-foreground">
 						Пропущено: без акта — {result.skipped_no_act}, нет в users — {result.skipped_unmatched_executor},
 						неподдерживаемый вид работ — {result.skipped_unsupported_work}.
