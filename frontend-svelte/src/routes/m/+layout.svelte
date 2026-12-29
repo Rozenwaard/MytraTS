@@ -126,7 +126,10 @@
 <div class="flex min-h-screen justify-center bg-muted/40">
 	<div class="relative w-full max-w-md bg-background shadow-sm">
 		{#if mobileAuth.token && !isLogin}
-			<header class="relative z-[2000] flex items-center justify-between border-b px-4 pt-[22px] pb-3">
+			<header
+				class="relative z-[2000] flex items-center justify-between border-b px-4 pb-3"
+				style="padding-top: calc(22px + var(--safe-area-inset-top, 0px));"
+			>
 				<span class="max-w-64 truncate text-sm font-semibold">MytraGo · {mobileAuth.fullName ?? ''}</span>
 				<button
 					onclick={() => {

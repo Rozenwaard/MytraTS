@@ -376,6 +376,10 @@ SELECT id, caption, photo_type, path FROM rks_mobile_photos WHERE task_number = 
 - **Safe-area нижнего таббара:** используем только CSS-переменную Capacitor
   `--safe-area-inset-bottom`; fallback `env(safe-area-inset-bottom)` на Android 10/Blackview
   дублировал системный отступ. `SystemBars.insetsHandling = css` (единый источник).
+  Обязателен `EdgeToEdge.enable(this)` в `MainActivity`: без него на WebView >= 140
+  WebView уже исключает системную панель, а SystemBars дополнительно отдаёт
+  `--safe-area-inset-*`, из-за чего таббар снова задирается. Верхние панели
+  (`/m/+layout` и боковые фильтры) добавляют `--safe-area-inset-top`.
 - **Прогрев камеры (важно!):** перед первым вызовом камеры делаем `warmPosition()` +
   `CameraStream.prewarm()` (см. `startCheck`/`onMount` в карточке задания). Без прогрева
   первый `CameraStream.start()` заметно долгий (поднимается CameraX и превью). Prewarm

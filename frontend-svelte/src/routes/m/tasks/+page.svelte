@@ -523,7 +523,10 @@
 		aria-hidden={!sideFilterOpen}
 		aria-label="Фильтры"
 	>
-		<div class="flex items-center justify-center border-b px-[15px] pt-[22px] pb-3">
+		<div
+			class="flex items-center justify-center border-b px-[15px] pb-3"
+			style="padding-top: calc(22px + var(--safe-area-inset-top, 0px));"
+		>
 			<span class="text-base font-semibold leading-5">Фильтры</span>
 		</div>
 		<div class="flex-1 overflow-y-auto p-[15px]">

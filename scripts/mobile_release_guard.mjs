@@ -26,6 +26,8 @@ const doneCache = read('frontend-svelte/src/lib/mobile/doneCache.ts');
 const mobileApiServer = read('routers/rks_mobile.py');
 const seasonalMigration = read('scripts/migrate_seasonal_tariff.py');
 const cameraKt = read('frontend-svelte/android/app/src/main/java/ru/mytra/rks/CameraStreamPlugin.kt');
+const mainActivity = read('frontend-svelte/android/app/src/main/java/ru/mytra/rks/MainActivity.java');
+const mobileLayout = read('frontend-svelte/src/routes/m/+layout.svelte');
 const workDate = read('frontend-svelte/src/lib/mobile/workdate.ts');
 const photoGallery = read('frontend-svelte/src/lib/photo-gallery.ts');
 const rksExecution = read('frontend-svelte/src/routes/(app)/rks/execution/+page.svelte');
@@ -340,6 +342,13 @@ check(
 	tasksPage.includes('padding-bottom: calc(0.5rem + var(--safe-area-inset-bottom, 0px))') &&
 		!tasksPage.includes('env(safe-area-inset-bottom'),
 	'таббар должен использовать только CSS-переменную Capacitor, иначе на Android 10 отступ удваивается'
+);
+check(
+	'Android: edge-to-edge включён, верхние панели учитывают safe-area',
+	mainActivity.includes('EdgeToEdge.enable(this)') &&
+		mobileLayout.includes('padding-top: calc(22px + var(--safe-area-inset-top, 0px))') &&
+		tasksPage.includes('padding-top: calc(22px + var(--safe-area-inset-top, 0px))'),
+	'без EdgeToEdge SystemBars на WebView >=140 дублирует нижний safe-area; верхние панели должны учитывать inset'
 );
 check(
 	'Галереи: по одному последнему фото на caption, без всех пересъёмок',
