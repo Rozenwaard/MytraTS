@@ -160,9 +160,20 @@ export async function cacheLocalPhoto(taskNumber: string, caption: string, blob:
 	});
 }
 
-export async function localPhotosForTask(taskNumber: string): Promise<{ caption: string; blob: Blob }[]> {
+export async function localPhotosForTask(
+	taskNumber: string
+): Promise<{ caption: string; blob: Blob; capturedAt?: number }[]> {
 	const rows = await txAll<LocalPhoto>('localPhotos');
-	return rows.filter((r) => r.task_number === taskNumber).map((r) => ({ caption: r.caption, blob: r.blob }));
+	return rows
+		.filter((r) => r.task_number === taskNumber)
+		.map((r) => {
+			const capturedAt = Date.parse(r.updatedAt);
+			return {
+				caption: r.caption,
+				blob: r.blob,
+				capturedAt: Number.isFinite(capturedAt) ? capturedAt : undefined
+			};
+		});
 }
 
 export async function deleteLocalPhoto(taskNumber: string, caption: string): Promise<void> {
@@ -177,9 +188,20 @@ export async function clearLocalPhotosForTask(taskNumber: string): Promise<void>
 }
 
 // Фото, которые ещё лежат в очереди отправки (для превью, созданных до появления кэша).
-export async function queuedPhotosForTask(taskNumber: string): Promise<{ caption?: string; blob: Blob }[]> {
+export async function queuedPhotosForTask(
+	taskNumber: string
+): Promise<{ caption?: string; blob: Blob; capturedAt?: number }[]> {
 	const rows = await txAll<QueuedPhoto>('photos');
-	return rows.filter((r) => r.task_number === taskNumber).map((r) => ({ caption: r.caption, blob: r.blob }));
+	return rows
+		.filter((r) => r.task_number === taskNumber)
+		.map((r) => {
+			const capturedAt = Date.parse(r.queuedAt);
+			return {
+				caption: r.caption,
+				blob: r.blob,
+				capturedAt: Number.isFinite(capturedAt) ? capturedAt : undefined
+			};
+		});
 }
 
 export async function queueCount(): Promise<{ reports: number; photos: number }> {

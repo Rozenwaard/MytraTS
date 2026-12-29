@@ -26,6 +26,7 @@ const doneCache = read('frontend-svelte/src/lib/mobile/doneCache.ts');
 const mobileApiServer = read('routers/rks_mobile.py');
 const seasonalMigration = read('scripts/migrate_seasonal_tariff.py');
 const cameraKt = read('frontend-svelte/android/app/src/main/java/ru/mytra/rks/CameraStreamPlugin.kt');
+const workDate = read('frontend-svelte/src/lib/mobile/workdate.ts');
 const photoGallery = read('frontend-svelte/src/lib/photo-gallery.ts');
 const rksExecution = read('frontend-svelte/src/routes/(app)/rks/execution/+page.svelte');
 const ownExecution = read('frontend-svelte/src/lib/components/owntask/execution.svelte');
@@ -157,6 +158,23 @@ check(
 		newCard.includes('...(isFl ? { object_purpose:') &&
 		newCard.includes('{#if isFl}'),
 	'неактивный restore_account не должен уходить как «нет»; object_purpose не нужен для ЮЛ'
+);
+check(
+	'Камера: «Снять» запускает автоспуск после наведения, автозапуска при открытии нет',
+	cameraKt.includes('shutter.text = "Снять"') &&
+		cameraKt.includes('startAutoShutter()') &&
+		!cameraKt.includes('postDelayed({ startAutoShutter() }') &&
+		!cameraKt.includes('cancel.text = "Отмена"'),
+	'камера не должна автостартовать до нажатия «Снять»; кнопка «Отмена» заменена'
+);
+check(
+	'Дата работ: последнее фото показаний, иначе последнее не-акт фото',
+	newCard.includes('workDateFromPhotos(') &&
+		oldCard.includes('workDateFromPhotos(') &&
+		workDate.includes('Показания тариф') &&
+		workDate.includes("photo.type === 'act'") &&
+		workDate.includes('Europe/Moscow'),
+	'done_day должен считаться по capturedAt фото показаний, а не по текущей дате'
 );
 check(
 	'Галерея/статус объекта: позиция пустой галереи и анимация',

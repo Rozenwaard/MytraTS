@@ -22,6 +22,7 @@
 		queuedPhotosForTask
 	} from '$lib/mobile/queue';
 	import { displayWorkType } from '$lib/mobile/worktype';
+	import { workDateFromPhotos } from '$lib/mobile/workdate';
 	import { resolveShort } from '$lib/mobile/norm';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 	import BookImage from '@lucide/svelte/icons/book-image';
@@ -762,7 +763,8 @@
 				if (existing?.url) continue;
 				next[tag] = {
 					...(existing ?? { sha256: 'pending', type: 'object' }),
-					url: URL.createObjectURL(item.blob)
+					url: URL.createObjectURL(item.blob),
+					capturedAt: existing?.capturedAt ?? item.capturedAt
 				};
 				changed = true;
 			}
@@ -1574,7 +1576,9 @@
 			status: closesAsDone ? 'выполнено' : 'в работе',
 			result: isSeasonal ? 'сезонное использование' : isImpossible && !closesAsDone ? 'недопуск' : 'успешно',
 			acts: isSeasonal ? '' : actTitle,
-			done_day: new Date().toISOString().slice(0, 10),
+			done_day: workDateFromPhotos(
+				Object.entries(photosByTag).map(([tag, photo]) => ({ tag, capturedAt: photo.capturedAt }))
+			),
 			task_report: task.work_type,
 			object_detected: addrFound ? 'да' : 'нет',
 			object_present: present ? 'да' : 'нет',

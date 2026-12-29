@@ -28,6 +28,8 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.camera.camera2.interop.Camera2CameraControl
 import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.camera2.interop.CaptureRequestOptions
@@ -76,9 +78,11 @@ class CameraStreamPlugin : Plugin() {
     private var zoomPlus: Button? = null
     private var zoomMinus: Button? = null
     private var torchButton: Button? = null
+    private var shutterButton: Button? = null
     private var torchOn = false
     private var scaleDetector: ScaleGestureDetector? = null
     private var confirmView: FrameLayout? = null
+    private var backCallback: OnBackPressedCallback? = null
     private var currentZoom = 1f
     private var pendingCall: PluginCall? = null
     private var capturing = false
@@ -241,14 +245,16 @@ class CameraStreamPlugin : Plugin() {
             btnBar.orientation = LinearLayout.HORIZONTAL
             btnBar.setBackgroundColor(Color.parseColor("#CC000000"))
             btnBar.setPadding(dp(8), dp(8), dp(8), dp(8))
-            val cancel = Button(act)
-            cancel.text = "Отмена"
-            cancel.setOnClickListener {
-                hidePreview()
-                pendingCall?.resolve(JSObject().put("cancelled", true))
-                pendingCall = null
+            val shutter = Button(act)
+            shutter.text = "Снять"
+            shutter.isEnabled = false
+            shutter.setOnClickListener {
+                if (capturing || autoRunning) return@setOnClickListener
+                shutter.isEnabled = false
+                startAutoShutter()
+                if (!autoRunning) shutter.isEnabled = true
             }
-            btnBar.addView(cancel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            btnBar.addView(shutter, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             ov.addView(btnBar, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
                 bottomMargin = navBarBottomMargin(act)
@@ -301,6 +307,7 @@ class CameraStreamPlugin : Plugin() {
             zoomPlus = zPlus
             zoomMinus = zMinus
             torchButton = torch
+            shutterButton = shutter
 
             scaleDetector = ScaleGestureDetector(act, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
                 override fun onScale(detector: ScaleGestureDetector): Boolean {
@@ -315,6 +322,18 @@ class CameraStreamPlugin : Plugin() {
 
             root.addView(ov, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            val component = act as? ComponentActivity
+            if (component != null) {
+                val callback = object : OnBackPressedCallback(true) {
+                    override fun handleOnBackPressed() {
+                        hidePreview()
+                        pendingCall?.resolve(JSObject().put("cancelled", true))
+                        pendingCall = null
+                    }
+                }
+                component.onBackPressedDispatcher.addCallback(component, callback)
+                backCallback = callback
+            }
             overlay = ov
             previewView = pv
             initMotionSensors()
@@ -346,7 +365,8 @@ class CameraStreamPlugin : Plugin() {
                 )
                 currentZoom = 1f
                 applyZoomUi(1f)
-                Handler(Looper.getMainLooper()).postDelayed({ startAutoShutter() }, 150)
+                enableContinuousAf()
+                shutterButton?.isEnabled = true
             } catch (e: Exception) {
                 hidePreview()
                 pendingCall?.reject("Ошибка камеры: ${e.message}")
@@ -832,6 +852,8 @@ class CameraStreamPlugin : Plugin() {
     private fun hidePreview() {
         val act = activity ?: return
         act.runOnUiThread {
+            backCallback?.remove()
+            backCallback = null
             autoRunning = false
             autoTriggered = false
             autoFallbackActive = false
@@ -859,6 +881,7 @@ class CameraStreamPlugin : Plugin() {
             zoomPlus = null
             zoomMinus = null
             torchButton = null
+            shutterButton = null
             scaleDetector = null
             confirmView = null
             currentZoom = 1f

@@ -20,6 +20,7 @@
 	import { resolveShort } from '$lib/mobile/norm';
 	import { validPhones } from '$lib/mobile/phone';
 	import { displayWorkType } from '$lib/mobile/worktype';
+	import { workDateFromPhotos } from '$lib/mobile/workdate';
 	import CalendarDays from '@lucide/svelte/icons/calendar-days';
 	import TagIcon from '@lucide/svelte/icons/tag';
 	import { tagTone } from '$lib/mobile/tags';
@@ -868,7 +869,9 @@
 			acts: report.acts || resolveAct(),
 			status: result === 'успешно' ? 'выполнено' : 'в работе',
 			task_report: workType,
-			done_day: new Date().toISOString().slice(0, 10),
+			done_day: workDateFromPhotos(
+				photos.map((photo) => ({ type: photo.type, capturedAt: photo.capturedAt }))
+			),
 			client_op_id: clientOpId,
 			task_number: taskNumber
 		};
