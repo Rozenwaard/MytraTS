@@ -574,9 +574,9 @@ async def read_work_norms(session) -> dict[str, int]:
 
 
 async def read_workers(session) -> list[dict]:
-    """Кандидаты в соисполнители — инженеры/контролёры с активной ролью."""
+    """Все линейные работники (инженеры/контролёры), без фильтра по роли."""
     rows = (await session.execute(text(
         "SELECT full_name, dept, position FROM users "
         "WHERE position IN ('Инженер 1 категории', 'Инженер 2 категории', 'Контролёр') "
-        "AND role IS NOT NULL AND TRIM(role) <> '' ORDER BY dept, full_name"))).mappings().all()
+        "ORDER BY dept, full_name"))).mappings().all()
     return [dict(r) for r in rows]

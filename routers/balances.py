@@ -153,16 +153,20 @@ async def api_balances_list(
             "FROM mobnuis"))).mappings().first()
         def split_values(value: str | None) -> list[str]:
             return sorted({v for v in (value or "").split(",") if v})
+        workers = await read_workers(session)
         filters = {
             "branches": split_values(filter_rows["grids"]),
-            "executors": split_values(filter_rows["executors"]),
+            "executors": sorted(
+                set(split_values(filter_rows["executors"]))
+                | {w["full_name"] for w in workers if w.get("full_name")}
+            ),
             "works": split_values(filter_rows["works"]),
             "reports": split_values(filter_rows["reports"]),
-            "departments": split_values(filter_rows["departments"]),
+            "departments": sorted(
+                set(split_values(filter_rows["departments"]))
+                | {w["dept"] for w in workers if w.get("dept")}
+            ),
         }
-
-    async with async_session_factory() as session:
-        workers = await read_workers(session)
 
     return _json({
         "rows": [dict(row) for row in rows],

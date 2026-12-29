@@ -389,6 +389,15 @@ check(
 	'новый раздел Балансы должен сохранять фильтр по users, мердж дублей и отдельную загрузку админом'
 );
 check(
+	'Балансы: списки исполнителей/отделений полные из линейных работников без role-фильтра',
+	!balancesService.includes('AND role IS NOT NULL') &&
+		balancesService.includes("SELECT full_name, dept, position FROM users") &&
+		balancesRouter.includes('workers = await read_workers(session)') &&
+		balancesRouter.includes('w["full_name"] for w in workers') &&
+		balancesRouter.includes('w["dept"] for w in workers'),
+	'списки Балансов должны включать всех линейных работников (включая role=NULL), сохраняя фильтры видимости'
+);
+check(
 	'РКС: полное удаление задания — только администратор, через предупреждение',
 	rksRouter.includes('@delete("/rks/tasks/{task_number:str}"') &&
 		rksRouter.includes('user.effective_role != "администратор"') &&
