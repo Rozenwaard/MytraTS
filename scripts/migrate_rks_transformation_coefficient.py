@@ -5,7 +5,7 @@
 Скрипт идемпотентный, повторный запуск безопасен.
 
 Запуск:
-    python scripts/migrate_rks_transformation_coefficient.py /opt/mytra/sand.db
+    sudo -u mytra python3 /opt/mytra/scripts/migrate_rks_transformation_coefficient.py /opt/mytra/sand.db
 """
 from __future__ import annotations
 
