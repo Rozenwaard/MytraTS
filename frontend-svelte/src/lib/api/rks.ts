@@ -184,6 +184,10 @@ export function rksReadingsUrl(): string {
 	return '/api/rks/uploads/readings';
 }
 
+export function rksReadingsUlUrl(): string {
+	return '/api/rks/uploads/readings-ul';
+}
+
 export async function uploadRks(file: File, ulrFile: File | null, taskType: string): Promise<RksUploadResult> {
 	const form = new FormData();
 	form.append('file', file);

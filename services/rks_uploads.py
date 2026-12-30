@@ -103,7 +103,7 @@ async def ensure_rks_upload_schema(sand_session) -> None:
             await sand_session.execute(text(f"ALTER TABLE rks_task ADD COLUMN {col} TEXT"))
     point_cols = {r[1] for r in (await sand_session.execute(text(
         "PRAGMA table_info('rks_consumer_point')"))).all()}
-    for col in ("object_type", "apartment"):
+    for col in ("object_type", "apartment", "transformation_coefficient"):
         if point_cols and col not in point_cols:
             await sand_session.execute(text(f"ALTER TABLE rks_consumer_point ADD COLUMN {col} TEXT"))
     report_cols = {r[1] for r in (await sand_session.execute(text(

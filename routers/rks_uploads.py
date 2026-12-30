@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import quote
 
@@ -28,6 +28,7 @@ from services.rks_uploads import (
     parse_rks_upload,
 )
 from services.rks_readings_export import build_rks_readings_xlsx
+from services.rks_readings_ul_export import build_rks_ul_readings_xlsx, fetch_rks_ul_readings
 from services.rks_works_export import build_rks_works_xlsx
 
 ADMIN_ROLES = ("администратор", "специалист")
@@ -246,7 +247,7 @@ async def api_rks_readings(request: Request, db_session: AsyncSession) -> Respon
     user = await _require_uploader(request, db_session)
     async with sand_session_factory() as sand_session:
         await ensure_rks_upload_schema(sand_session)
-        where = "t.status IN (:done, :sent) AND u.created_by IS NOT NULL"
+        where = "t.status IN (:done, :sent) AND u.created_by IS NOT NULL AND c.fl_yul = 'ФЛ'"
         params: dict = {"done": STATUS_DONE, "sent": STATUS_SENT}
         if user.effective_role == RKS_EXTERNAL_ROLE:
             where += " AND (t.customer = 'РКС' OR u.customer = 'РКС' OR u.created_by = :uid)"
@@ -271,7 +272,26 @@ async def api_rks_readings(request: Request, db_session: AsyncSession) -> Respon
         item["apartment"] = None
         readings.append(item)
     output = build_rks_readings_xlsx(readings)
-    filename = "Реестр показаний.xlsx"
+    filename = "Показания ФЛ.xlsx"
+    return Response(
+        content=output,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"},
+    )
+
+
+@get("/rks/uploads/readings-ul", guards=[require_auth])
+async def api_rks_readings_ul(request: Request, db_session: AsyncSession) -> Response:
+    await _require_uploader(request, db_session)
+    today = date.today()
+    date_from = today.replace(day=1)
+    async with sand_session_factory() as sand_session:
+        await ensure_rks_upload_schema(sand_session)
+        rows = await fetch_rks_ul_readings(sand_session, date_from, today)
+    if not rows:
+        return _json({"error": "Нет выполненных работ РКС по ЮЛ с показаниями за текущий период"}, 404)
+    output = build_rks_ul_readings_xlsx(rows, date_from, today)
+    filename = f"Показания ЮЛ {date_from:%d.%m.%Y}-{today:%d.%m.%Y}.xlsx"
     return Response(
         content=output,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -281,5 +301,5 @@ async def api_rks_readings(request: Request, db_session: AsyncSession) -> Respon
 
 rks_uploads_router = Router("/api", route_handlers=[
     api_rks_upload_new, api_rks_uploads, api_rks_upload_cancel,
-    api_rks_uploads_export, api_rks_readings,
+    api_rks_uploads_export, api_rks_readings, api_rks_readings_ul,
 ])

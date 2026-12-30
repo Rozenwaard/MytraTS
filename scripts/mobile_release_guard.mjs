@@ -43,6 +43,8 @@ const rksUploadsService = read('services/rks_uploads.py');
 const rksUploadRouter = read('routers/rks_uploads.py');
 const rksRegistrationPage = read('frontend-svelte/src/routes/(app)/rks/+page.svelte');
 const rksRouter = read('routers/rks.py');
+const rksUlReadings = read('services/rks_readings_ul_export.py');
+const rksCoeffMigration = read('scripts/migrate_rks_transformation_coefficient.py');
 const ownRouter = read('routers/owntask.py');
 
 check(
@@ -405,6 +407,23 @@ check(
 		balancesRouter.includes('w["full_name"] for w in workers') &&
 		balancesRouter.includes('w["dept"] for w in workers'),
 	'списки Балансов должны включать всех линейных работников (включая role=NULL), сохраняя фильтры видимости'
+);
+check(
+	'РКС: кнопки показаний ФЛ/ЮЛ и выгрузка ЮЛ',
+	rksExecution.includes('Скачать показания ФЛ') &&
+		rksExecution.includes('Скачать показания ЮЛ') &&
+		rksUploadRouter.includes('/rks/uploads/readings-ul') &&
+		rksUploadRouter.includes("c.fl_yul = 'ФЛ'") &&
+		rksUlReadings.includes('fetch_rks_ul_readings') &&
+		rksUlReadings.includes('transformation_coefficient'),
+	'в РКС должны быть отдельные кнопки ФЛ/ЮЛ, а ЮЛ — строить форму по шаблону'
+);
+check(
+	'РКС: коэффициент трансформации хранится у точки учёта',
+	mobileApiServer.includes('transformation_coefficient') &&
+		rksCoeffMigration.includes('ADD COLUMN transformation_coefficient') &&
+		rksCoeffMigration.includes('instrumental_coefficient'),
+	'Ктт нужно сохранять в rks_consumer_point.transformation_coefficient и переносить из отчётов'
 );
 check(
 	'Назначение не сбрасывает статус задания с отчётом или реестром',

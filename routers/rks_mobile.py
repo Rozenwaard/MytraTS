@@ -142,6 +142,11 @@ async def _ensure_report_columns(sand_session) -> None:
         if cols and name not in cols:
             await sand_session.execute(text(f"ALTER TABLE rks_mobile_reports ADD COLUMN {name} {column_type}"))
             added = True
+    point_cols = {r[1] for r in (await sand_session.execute(text("PRAGMA table_info(rks_consumer_point)"))).all()}
+    if point_cols and "transformation_coefficient" not in point_cols:
+        await sand_session.execute(text(
+            "ALTER TABLE rks_consumer_point ADD COLUMN transformation_coefficient TEXT"))
+        added = True
     own_cols = {r[1] for r in (await sand_session.execute(text("PRAGMA table_info(owntask)"))).all()}
     for name in ("scenario_failed", "scenario_fail_reason"):
         if own_cols and name not in own_cols:
@@ -672,6 +677,15 @@ async def api_m_reports(request: Request, db_session: AsyncSession,
                 auth["user"]["full_name"],
                 "own" if own_task is not None else "rks",
             )
+
+        # Коэффициент трансформации тока — характеристика точки учёта. Если в
+        # отчёте он указан, запоминаем его для следующих периодов и выгрузок.
+        coeff = (data.get("instrumental_coefficient") or "").strip()
+        if coeff and own_task is None:
+            await sand_session.execute(text(
+                "UPDATE rks_consumer_point SET transformation_coefficient = :coeff "
+                "WHERE id = (SELECT point_id FROM rks_task WHERE task_number = :tn)"),
+                {"coeff": coeff, "tn": task_number})
 
         # Место ПУ, уточнённое исполнителем в отчёте, сразу становится актуальной
         # привязкой точки (даже если отчёт — недопуск; задание остаётся в работе).

@@ -4,7 +4,7 @@
 	import { queryClient } from '$lib/query';
 	import { latestPhotosByCaption } from '$lib/photo-gallery';
 	import { loadFilterState, saveFilterState } from '$lib/filter-persistence';
-	import { fetchRksExecution, updateRksExecution, bulkAssign, createRksReestr, resetRksReestr, rollbackRksTask, deleteRksTask, tagRksTasks, recallRksTasks, fetchRksTags, changeRksTaskReport, fetchRksOptions, fetchObjectPoints, addPoint, removeControl, assignmentLabel, fetchRksTaskReport, fetchRksTaskPhotos, rksExportUrl, rksReadingsUrl, fetchRksTimeSlots, setRksTime, fetchRksExecutorShortlist, saveRksExecutorShortlist, type RksTask, type RksOptions, type ObjectPoint, type RksTaskReport, type RksTaskPhoto, type RksTimeSlot } from '$lib/api/rks';
+	import { fetchRksExecution, updateRksExecution, bulkAssign, createRksReestr, resetRksReestr, rollbackRksTask, deleteRksTask, tagRksTasks, recallRksTasks, fetchRksTags, changeRksTaskReport, fetchRksOptions, fetchObjectPoints, addPoint, removeControl, assignmentLabel, fetchRksTaskReport, fetchRksTaskPhotos, rksExportUrl, rksReadingsUrl, rksReadingsUlUrl, fetchRksTimeSlots, setRksTime, fetchRksExecutorShortlist, saveRksExecutorShortlist, type RksTask, type RksOptions, type ObjectPoint, type RksTaskReport, type RksTaskPhoto, type RksTimeSlot } from '$lib/api/rks';
 	import {
 		Table,
 		TableBody,
@@ -1129,7 +1129,10 @@
 					Скачать выполненные
 				</a>
 				<a class="inline-flex h-8 items-center rounded-md border px-3 text-sm font-medium" href={rksReadingsUrl()}>
-					Скачать реестр показаний
+					Скачать показания ФЛ
+				</a>
+				<a class="inline-flex h-8 items-center rounded-md border px-3 text-sm font-medium" href={rksReadingsUlUrl()}>
+					Скачать показания ЮЛ
 				</a>
 			{/if}
 			</div>
