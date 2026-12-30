@@ -245,10 +245,19 @@ async def api_rks_uploads_export(request: Request, db_session: AsyncSession,
 @get("/rks/uploads/readings", guards=[require_auth])
 async def api_rks_readings(request: Request, db_session: AsyncSession) -> Response:
     user = await _require_uploader(request, db_session)
+    today = date.today()
+    date_from = today.replace(day=1)
     async with sand_session_factory() as sand_session:
         await ensure_rks_upload_schema(sand_session)
-        where = "t.status IN (:done, :sent) AND u.created_by IS NOT NULL AND c.fl_yul = 'ФЛ'"
-        params: dict = {"done": STATUS_DONE, "sent": STATUS_SENT}
+        where = (
+            "t.status IN (:done, :sent) AND u.created_by IS NOT NULL "
+            "AND c.fl_yul = 'ФЛ' "
+            "AND COALESCE(r.done_day, t.work_date) BETWEEN :date_from AND :date_to"
+        )
+        params: dict = {
+            "done": STATUS_DONE, "sent": STATUS_SENT,
+            "date_from": date_from.isoformat(), "date_to": today.isoformat(),
+        }
         if user.effective_role == RKS_EXTERNAL_ROLE:
             where += " AND (t.customer = 'РКС' OR u.customer = 'РКС' OR u.created_by = :uid)"
             params["uid"] = user.id

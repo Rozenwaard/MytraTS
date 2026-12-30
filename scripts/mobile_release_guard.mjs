@@ -414,6 +414,7 @@ check(
 		rksExecution.includes('Скачать показания ЮЛ') &&
 		rksUploadRouter.includes('/rks/uploads/readings-ul') &&
 		rksUploadRouter.includes("c.fl_yul = 'ФЛ'") &&
+		rksUploadRouter.includes('COALESCE(r.done_day, t.work_date) BETWEEN :date_from AND :date_to') &&
 		rksUlReadings.includes('fetch_rks_ul_readings') &&
 		rksUlReadings.includes('transformation_coefficient'),
 	'в РКС должны быть отдельные кнопки ФЛ/ЮЛ, а ЮЛ — строить форму по шаблону'
