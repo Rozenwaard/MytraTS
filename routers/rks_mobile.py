@@ -600,25 +600,25 @@ async def api_m_reports(request: Request, db_session: AsyncSession,
 
         # Guard: не даём поздним/чужим отчётам закрывать или откатывать задание.
         task_row = (await sand_session.execute(text(
-            "SELECT status FROM rks_task WHERE task_number = :tn"),
+            "SELECT status, reestr_number FROM rks_task WHERE task_number = :tn"),
             {"tn": task_number})).mappings().first()
         own_task = None
         if task_row is None:
             own_task = (await sand_session.execute(text(
-                "SELECT status, assignee FROM owntask WHERE task_number = :tn"),
+                "SELECT status, assignee, reestr_number FROM owntask WHERE task_number = :tn"),
                 {"tn": task_number})).mappings().first()
             if own_task is None:
                 return Response(content=json.dumps({"error": "Задание не найдено", "closed": True}, ensure_ascii=False),
                                 media_type="application/json", status_code=404)
-            if own_task["status"] in ("Выполнено", "Отправлено"):
-                return Response(content=json.dumps({"error": "Задание уже выполнено или отправлено", "closed": True}, ensure_ascii=False),
+            if own_task["status"] in ("Выполнено", "Отправлено") or (own_task["reestr_number"] or "").strip():
+                return Response(content=json.dumps({"error": "Задание уже выполнено, отправлено или в реестре", "closed": True}, ensure_ascii=False),
                                 media_type="application/json", status_code=409)
             if not await _own_assigned(sand_session, task_number, auth["user"]["full_name"]):
                 return Response(content=json.dumps({"error": "Задание передано другому исполнителю", "closed": True}, ensure_ascii=False),
                                 media_type="application/json", status_code=409)
         else:
-            if task_row["status"] in (STATUS_DONE, STATUS_SENT):
-                return Response(content=json.dumps({"error": "Задание уже выполнено или отправлено", "closed": True}, ensure_ascii=False),
+            if task_row["status"] in (STATUS_DONE, STATUS_SENT) or (task_row["reestr_number"] or "").strip():
+                return Response(content=json.dumps({"error": "Задание уже выполнено, отправлено или в реестре", "closed": True}, ensure_ascii=False),
                                 media_type="application/json", status_code=409)
             # Работник должен быть в наборе исполнителей задания.
             is_assigned = (await sand_session.execute(text(

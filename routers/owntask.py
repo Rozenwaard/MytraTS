@@ -71,6 +71,25 @@ async def _set_own_assignees(sand_session, task_number: str, executors: list[str
             "VALUES (:tn, :name, datetime('now'))"), {"tn": task_number, "name": name})
 
 
+def _own_status_after_report_sql(no_report_status: str) -> str:
+    """SQL-выражение статуса owntask: реестр и последний отчёт важнее назначения."""
+    return f"""
+        CASE
+            WHEN TRIM(COALESCE(reestr_number, '')) <> '' THEN 'Отправлено'
+            WHEN COALESCE((
+                SELECT r.status FROM rks_mobile_reports r
+                WHERE r.task_number = owntask.task_number
+                ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1
+            ), '') = 'выполнено' THEN 'Выполнено'
+            WHEN EXISTS (
+                SELECT 1 FROM rks_mobile_reports r
+                WHERE r.task_number = owntask.task_number
+            ) THEN 'В работе'
+            ELSE '{no_report_status}'
+        END
+    """
+
+
 async def _require_admin(request: Request, db_session: AsyncSession):
     user = await get_current_user(request, db_session)
     if not user:
@@ -533,11 +552,11 @@ async def api_own_update(request: Request, db_session: AsyncSession,
     sets = []
     params: dict = {"tn": task_number}
     new_executor: str | None = None
+    status_override: str | None = None
     if "executor" in data:
         new_executor = (data.get("executor") or "").strip() or None
-        sets.append("status = :status")
         sets.append("assignee = NULL")
-        params["status"] = "Назначено" if new_executor else "Создано"
+        status_override = "Назначено" if new_executor else "Создано"
     if data.get("task_report"):
         sets.append("work_type = :work_type")
         params["work_type"] = data["task_report"]
@@ -546,8 +565,12 @@ async def api_own_update(request: Request, db_session: AsyncSession,
         params["due_date"] = data.get("due_date") or None
     if "done_day" in data:
         done = (data.get("done_day") or "").strip()
-        sets.append("status = :done_status")
-        params["done_status"] = "Выполнено" if done else "Создано"
+        if done:
+            status_override = "Выполнено"
+        elif status_override is None:
+            status_override = "Создано"
+    if status_override is not None:
+        sets.append("status = " + _own_status_after_report_sql(status_override))
     if not sets:
         return Response(content=json.dumps({"success": True, "status": "Создано"}, ensure_ascii=False),
                         media_type="application/json")
@@ -588,8 +611,8 @@ async def api_own_bulk_assign(request: Request, db_session: AsyncSession,
         for task_number in allowed:
             await _set_own_assignees(sand_session, task_number, executors)
         result = await sand_session.execute(text(
-            f"UPDATE owntask SET assignee = NULL, status = 'Назначено', updated_at = datetime('now') "
-            f"WHERE task_number IN ({names})"), params)
+            f"UPDATE owntask SET assignee = NULL, status = {_own_status_after_report_sql('Назначено')}, "
+            f"updated_at = datetime('now') WHERE task_number IN ({names})"), params)
         await sand_session.commit()
     return Response(content=json.dumps({"success": True, "updated": result.rowcount}, ensure_ascii=False),
                     media_type="application/json")

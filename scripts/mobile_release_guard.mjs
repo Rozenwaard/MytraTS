@@ -407,6 +407,14 @@ check(
 	'списки Балансов должны включать всех линейных работников (включая role=NULL), сохраняя фильтры видимости'
 );
 check(
+	'Назначение не сбрасывает статус задания с отчётом или реестром',
+	ownRouter.includes('_own_status_after_report_sql') &&
+		!ownRouter.includes("UPDATE owntask SET assignee = NULL, status = 'Назначено'") &&
+		mobileApiServer.includes('reestr_number FROM owntask') &&
+		mobileApiServer.includes('own_task["reestr_number"]'),
+	'статус owntask должен вычисляться по реестру и последнему отчёту, а поздний отчёт — блокироваться реестром'
+);
+check(
 	'РКС: полное удаление задания — только администратор, через предупреждение',
 	rksRouter.includes('@delete("/rks/tasks/{task_number:str}"') &&
 		rksRouter.includes('user.effective_role != "администратор"') &&
