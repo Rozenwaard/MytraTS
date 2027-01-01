@@ -428,7 +428,10 @@ check(
 		finReportMytragoComponent.includes('Разногласия') &&
 		finReportMytragoComponent.includes('Откатить отчёт') &&
 		finReportMytragoRouter.includes('/fin-report/mytrago') &&
-		finReportMytrago.includes("status IN ('Выполнено', 'Отправлено')"),
+		finReportMytrago.includes("status IN ('Выполнено', 'Отправлено')") &&
+		finReportMytrago.includes('FROM rks_task t') &&
+		finReportMytrago.includes('FROM mobnuis') &&
+		finReportMytrago.includes('UPDATE rks_task SET report'),
 	'MytraGo-финотчёт должен использовать owntask + последние отчёты, без архива и скачивания'
 );
 check(

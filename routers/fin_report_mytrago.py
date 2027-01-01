@@ -10,7 +10,6 @@ from litestar.enums import RequestEncodingType
 from litestar.handlers import get, post
 from litestar.params import Body
 from litestar.response import Response
-from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from data.config import sand_session_factory
@@ -43,13 +42,11 @@ def _error(message: str, status_code: int = 403) -> Response:
                     media_type="application/json", status_code=status_code)
 
 
-async def _has_report(sand_session, period: str) -> bool:
+def _has_report(rows: list[dict], period: str) -> bool:
     if not period:
         return False
-    count = (await sand_session.execute(
-        text("SELECT COUNT(*) FROM owntask WHERE report = :p"),
-        {"p": _period_fmt(period)})).scalar()
-    return bool(count)
+    fmt = _period_fmt(period)
+    return any(_period_fmt(r.get("report") or "") == fmt for r in rows)
 
 
 @get("/fin-report/mytrago", guards=[require_auth])
@@ -61,7 +58,7 @@ async def api_mytrago_fin_report(request: Request, db_session: AsyncSession,
         return _error("Нет прав")
     async with sand_session_factory() as sand_session:
         rows = await fetch_mytrago_rows(sand_session, db_session)
-        has_report = await _has_report(sand_session, period)
+    has_report = _has_report(rows, period)
     return Response(content=json.dumps(
         build_mytrago_fin(rows, period, has_report), ensure_ascii=False, default=str),
         media_type="application/json")
@@ -94,7 +91,7 @@ async def api_mytrago_fin_depts(request: Request, db_session: AsyncSession,
                         media_type="application/json")
     async with sand_session_factory() as sand_session:
         rows = await fetch_mytrago_rows(sand_session, db_session)
-        has_report = await _has_report(sand_session, period)
+    has_report = _has_report(rows, period)
     return Response(content=json.dumps(
         build_mytrago_depts(rows, period, has_report), ensure_ascii=False, default=str),
         media_type="application/json")
@@ -132,7 +129,7 @@ async def api_mytrago_fin_add(request: Request, db_session: AsyncSession,
     if not period:
         return _error("Не выбран период", 400)
     async with sand_session_factory() as sand_session:
-        result = await add_tasks_to_period(sand_session, period)
+        result = await add_tasks_to_period(sand_session, db_session, period)
     return Response(content=json.dumps(result, ensure_ascii=False),
                     media_type="application/json")
 
@@ -149,7 +146,7 @@ async def api_mytrago_fin_supplement(request: Request, db_session: AsyncSession,
     if not period:
         return _error("Не выбран период", 400)
     async with sand_session_factory() as sand_session:
-        result = await supplement_period(sand_session, period, customer)
+        result = await supplement_period(sand_session, db_session, period, customer)
     return Response(content=json.dumps(result, ensure_ascii=False),
                     media_type="application/json")
 
@@ -165,7 +162,7 @@ async def api_mytrago_fin_rollback(request: Request, db_session: AsyncSession,
     if not period:
         return _error("Не выбран период", 400)
     async with sand_session_factory() as sand_session:
-        result = await rollback_period(sand_session, period)
+        result = await rollback_period(sand_session, db_session, period)
     return Response(content=json.dumps(result, ensure_ascii=False),
                     media_type="application/json")
 
@@ -195,7 +192,7 @@ async def api_mytrago_fin_discrepancies(
     if not numbers:
         return _error("Файл пуст", 400)
     async with sand_session_factory() as sand_session:
-        result = await discrepancies_update(sand_session, numbers)
+        result = await discrepancies_update(sand_session, db_session, numbers)
     return Response(content=json.dumps(result, ensure_ascii=False),
                     media_type="application/json")
 
@@ -211,7 +208,7 @@ async def api_mytrago_fin_discrepancies_rollback(
         return _error("Нет прав")
     async with sand_session_factory() as sand_session:
         try:
-            result = await discrepancies_rollback(sand_session, (data or {}).get("batch_id"))
+            result = await discrepancies_rollback(sand_session, db_session, (data or {}).get("batch_id"))
         except LookupError:
             return _error("Нет снимка для отката", 404)
     return Response(content=json.dumps(result, ensure_ascii=False),

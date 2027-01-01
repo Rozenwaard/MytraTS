@@ -19,6 +19,9 @@ COLUMNS = {
         'scenario_fail_reason': 'TEXT',
         'report': 'TEXT',
     },
+    'rks_task': {
+        'report': 'TEXT',
+    },
     'rks_mobile_reports': {
         'tariff_count': 'INTEGER',
         'meter_branch': 'TEXT',

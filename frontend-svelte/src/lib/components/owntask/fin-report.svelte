@@ -327,6 +327,7 @@
 		</div>
 
 		<div class="flex min-w-0 flex-1 flex-col gap-3 overflow-auto p-3">
+			<div class="text-xs text-muted-foreground">MytraGo + РКС + Балансы</div>
 			{#if isCurrent}
 				<div class="flex flex-wrap items-center gap-2">
 					<Button size="sm" onclick={openForm} disabled={forming || !canForm}>
