@@ -11,7 +11,9 @@
 """
 from __future__ import annotations
 
+import asyncio
 import calendar
+import io
 import json
 import re
 import uuid
@@ -19,12 +21,14 @@ from collections import defaultdict
 from datetime import datetime
 from typing import Any
 
+from openpyxl import Workbook
 from sqlalchemy import text
 
+from services.address import region_from
 from services.balances import ensure_balances_schema
 from services.rks import normalize_report_work_type
 
-SOURCE_CUSTOMER = {"mytrago": "РЛЭ", "rks": "РКС", "balances": "РЛЭ"}
+SOURCE_CUSTOMER = {"mytrago": "РЛЭ", "rks": "РЛЭ", "balances": "РЛЭ"}
 
 
 async def ensure_mytrago_fin_schema(sand_session) -> None:
@@ -124,6 +128,19 @@ async def _price_maps(db_session) -> tuple[dict[str, float], set[str]]:
     return prices, base
 
 
+def _subject_for(row: dict[str, Any]) -> str:
+    region = str(row.get("region") or "").strip().lower()
+    if "санкт-петербург" in region or "спб" in region:
+        return "СПб"
+    if "ленинград" in region or region in ("ло", "ленинградская обл."):
+        return "ЛО"
+    value = region_from(
+        str(row.get("municipal_district") or row.get("district") or ""),
+        str(row.get("address") or ""),
+    )
+    return value or "ЛО"
+
+
 def _item(
     row: dict[str, Any], source: str, user: dict | None, prices: dict[str, float],
     base_works: set[str],
@@ -151,6 +168,8 @@ def _item(
         (user or {}).get("full_name") or item.get("executor")
         or item.get("assignee") or None
     )
+    item["subject"] = _subject_for(item)
+    item["branch"] = str(item.get("grid") or "").strip() or "-"
     return item
 
 
@@ -163,6 +182,7 @@ async def fetch_mytrago_rows(sand_session, db_session) -> list[dict[str, Any]]:
     own_rows = (await sand_session.execute(text(
         "SELECT o.id, o.task_number, o.status, o.customer, o.department, o.assignee, "
         "o.report, o.reestr_number, o.reestr_date, o.work_type, o.task_type, o.phase, "
+        "o.region, o.district, o.address, o.grid, "
         "r.task_report AS report_task_report, r.network_object_type, "
         "r.done_day, r.device_id, r.submitted_at "
         "FROM owntask o "
@@ -174,6 +194,7 @@ async def fetch_mytrago_rows(sand_session, db_session) -> list[dict[str, Any]]:
     rks_rows = (await sand_session.execute(text(
         "SELECT t.id, t.task_number, t.status, t.customer, c.department, t.assignee, "
         "t.report, t.reestr_number, t.reestr_date, t.work_type, t.task_type, p.phase, "
+        "p.region, p.municipal_district, p.address, t.grid, "
         "r.task_report AS report_task_report, r.network_object_type, "
         "r.done_day, r.device_id, r.submitted_at "
         "FROM rks_task t "
@@ -187,7 +208,8 @@ async def fetch_mytrago_rows(sand_session, db_session) -> list[dict[str, Any]]:
     await ensure_balances_schema(db_session)
     balances_rows = (await db_session.execute(text(
         "SELECT id, eo_number, executor, department, locale, task_report, act_date, "
-        "report, reestr_number, reestr_date, status, work_type, phase "
+        "report, reestr_number, reestr_date, status, work_type, phase, "
+        "region, district, address, grid "
         "FROM mobnuis ORDER BY id"
     ))).mappings().all()
 
@@ -385,6 +407,7 @@ def supplement_candidates(rows: list[dict[str, Any]], period: str, customer: str
     return [
         r for r in rows
         if r["source"] in allowed
+        and r.get("status") == "Отправлено"
         and not (r.get("report") or "").strip()
         and r.get("done_day") and str(r["done_day"]) <= end
         and r["reestr_ok"]
@@ -430,6 +453,70 @@ async def add_tasks_to_period(sand_session, db_session, period: str, customer: s
 
 async def supplement_period(sand_session, db_session, period: str, customer: str = "") -> dict[str, Any]:
     return await add_tasks_to_period(sand_session, db_session, period, customer)
+
+
+MONTH_NAMES = (
+    "январь", "февраль", "март", "апрель", "май", "июнь",
+    "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь",
+)
+ALCOR_REPORT_HEADERS = (
+    "Номер задания", "Заказчик", "Вид работ", "Субъект", "Филиал",
+    "Номер реестра", "Дата реестра",
+)
+ALCOR_COLUMN_WIDTHS = {
+    "A": 28.0, "B": 10.63, "C": 25.54, "D": 10.0,
+    "E": 9.63, "F": 16.27, "G": 14.45,
+}
+
+
+def _report_filename(period: str) -> str:
+    year, month = (int(x) for x in period.strip().replace(" ", "-").split("-"))
+    return f"ВнеАлькор_{MONTH_NAMES[month - 1]}_{year}.xlsx"
+
+
+def build_mytrago_alkor_xlsx(rows: list[dict[str, Any]]) -> bytes:
+    """XLSX в 7-колоночном формате отчёта Алькора."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Sheet1"
+    ws.append(list(ALCOR_REPORT_HEADERS))
+    for row in rows:
+        ws.append([
+            str(row.get("task_number") or row.get("id") or ""),
+            row.get("customer") or "",
+            row.get("task_report") or "",
+            row.get("subject") or "",
+            row.get("branch") or "-",
+            row.get("reestr_number") or "",
+            str(row.get("reestr_date") or ""),
+        ])
+    for col, width in ALCOR_COLUMN_WIDTHS.items():
+        ws.column_dimensions[col].width = width
+    ws.auto_filter.ref = f"A1:G{max(ws.max_row, 1)}"
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+async def download_period(sand_session, db_session, period: str) -> dict[str, Any]:
+    """Добавляет «Отправлено» с реестром в период и отдаёт xlsx."""
+    await ensure_mytrago_fin_schema(sand_session)
+    fmt = _period_fmt(period)
+    added = await add_tasks_to_period(sand_session, db_session, period)
+    rows = await fetch_mytrago_rows(sand_session, db_session)
+    report_rows = [
+        r for r in rows
+        if _period_fmt(r.get("report") or "") == fmt and r.get("reestr_ok")
+    ]
+    if not report_rows:
+        raise ValueError("Нет заданий со статусом «Отправлено» и реестром для отчёта")
+    data = await asyncio.to_thread(build_mytrago_alkor_xlsx, report_rows)
+    return {
+        "data": data,
+        "filename": _report_filename(period),
+        "added": added["updated"],
+        "rows": len(report_rows),
+    }
 
 
 async def rollback_period(sand_session, db_session, period: str) -> dict[str, Any]:

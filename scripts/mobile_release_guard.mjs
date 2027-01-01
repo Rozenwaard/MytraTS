@@ -440,11 +440,16 @@ check(
 		finReportMytragoComponent.includes('Разногласия') &&
 		finReportMytragoComponent.includes('Откатить отчёт') &&
 		finReportMytragoRouter.includes('/fin-report/mytrago') &&
+		finReportMytragoRouter.includes('/fin-report/mytrago/download') &&
 		finReportMytrago.includes("status IN ('Выполнено', 'Отправлено')") &&
 		finReportMytrago.includes('FROM rks_task t') &&
 		finReportMytrago.includes('FROM mobnuis') &&
-		finReportMytrago.includes('UPDATE rks_task SET report'),
-	'MytraGo-финотчёт должен объединять owntask + РКС + Балансы (с реестром), без архива и скачивания'
+		finReportMytrago.includes('UPDATE rks_task SET report') &&
+		finReportMytrago.includes('r.get("status") == "Отправлено"') &&
+		finReportMytrago.includes('build_mytrago_alkor_xlsx') &&
+		finReportMytragoComponent.includes('downloadMytragoReport') &&
+		finReportMytragoComponent.includes('Скачать отчёт'),
+	'MytraGo-финотчёт должен объединять owntask + РКС + Балансы (с реестром), скачивать xlsx Алькора без архива'
 );
 check(
 	'РКС: тэги, фильтр и автотэги МПИ/Неопрос',

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from urllib.parse import quote
 
 from litestar import Router
 from litestar.connection import Request
@@ -23,6 +24,7 @@ from services.fin_report_mytrago import (
     discrepancies_discard,
     discrepancies_rollback,
     discrepancies_update,
+    download_period,
     fetch_mytrago_rows,
     rollback_period,
     supplement_candidates,
@@ -134,6 +136,33 @@ async def api_mytrago_fin_add(request: Request, db_session: AsyncSession,
                     media_type="application/json")
 
 
+@post("/fin-report/mytrago/download", guards=[require_auth])
+async def api_mytrago_fin_download(request: Request, db_session: AsyncSession,
+                                   data: dict = Body(media_type=RequestEncodingType.JSON)) -> Response:
+    try:
+        await _require_admin(request, db_session)
+    except PermissionError:
+        return _error("Нет прав")
+    period = (data.get("period") or "").strip()
+    if not period:
+        return _error("Не выбран период", 400)
+    async with sand_session_factory() as sand_session:
+        try:
+            result = await download_period(sand_session, db_session, period)
+        except ValueError as exc:
+            return _error(str(exc), 400)
+    headers = {
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(result['filename'])}",
+        "X-Added": str(result["added"]),
+        "X-Rows": str(result["rows"]),
+    }
+    return Response(
+        content=result["data"],
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers=headers,
+    )
+
+
 @post("/fin-report/mytrago/supplement", guards=[require_auth])
 async def api_mytrago_fin_supplement(request: Request, db_session: AsyncSession,
                                      data: dict = Body(media_type=RequestEncodingType.JSON)) -> Response:
@@ -235,7 +264,8 @@ async def api_mytrago_fin_discrepancies_discard(
 
 fin_report_mytrago_router = Router("/api", route_handlers=[
     api_mytrago_fin_report, api_mytrago_fin_periods, api_mytrago_fin_depts,
-    api_mytrago_fin_supplement_sum, api_mytrago_fin_add, api_mytrago_fin_supplement,
+    api_mytrago_fin_supplement_sum, api_mytrago_fin_add, api_mytrago_fin_download,
+    api_mytrago_fin_supplement,
     api_mytrago_fin_rollback, api_mytrago_fin_discrepancies,
     api_mytrago_fin_discrepancies_rollback, api_mytrago_fin_discrepancies_discard,
 ])

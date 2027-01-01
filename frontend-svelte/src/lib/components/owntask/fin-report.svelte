@@ -11,6 +11,7 @@
 		fetchMytragoFinDepts,
 		fetchMytragoSupplementSum,
 		addMytragoToReport,
+		downloadMytragoReport,
 		supplementMytragoReport,
 		rollbackMytragoReport,
 		uploadMytragoDiscrepancies,
@@ -114,6 +115,7 @@
 
 	let expanded = $state<Set<string>>(new Set());
 	let forming = $state(false);
+	let downloading = $state(false);
 	let rollingBack = $state(false);
 	let uploading = $state(false);
 	let supplementing = $state(false);
@@ -186,6 +188,32 @@
 			toast('Ошибка формирования отчёта');
 		} finally {
 			forming = false;
+		}
+	}
+
+	async function handleDownload() {
+		if (!period || downloading || (isCurrent && !canForm)) return;
+		downloading = true;
+		try {
+			const res = await downloadMytragoReport(period);
+			const url = URL.createObjectURL(res.blob);
+			const a = document.createElement('a');
+			a.href = url;
+			a.download = res.filename;
+			document.body.appendChild(a);
+			a.click();
+			a.remove();
+			URL.revokeObjectURL(url);
+			toast(
+				res.added > 0
+					? `В отчёт добавлено: ${res.added}; строк в файле: ${res.rows}`
+					: `Отчёт скачан: строк ${res.rows}`
+			);
+			await refreshAll();
+		} catch (e) {
+			toast(e instanceof Error ? e.message : 'Ошибка скачивания отчёта');
+		} finally {
+			downloading = false;
 		}
 	}
 
@@ -333,6 +361,15 @@
 					<Button size="sm" onclick={openForm} disabled={forming || !canForm}>
 						{forming ? 'Формируем…' : 'Сформировать отчёт'}
 					</Button>
+					<Button
+						variant="outline"
+						size="sm"
+						onclick={handleDownload}
+						disabled={downloading || !canForm}
+						title="Включить все «Отправлено» с реестром, не попавшие в другой отчёт, и скачать xlsx"
+					>
+						{downloading ? 'Формируем…' : 'Скачать отчёт'}
+					</Button>
 					{#if !canForm}
 						<span class="text-xs text-muted-foreground">Период ещё не наступил</span>
 					{/if}
@@ -354,6 +391,15 @@
 						{uploading ? 'Обрабатываем…' : 'Разногласия'}
 					</Button>
 					<Button
+						variant="outline"
+						size="sm"
+						onclick={handleDownload}
+						disabled={downloading}
+						title="Включить все «Отправлено» с реестром, не попавшие в другой отчёт, и скачать xlsx"
+					>
+						{downloading ? 'Формируем…' : 'Скачать отчёт'}
+					</Button>
+					<Button
 						size="sm"
 						class="bg-destructive text-destructive-foreground hover:bg-destructive/80"
 						onclick={openRollback}
@@ -371,6 +417,15 @@
 				</div>
 			{:else if isOld}
 				<div class="flex flex-wrap items-center gap-2">
+					<Button
+						variant="outline"
+						size="sm"
+						onclick={handleDownload}
+						disabled={downloading}
+						title="Включить все «Отправлено» с реестром, не попавшие в другой отчёт, и скачать xlsx"
+					>
+						{downloading ? 'Формируем…' : 'Скачать отчёт'}
+					</Button>
 					<Button
 						size="sm"
 						class="bg-destructive text-destructive-foreground hover:bg-destructive/80"

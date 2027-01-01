@@ -79,6 +79,35 @@ export function rollbackMytragoReport(
 	});
 }
 
+export interface MytragoDownloadResult {
+	blob: Blob;
+	filename: string;
+	added: number;
+	rows: number;
+}
+
+export async function downloadMytragoReport(period: string): Promise<MytragoDownloadResult> {
+	const res = await fetch('/api/fin-report/mytrago/download', {
+		method: 'POST',
+		credentials: 'include',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ period })
+	});
+	if (!res.ok) {
+		const body = (await res.json().catch(() => ({}))) as { error?: string };
+		throw new Error(body.error ?? 'Ошибка формирования отчёта');
+	}
+	const blob = await res.blob();
+	const disposition = res.headers.get('Content-Disposition') ?? '';
+	const match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+	return {
+		blob,
+		filename: match ? decodeURIComponent(match[1]) : `ВнеАлькор_${period}.xlsx`,
+		added: Number(res.headers.get('X-Added') ?? '0'),
+		rows: Number(res.headers.get('X-Rows') ?? '0')
+	};
+}
+
 export async function uploadMytragoDiscrepancies(
 	file: File
 ): Promise<{ success: boolean; updated: number; not_found: number; batch_id: string }> {
