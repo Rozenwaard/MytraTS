@@ -13,7 +13,7 @@ import hashlib
 import io
 import json
 import re
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from python_calamine import CalamineWorkbook
@@ -28,6 +28,7 @@ UL_FORMAT = "ЮЛ"
 WORK_TYPES = ("Проверка", "Инструментальная проверка")
 COMPLETED_STATUSES = (STATUS_DONE, STATUS_SENT)
 DEFAULT_CUSTOMER = "РКС"
+FL_REPEAT_WINDOW_DAYS = 30
 
 RKS_OBJECT_TYPE = "ИЖС"
 
@@ -427,6 +428,49 @@ async def import_rks_upload(
             ),
             None,
         )
+        # Для ФЛ надёжный маркер — номер ЭО (лицевой счёт). Если активное
+        # задание по нему уже есть, обновляем его, даже если адрес/ПУ в новой
+        # заявке поменялись; новый ПУ при этом перезаписывается в точке.
+        if target is None and fl_yul == FL_FORMAT and active_rows:
+            target = next(
+                (row for row in active_rows
+                 if _address_key(row["address"]) == _address_key(raw["address"])),
+                active_rows[0],
+            )
+
+        if target is None and fl_yul == FL_FORMAT:
+            # Повторную ФЛ-заявку не создаём, если по этому ЭО работа уже
+            # выполнена/отправлена менее 30 календарных дней назад.
+            recent = (await sand_session.execute(text(
+                "SELECT t.task_number, t.status, "
+                "COALESCE(r.done_day, t.work_date, substr(r.submitted_at, 1, 10)) AS work_day "
+                "FROM rks_task t JOIN rks_consumer_point p ON p.id = t.point_id "
+                "LEFT JOIN rks_mobile_reports r ON r.rowid = ("
+                "SELECT r2.rowid FROM rks_mobile_reports r2 "
+                "WHERE r2.task_number = t.task_number "
+                "ORDER BY r2.submitted_at DESC, r2.rowid DESC LIMIT 1) "
+                "WHERE p.consumer_id = :cid AND COALESCE(t.work_type, '') = :wt "
+                "AND t.status IN (:done, :sent) "
+                "ORDER BY work_day DESC, t.id DESC LIMIT 1"),
+                {"cid": consumer_id, "wt": raw["work_type"],
+                 "done": STATUS_DONE, "sent": STATUS_SENT})).mappings().first()
+            work_day = None
+            if recent and recent["work_day"]:
+                try:
+                    work_day = date.fromisoformat(str(recent["work_day"])[:10])
+                except ValueError:
+                    work_day = None
+            if work_day is not None and 0 <= (now.date() - work_day).days < FL_REPEAT_WINDOW_DAYS:
+                errors.append({
+                    "row": raw["source_row"],
+                    "error": (
+                        f"Смотрите выполнение за {work_day:%d.%m.%Y}, ЭО {contract}: "
+                        f"задание {recent['task_number']} — {recent['status']}. "
+                        "Повторно не создаётся."
+                    ),
+                })
+                skipped += 1
+                continue
 
         if target is not None:
             point_id = target["point_id"]

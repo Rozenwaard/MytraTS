@@ -409,6 +409,14 @@ check(
 	'списки Балансов должны включать всех линейных работников (включая role=NULL), сохраняя фильтры видимости'
 );
 check(
+	'РКС ФЛ: повтор по ЭО обновляет активное задание и ПУ, 30-дневный повтор — в отчёт',
+	rksUploadsService.includes('FL_REPEAT_WINDOW_DAYS') &&
+		rksUploadsService.includes('Для ФЛ надёжный маркер') &&
+		rksUploadsService.includes('fl_yul == FL_FORMAT and active_rows') &&
+		rksUploadsService.includes('Смотрите выполнение за'),
+	'для ФЛ активный дубль ищется по ЭО, ПУ обновляется, а выполненное менее 30 дней не пересоздаётся'
+);
+check(
 	'РКС: кнопки показаний ФЛ/ЮЛ и выгрузка ЮЛ',
 	rksExecution.includes('Скачать показания ФЛ') &&
 		rksExecution.includes('Скачать показания ЮЛ') &&
