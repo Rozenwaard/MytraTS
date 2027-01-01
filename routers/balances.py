@@ -255,7 +255,7 @@ async def api_balances_create_reestr(
             id_names = ", ".join(f":rid{i}" for i in range(len(group_ids)))
             id_params = {f"rid{i}": value for i, value in enumerate(group_ids)}
             await session.execute(text(
-                f"UPDATE mobnuis SET reestr_number = :rn, reestr_date = :rd "
+                f"UPDATE mobnuis SET reestr_number = :rn, reestr_date = :rd, status = 'Отправлено' "
                 f"WHERE id IN ({id_names})"), {"rn": rn, "rd": reestr_date, **id_params})
             reestrs.append({
                 "name": f"{dept or '-'} / {locale or '-'} / {grid or '-'} / {task_report or '-'}",
@@ -374,7 +374,8 @@ async def api_balances_reset_reestr(
     async with async_session_factory() as session:
         await ensure_balances_schema(session)
         result = await session.execute(text(
-            f"UPDATE mobnuis SET reestr_number = NULL, reestr_date = NULL WHERE id IN ({names})"),
+            f"UPDATE mobnuis SET reestr_number = NULL, reestr_date = NULL, status = 'Выполнено' "
+            f"WHERE id IN ({names})"),
             params)
         await session.commit()
     return _json({"success": True, "cleared": result.rowcount or 0})

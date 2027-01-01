@@ -405,6 +405,18 @@ check(
 	'новый раздел Балансы должен сохранять фильтр по users, мердж дублей и отдельную загрузку админом'
 );
 check(
+	'Балансы: статус по реестру и разногласия по id строки',
+	balancesService.includes('ALTER TABLE mobnuis ADD COLUMN status TEXT') &&
+		balancesService.includes('status = CASE') &&
+		balancesService.includes("'Отправлено'") &&
+		balancesRouter.includes("status = 'Отправлено'") &&
+		balancesRouter.includes("status = 'Выполнено'") &&
+		finReportMytrago.includes("status = 'Выполнено'") &&
+		finReportMytrago.includes('FROM mobnuis WHERE id = :id') &&
+		!finReportMytrago.includes('FROM mobnuis WHERE eo_number'),
+	'статус Балансов должен синхронизироваться с реестром, а разногласия — искать строку по id, не по ЭО'
+);
+check(
 	'Балансы: списки исполнителей/отделений полные из линейных работников без role-фильтра',
 	!balancesService.includes('AND role IS NOT NULL') &&
 		balancesService.includes("SELECT full_name, dept, position FROM users") &&
@@ -422,7 +434,7 @@ check(
 	'все отчёты и старые данные должны нормализоваться в work_catalog.short'
 );
 check(
-	'MytraGo: вкладка Финотчёт с периодами и действиями',
+	'MytraGo: вкладка Финотчёт (MytraGo + РКС + Балансы) с периодами и действиями',
 	mytragoPage.includes('MytragoFinReport') &&
 		finReportMytragoComponent.includes('Сформировать отчёт') &&
 		finReportMytragoComponent.includes('Разногласия') &&
@@ -432,7 +444,7 @@ check(
 		finReportMytrago.includes('FROM rks_task t') &&
 		finReportMytrago.includes('FROM mobnuis') &&
 		finReportMytrago.includes('UPDATE rks_task SET report'),
-	'MytraGo-финотчёт должен использовать owntask + последние отчёты, без архива и скачивания'
+	'MytraGo-финотчёт должен объединять owntask + РКС + Балансы (с реестром), без архива и скачивания'
 );
 check(
 	'РКС: тэги, фильтр и автотэги МПИ/Неопрос',

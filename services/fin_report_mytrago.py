@@ -21,6 +21,7 @@ from typing import Any
 
 from sqlalchemy import text
 
+from services.balances import ensure_balances_schema
 from services.rks import normalize_report_work_type
 
 SOURCE_CUSTOMER = {"mytrago": "РЛЭ", "rks": "РКС", "balances": "РЛЭ"}
@@ -139,6 +140,8 @@ def _item(
     item["is_base"] = bool(task_report and task_report in base_works)
     item["price"] = float(prices.get(task_report, 0.0)) if task_report else 0.0
     item["reestr_ok"] = _reestr_ok(item.get("reestr_number"))
+    if source == "balances":
+        item["reestr_ok"] = item["reestr_ok"] and str(item.get("status") or "") == "Отправлено"
     item["done_day"] = (
         item.get("done_day") or (str(item.get("submitted_at") or "")[:10] or None)
     )
@@ -181,9 +184,11 @@ async def fetch_mytrago_rows(sand_session, db_session) -> list[dict[str, Any]]:
         "ORDER BY r2.submitted_at DESC, r2.rowid DESC LIMIT 1) "
         "WHERE t.status IN ('Выполнено', 'Отправлено') ORDER BY t.id"))).mappings().all()
 
+    await ensure_balances_schema(db_session)
     balances_rows = (await db_session.execute(text(
         "SELECT id, eo_number, executor, department, locale, task_report, act_date, "
-        "report, reestr_number, reestr_date, work_type, phase FROM mobnuis ORDER BY id"
+        "report, reestr_number, reestr_date, status, work_type, phase "
+        "FROM mobnuis ORDER BY id"
     ))).mappings().all()
 
     out: list[dict[str, Any]] = []
@@ -441,10 +446,21 @@ async def rollback_period(sand_session, db_session, period: str) -> dict[str, An
     return {"success": True, "updated": (own.rowcount or 0) + (rks.rowcount or 0) + (bal.rowcount or 0)}
 
 
+def _balance_id_from_key(key: str) -> int | None:
+    value = (key or "").strip()
+    lower = value.lower()
+    for prefix in ("balance:", "bal:", "b:"):
+        if lower.startswith(prefix):
+            value = value[len(prefix):].strip()
+            break
+    return int(value) if value.isdigit() else None
+
+
 async def discrepancies_update(
     sand_session, db_session, task_numbers: list[str], batch_id: str | None = None,
 ) -> dict[str, Any]:
     await ensure_mytrago_fin_schema(sand_session)
+    await ensure_balances_schema(db_session)
     batch = batch_id or uuid.uuid4().hex
     keys = list(dict.fromkeys(str(t).strip() for t in task_numbers if str(t).strip()))
     snapshot: list[dict[str, Any]] = []
@@ -500,21 +516,22 @@ async def discrepancies_update(
                         {"rowid": row["report_rowid"]})
 
         if not handled:
-            balances = (await db_session.execute(text(
-                "SELECT id, report, reestr_number, reestr_date, task_report "
-                "FROM mobnuis WHERE eo_number = :key"), {"key": key})).mappings().all()
-            if balances:
-                handled = True
-                for bal in balances:
+            balance_id = _balance_id_from_key(key)
+            if balance_id is not None:
+                bal = (await db_session.execute(text(
+                    "SELECT id, report, reestr_number, reestr_date, status, task_report "
+                    "FROM mobnuis WHERE id = :id"), {"id": balance_id})).mappings().first()
+                if bal is not None:
+                    handled = True
                     snapshot.append({
                         "source": "balances", "id": bal["id"], "report": bal["report"],
                         "reestr_number": bal["reestr_number"], "reestr_date": bal["reestr_date"],
-                        "task_report": bal["task_report"],
+                        "status": bal["status"], "task_report": bal["task_report"],
                     })
                     await db_session.execute(text(
                         "UPDATE mobnuis SET report = NULL, reestr_number = 'Отклонён', "
-                        "reestr_date = NULL, task_report = NULL WHERE id = :id"),
-                        {"id": bal["id"]})
+                        "reestr_date = NULL, status = 'Выполнено', task_report = NULL "
+                        "WHERE id = :id"), {"id": bal["id"]})
 
         if not handled:
             not_found += 1
@@ -532,6 +549,7 @@ async def discrepancies_update(
 
 async def discrepancies_rollback(sand_session, db_session, batch_id: str | None = None) -> dict[str, Any]:
     await ensure_mytrago_fin_schema(sand_session)
+    await ensure_balances_schema(db_session)
     if batch_id:
         row = (await sand_session.execute(text(
             "SELECT id, payload FROM mytrago_discrepancies_log WHERE batch_id = :batch_id "
@@ -560,11 +578,12 @@ async def discrepancies_rollback(sand_session, db_session, batch_id: str | None 
         elif source == "balances":
             await db_session.execute(text(
                 "UPDATE mobnuis SET report = :report, reestr_number = :reestr_number, "
-                "reestr_date = :reestr_date, task_report = :task_report WHERE id = :id"),
+                "reestr_date = :reestr_date, status = :status, task_report = :task_report "
+                "WHERE id = :id"),
                 {"id": prev.get("id"), "report": prev.get("report"),
                  "reestr_number": prev.get("reestr_number"),
                  "reestr_date": prev.get("reestr_date"),
-                 "task_report": prev.get("task_report")})
+                 "status": prev.get("status"), "task_report": prev.get("task_report")})
         restored += 1
     await sand_session.execute(text(
         "DELETE FROM mytrago_discrepancies_log WHERE id = :id"), {"id": row["id"]})

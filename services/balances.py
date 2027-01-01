@@ -36,6 +36,7 @@ _MOBNUIS_COLUMNS = (
     ("department", "TEXT"),
     ("locale", "TEXT"),
     ("report", "TEXT"),
+    ("status", "TEXT"),
     ("reestr_number", "TEXT"),
     ("reestr_date", "TEXT"),
     ("loaded_at", "TEXT"),
@@ -440,6 +441,8 @@ async def ensure_balances_schema(session) -> None:
         await session.execute(text("ALTER TABLE mobnuis ADD COLUMN tu_code TEXT"))
     if "meter_number" not in cols:
         await session.execute(text("ALTER TABLE mobnuis ADD COLUMN meter_number TEXT"))
+    if "status" not in cols:
+        await session.execute(text("ALTER TABLE mobnuis ADD COLUMN status TEXT"))
     # Старая таблица имела UNIQUE(eo_number, act_date). Для двух ПУ это
     # неверно — пересобираем таблицу с сохранением строк.
     indexes = (await session.execute(text("PRAGMA index_list('mobnuis')"))).all()
@@ -463,17 +466,23 @@ async def ensure_balances_schema(session) -> None:
         "ON mobnuis (eo_number, act_date, "
         "COALESCE(NULLIF(TRIM(meter_number), ''), NULLIF(TRIM(tu_code), ''), '')) "
         "WHERE TRIM(COALESCE(report, '')) = ''"))
+    await session.execute(text(
+        "UPDATE mobnuis SET status = CASE "
+        "WHEN TRIM(COALESCE(reestr_number, '')) <> '' "
+        "AND TRIM(reestr_number) <> 'Отклонён' THEN 'Отправлено' "
+        "ELSE 'Выполнено' END "
+        "WHERE status IS NULL OR TRIM(status) = ''"))
 
 
 async def _insert_balance_row(session, row: dict, loaded_at: str) -> None:
     await session.execute(text(
         "INSERT INTO mobnuis (source_row, source_department, district, route_number, "
         "executor, co_executors, act_type, act_date, address, eo_number, tu_code, meter_number, phase, "
-        "work_type, region, grid, task_report, norm, department, locale, loaded_at) "
+        "work_type, region, grid, task_report, norm, department, locale, status, loaded_at) "
         "VALUES (:source_row, :source_department, :district, :route_number, :executor, "
         ":co_executors, :act_type, :act_date, :address, :eo_number, :tu_code, :meter_number, :phase, "
-        ":work_type, :region, :grid, :task_report, :norm, :department, :locale, :loaded_at)"),
-        {**row, "loaded_at": loaded_at},
+        ":work_type, :region, :grid, :task_report, :norm, :department, :locale, :status, :loaded_at)"),
+        {**row, "loaded_at": loaded_at, "status": row.get("status") or "Выполнено"},
     )
 
 
