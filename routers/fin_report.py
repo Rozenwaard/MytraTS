@@ -21,6 +21,7 @@ from data.config import async_session_factory, story_session_factory, STORY_DB_P
 from deps import get_current_user, require_auth
 from services.archive import archive_period_to_story, fill_consumers
 from services.dashboard import generate_recheck_xlsx, pick_pu_type
+from services.fin_report_alkor import download_alkor_period
 from services.reestr import generate_dop_report_xlsx_bytes, generate_fin_report_xlsx_bytes
 from services.report_check import BALANCE_ERRORS, check_row, join_errors, STOP_FACTOR_REGIONS, STOP_FACTOR_DISTRICTS
 
@@ -815,6 +816,36 @@ download_progress: dict[str, dict] = {}
 download_results: dict[str, bytes] = {}
 
 
+@post("/fin-report/alkor/download", guards=[require_auth])
+async def api_fin_report_alkor_download(
+    request: Request, db_session: AsyncSession,
+    data: dict = Body(media_type=RequestEncodingType.JSON),
+) -> Response:
+    user = await get_current_user(request, db_session)
+    if user.effective_role != "администратор":
+        return Response(content=json.dumps({"error": "Нет прав"}, ensure_ascii=False),
+                        media_type="application/json", status_code=403)
+    period = (data.get("period") or "").strip()
+    if not period:
+        return Response(content=json.dumps({"error": "Выберите период"}, ensure_ascii=False),
+                        media_type="application/json", status_code=400)
+    try:
+        result = await download_alkor_period(db_session, period)
+    except ValueError as exc:
+        return Response(content=json.dumps({"error": str(exc)}, ensure_ascii=False),
+                        media_type="application/json", status_code=400)
+    headers = {
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(result['filename'])}",
+        "X-Added": str(result["added"]),
+        "X-Rows": str(result["rows"]),
+    }
+    return Response(
+        content=result["data"],
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers=headers,
+    )
+
+
 @post("/fin-report/download", guards=[require_auth])
 async def api_fin_report_download_start(request: Request, db_session: AsyncSession, data: dict = Body(media_type=RequestEncodingType.JSON)) -> Response:
     """Старт генерации отчёта: возвращает download_id, файлы собираются в фоне."""
@@ -891,4 +922,5 @@ async def _run_download(download_id: str, period_fmt: str):
 fin_report_router = Router("/api", route_handlers=[
     api_fin_report, api_fin_report_periods, api_fin_report_depts, api_fin_report_archive, api_fin_report_archive_progress, api_fin_report_supplement, api_fin_report_supplement_sum, api_fin_report_add, api_fin_report_rollback, api_fin_report_discrepancies, api_fin_report_discrepancies_rollback, api_fin_report_discrepancies_discard, api_fin_report_recheck,
     api_fin_report_download_start, api_fin_report_download_progress, api_fin_report_download_result,
+    api_fin_report_alkor_download,
 ])

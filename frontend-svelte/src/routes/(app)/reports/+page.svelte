@@ -19,9 +19,7 @@
 		rollbackDiscrepancies,
 		discardDiscrepancies,
 		recheckTasks,
-		startFinReportDownload,
-		fetchFinReportDownloadProgress,
-		fetchFinReportDownloadResult,
+		downloadFinReportAlkor,
 		type FinCardData,
 		type FinReportData,
 		type ArchiveProgress,
@@ -145,8 +143,6 @@
 	let discrepanciesBusy = $state(false);
 	let rechecking = $state(false);
 	let downloading = $state(false);
-	let downloadDone = $state(0);
-	let downloadTotal = $state(0);
 
 	let discrepanciesInput = $state<HTMLInputElement | undefined>(undefined);
 	let recheckInput = $state<HTMLInputElement | undefined>(undefined);
@@ -325,34 +321,29 @@
 	}
 
 	async function handleDownload() {
-		if (downloading || !period) return;
+		if (downloading || !period || (isCurrent && !canForm)) return;
 		downloading = true;
-		downloadDone = 0;
-		downloadTotal = 6;
 		try {
-			const { download_id } = await startFinReportDownload(period);
-			for (;;) {
-				await new Promise((r) => setTimeout(r, 400));
-				const p = await fetchFinReportDownloadProgress(download_id);
-				if (p.status === 'error') {
-					toast(p.message || 'Ошибка формирования отчёта');
-					return;
-				}
-				downloadDone = p.done;
-				downloadTotal = p.total;
-				if (p.status === 'complete') break;
-			}
-			const blob = await fetchFinReportDownloadResult(download_id);
-			const url = URL.createObjectURL(blob);
+			const res = await downloadFinReportAlkor(period);
+			const url = URL.createObjectURL(res.blob);
 			const a = document.createElement('a');
 			a.href = url;
-			a.download = `Отчёт_${period}.zip`;
+			a.download = res.filename;
 			document.body.appendChild(a);
 			a.click();
 			a.remove();
 			URL.revokeObjectURL(url);
-		} catch {
-			toast('Ошибка скачивания отчёта');
+			toast(
+				res.added > 0
+					? `В отчёт добавлено: ${res.added}; строк в файле: ${res.rows}`
+					: `Отчёт скачан: строк ${res.rows}`
+			);
+			await queryClient.invalidateQueries({ queryKey: ['fin-report'] });
+			await queryClient.invalidateQueries({ queryKey: ['fin-report-depts'] });
+			await queryClient.invalidateQueries({ queryKey: ['fin-report-periods'] });
+			await queryClient.invalidateQueries({ queryKey: ['fin-report-supplement-sum'] });
+		} catch (e) {
+			toast(e instanceof Error ? e.message : 'Ошибка скачивания отчёта');
 		} finally {
 			downloading = false;
 		}
@@ -461,7 +452,7 @@
 			{#if isOld}
 				<div class="flex flex-wrap items-center gap-2">
 					<Button variant="outline" size="sm" onclick={handleDownload} disabled={downloading}>
-						{downloading ? `Формируем… ${downloadDone}/${downloadTotal}` : 'Скачать отчёт'}
+						{downloading ? 'Формируем…' : 'Скачать отчёт'}
 					</Button>
 					{#if !isArchived}
 						<Button size="sm" class="bg-destructive text-destructive-foreground hover:bg-destructive/80" onclick={handleArchive} disabled={archiving}>
@@ -495,7 +486,7 @@
 					</Button>
 
 					<Button variant="outline" size="sm" onclick={handleDownload} disabled={downloading}>
-						{downloading ? `Формируем… ${downloadDone}/${downloadTotal}` : 'Скачать отчёт'}
+						{downloading ? 'Формируем…' : 'Скачать отчёт'}
 					</Button>
 
 					<Button size="sm" class="bg-destructive text-destructive-foreground hover:bg-destructive/80" onclick={openRollback} disabled={rollingBack}>
@@ -521,6 +512,15 @@
 				<div class="flex flex-wrap items-center gap-2">
 					<Button size="sm" onclick={openForm} disabled={forming || !canForm}>
 						{forming ? 'Формируем…' : 'Сформировать отчёт'}
+					</Button>
+					<Button
+						variant="outline"
+						size="sm"
+						onclick={handleDownload}
+						disabled={downloading || !canForm}
+						title="Включить завершённые задания с реестром, не попавшие в другой отчёт, и скачать xlsx"
+					>
+						{downloading ? 'Формируем…' : 'Скачать отчёт'}
 					</Button>
 					{#if !canForm}
 						<span class="text-xs text-muted-foreground">Период ещё не наступил</span>

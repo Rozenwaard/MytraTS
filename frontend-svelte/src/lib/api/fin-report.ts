@@ -174,6 +174,35 @@ export interface FinReportDownloadProgress {
 	message?: string;
 }
 
+export interface FinReportXlsxDownload {
+	blob: Blob;
+	filename: string;
+	added: number;
+	rows: number;
+}
+
+export async function downloadFinReportAlkor(period: string): Promise<FinReportXlsxDownload> {
+	const res = await fetch('/api/fin-report/alkor/download', {
+		method: 'POST',
+		credentials: 'include',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ period })
+	});
+	if (!res.ok) {
+		const body = (await res.json().catch(() => ({}))) as { error?: string };
+		throw new Error(body.error ?? 'Ошибка формирования отчёта');
+	}
+	const blob = await res.blob();
+	const disposition = res.headers.get('Content-Disposition') ?? '';
+	const match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+	return {
+		blob,
+		filename: match ? decodeURIComponent(match[1]) : `ЛО_Алькор_${period}.xlsx`,
+		added: Number(res.headers.get('X-Added') ?? '0'),
+		rows: Number(res.headers.get('X-Rows') ?? '0')
+	};
+}
+
 export function startFinReportDownload(period: string): Promise<{ download_id: string }> {
 	return api('/api/fin-report/download', {
 		method: 'POST',

@@ -27,8 +27,10 @@ from sqlalchemy import text
 from services.address import region_from
 from services.balances import ensure_balances_schema
 from services.rks import normalize_report_work_type
+from services.rks_grids import resolve_grid
 
 SOURCE_CUSTOMER = {"mytrago": "РЛЭ", "rks": "РЛЭ", "balances": "РЛЭ"}
+SOURCE_LABELS = {"mytrago": "MytraGo", "rks": "РКС", "balances": "Балансы"}
 
 
 async def ensure_mytrago_fin_schema(sand_session) -> None:
@@ -147,6 +149,7 @@ def _item(
 ) -> dict[str, Any]:
     item = dict(row)
     item["source"] = source
+    item["source_label"] = SOURCE_LABELS[source]
     item["customer"] = SOURCE_CUSTOMER[source]
     item["customer_key"] = "rks" if source == "rks" else "rle"
     task_report = normalize_report_work_type(
@@ -169,7 +172,14 @@ def _item(
         or item.get("assignee") or None
     )
     item["subject"] = _subject_for(item)
-    item["branch"] = str(item.get("grid") or "").strip() or "-"
+    branch = str(item.get("grid") or "").strip()
+    if not branch and source == "rks":
+        branch = resolve_grid(
+            str(item.get("address") or ""),
+            str(item.get("admin_district") or item.get("admin_rayon")
+                or item.get("municipal_district") or ""),
+        )[0] or ""
+    item["branch"] = branch or "-"
     return item
 
 
@@ -182,7 +192,7 @@ async def fetch_mytrago_rows(sand_session, db_session) -> list[dict[str, Any]]:
     own_rows = (await sand_session.execute(text(
         "SELECT o.id, o.task_number, o.status, o.customer, o.department, o.assignee, "
         "o.report, o.reestr_number, o.reestr_date, o.work_type, o.task_type, o.phase, "
-        "o.region, o.district, o.address, o.grid, "
+        "o.contract_number AS eo_number, o.region, o.district, o.address, o.grid, "
         "r.task_report AS report_task_report, r.network_object_type, "
         "r.done_day, r.device_id, r.submitted_at "
         "FROM owntask o "
@@ -195,6 +205,8 @@ async def fetch_mytrago_rows(sand_session, db_session) -> list[dict[str, Any]]:
         "SELECT t.id, t.task_number, t.status, t.customer, c.department, t.assignee, "
         "t.report, t.reestr_number, t.reestr_date, t.work_type, t.task_type, p.phase, "
         "p.region, p.municipal_district, p.address, t.grid, "
+        "p.admin_district, p.admin_rayon, "
+        "COALESCE(NULLIF(TRIM(c.energy_object_code), ''), c.contract_number) AS eo_number, "
         "r.task_report AS report_task_report, r.network_object_type, "
         "r.done_day, r.device_id, r.submitted_at "
         "FROM rks_task t "
@@ -460,28 +472,30 @@ MONTH_NAMES = (
     "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь",
 )
 ALCOR_REPORT_HEADERS = (
-    "Номер задания", "Заказчик", "Вид работ", "Субъект", "Филиал",
-    "Номер реестра", "Дата реестра",
+    "Источник", "Номер ЭО", "Номер задания", "Заказчик", "Вид работ",
+    "Субъект", "Филиал", "Номер реестра", "Дата реестра",
 )
 ALCOR_COLUMN_WIDTHS = {
-    "A": 28.0, "B": 10.63, "C": 25.54, "D": 10.0,
-    "E": 9.63, "F": 16.27, "G": 14.45,
+    "A": 12.0, "B": 20.0, "C": 28.0, "D": 10.63, "E": 25.54,
+    "F": 10.0, "G": 9.63, "H": 16.27, "I": 14.45,
 }
 
 
-def _report_filename(period: str) -> str:
+def alkor_report_filename(period: str, prefix: str = "ВнеАлькор") -> str:
     year, month = (int(x) for x in period.strip().replace(" ", "-").split("-"))
-    return f"ВнеАлькор_{MONTH_NAMES[month - 1]}_{year}.xlsx"
+    return f"ЛО_{prefix}_{MONTH_NAMES[month - 1]}_{year}.xlsx"
 
 
-def build_mytrago_alkor_xlsx(rows: list[dict[str, Any]]) -> bytes:
-    """XLSX в 7-колоночном формате отчёта Алькора."""
+def build_alkor_format_xlsx(rows: list[dict[str, Any]]) -> bytes:
+    """XLSX в формате отчёта Алькора: Источник, Номер ЭО + текущие колонки."""
     wb = Workbook()
     ws = wb.active
     ws.title = "Sheet1"
     ws.append(list(ALCOR_REPORT_HEADERS))
     for row in rows:
         ws.append([
+            row.get("source_label") or row.get("source") or "",
+            row.get("eo_number") or "",
             str(row.get("task_number") or row.get("id") or ""),
             row.get("customer") or "",
             row.get("task_report") or "",
@@ -492,7 +506,7 @@ def build_mytrago_alkor_xlsx(rows: list[dict[str, Any]]) -> bytes:
         ])
     for col, width in ALCOR_COLUMN_WIDTHS.items():
         ws.column_dimensions[col].width = width
-    ws.auto_filter.ref = f"A1:G{max(ws.max_row, 1)}"
+    ws.auto_filter.ref = f"A1:I{max(ws.max_row, 1)}"
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()
@@ -510,10 +524,10 @@ async def download_period(sand_session, db_session, period: str) -> dict[str, An
     ]
     if not report_rows:
         raise ValueError("Нет заданий со статусом «Отправлено» и реестром для отчёта")
-    data = await asyncio.to_thread(build_mytrago_alkor_xlsx, report_rows)
+    data = await asyncio.to_thread(build_alkor_format_xlsx, report_rows)
     return {
         "data": data,
-        "filename": _report_filename(period),
+        "filename": alkor_report_filename(period),
         "added": added["updated"],
         "rows": len(report_rows),
     }

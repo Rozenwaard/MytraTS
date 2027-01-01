@@ -48,8 +48,11 @@ const rksCoeffMigration = read('scripts/migrate_rks_transformation_coefficient.p
 const ownRouter = read('routers/owntask.py');
 const reportWorktypeMigration = read('scripts/migrate_report_worktypes.py');
 const finReportMytrago = read('services/fin_report_mytrago.py');
+const finReportAlkor = read('services/fin_report_alkor.py');
 const finReportMytragoRouter = read('routers/fin_report_mytrago.py');
+const finReportOldRouter = read('routers/fin_report.py');
 const finReportMytragoComponent = read('frontend-svelte/src/lib/components/owntask/fin-report.svelte');
+const finReportOldPage = read('frontend-svelte/src/routes/(app)/reports/+page.svelte');
 const mytragoPage = read('frontend-svelte/src/routes/(app)/mytrago/+page.svelte');
 
 check(
@@ -446,9 +449,14 @@ check(
 		finReportMytrago.includes('FROM mobnuis') &&
 		finReportMytrago.includes('UPDATE rks_task SET report') &&
 		finReportMytrago.includes('r.get("status") == "Отправлено"') &&
-		finReportMytrago.includes('build_mytrago_alkor_xlsx') &&
+		finReportMytrago.includes('build_alkor_format_xlsx') &&
+		finReportMytrago.includes('"Источник", "Номер ЭО"') &&
 		finReportMytragoComponent.includes('downloadMytragoReport') &&
-		finReportMytragoComponent.includes('Скачать отчёт'),
+		finReportMytragoComponent.includes('Скачать отчёт') &&
+		finReportAlkor.includes('download_alkor_period') &&
+		finReportOldRouter.includes('/fin-report/alkor/download') &&
+		finReportOldPage.includes('downloadFinReportAlkor') &&
+		finReportOldPage.includes('Скачать отчёт'),
 	'MytraGo-финотчёт должен объединять owntask + РКС + Балансы (с реестром), скачивать xlsx Алькора без архива'
 );
 check(
