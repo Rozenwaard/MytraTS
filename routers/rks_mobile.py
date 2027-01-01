@@ -26,7 +26,7 @@ from deps import get_current_user, require_auth
 from services.assignees import collapse_completed_assignees
 from services.rks import (ALCOR_TITLE, DICT_KINDS, PHOTOS_DIR, STATUS_ASSIGNED,
                           STATUS_CREATED, STATUS_DONE, STATUS_IN_WORK, STATUS_MP,
-                          STATUS_SENT, resolve_short)
+                          STATUS_SENT, normalize_report_work_type, resolve_short)
 from services.rks_uploads import ensure_rks_upload_schema
 from services.rks_slots import planned_end
 
@@ -605,12 +605,15 @@ async def api_m_reports(request: Request, db_session: AsyncSession,
 
         # Guard: не даём поздним/чужим отчётам закрывать или откатывать задание.
         task_row = (await sand_session.execute(text(
-            "SELECT status, reestr_number FROM rks_task WHERE task_number = :tn"),
+            "SELECT t.status, t.reestr_number, t.work_type, t.task_type, p.phase "
+            "FROM rks_task t LEFT JOIN rks_consumer_point p ON p.id = t.point_id "
+            "WHERE t.task_number = :tn"),
             {"tn": task_number})).mappings().first()
         own_task = None
         if task_row is None:
             own_task = (await sand_session.execute(text(
-                "SELECT status, assignee, reestr_number FROM owntask WHERE task_number = :tn"),
+                "SELECT status, assignee, reestr_number, work_type, task_type, phase "
+                "FROM owntask WHERE task_number = :tn"),
                 {"tn": task_number})).mappings().first()
             if own_task is None:
                 return Response(content=json.dumps({"error": "Задание не найдено", "closed": True}, ensure_ascii=False),
@@ -642,6 +645,11 @@ async def api_m_reports(request: Request, db_session: AsyncSession,
 
         await _ensure_report_columns(sand_session)
         fields = {k: data.get(k) for k in REPORT_FIELDS}
+        task_meta = own_task if own_task is not None else task_row
+        fields["task_report"] = normalize_report_work_type(
+            fields.get("task_report"), task_meta["work_type"], task_meta["task_type"],
+            task_meta["phase"], data.get("network_object_type"),
+        )
         columns = ["client_op_id", "device_id", "task_number", "created_at", "submitted_at"] + REPORT_FIELDS
         placeholders = ", ".join(f":{c}" for c in columns)
         values = {"client_op_id": client_op_id, "device_id": auth["device"]["device_id"],

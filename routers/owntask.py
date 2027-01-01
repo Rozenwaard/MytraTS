@@ -24,6 +24,7 @@ from services.print_forms import build_registry_xlsx, build_vedomost_xlsx
 from services.reestr import max_reestr_seq, reestr_code, reestr_sort_key
 from services.assignees import resolve_device_user_names
 from services.rks_mytrago_report import build_report_xlsx, fetch_report_rows, report_filename
+from services.rks import normalize_report_work_type
 from services.task_rollback import rollback_completed_task
 
 ADMIN_ROLES = ("администратор", "специалист")
@@ -213,6 +214,16 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
         "WHERE r.task_number = owntask.task_number "
         "ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1)"
     )
+    latest_task_report_sql = (
+        "(SELECT r.task_report FROM rks_mobile_reports r "
+        "WHERE r.task_number = owntask.task_number "
+        "ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1)"
+    )
+    latest_network_type_sql = (
+        "(SELECT r.network_object_type FROM rks_mobile_reports r "
+        "WHERE r.task_number = owntask.task_number "
+        "ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1)"
+    )
     nedopusk_count_sql = (
         "(SELECT COUNT(*) FROM rks_mobile_reports r "
         "WHERE r.task_number = owntask.task_number AND r.result = 'недопуск')"
@@ -245,7 +256,8 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
             f"SELECT task_number FROM owntask{where_sql} ORDER BY id"), params)).all()]
         rows = (await sand_session.execute(text(
             f"SELECT *, {latest_done_sql} AS last_done_day, {latest_norm_sql} AS last_norm, "
-            f"{latest_device_sql} AS last_device_id, "
+            f"{latest_device_sql} AS last_device_id, {latest_task_report_sql} AS last_task_report, "
+            f"{latest_network_type_sql} AS last_network_object_type, "
             f"{nedopusk_count_sql} AS nedopusk_count "
             f"FROM owntask{where_sql} {order_sql} LIMIT :limit OFFSET :offset"),
             {**params, "limit": page_size, "offset": (page - 1) * page_size})).mappings().all()
@@ -344,7 +356,13 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
             "meter_status": r["tu_id"], "executor": executor,
             "assignees": executor_list,
             "executor_organization": "РЛЭ", "co_executor": None,
-            "task_report": r["work_type"] if r["status"] in ("Выполнено", "Отправлено") else None,
+            "task_report": (
+                normalize_report_work_type(
+                    r.get("last_task_report"), r["work_type"], r["task_type"], r["phase"],
+                    r.get("last_network_object_type"),
+                )
+                if r["status"] in ("Выполнено", "Отправлено") else None
+            ),
             "done_day": r.get("last_done_day"), "reestr_number": r.get("reestr_number"),
             "reestr_date": r.get("reestr_date"), "status": r["status"],
             "contract_status": None, "norm": r.get("last_norm"),

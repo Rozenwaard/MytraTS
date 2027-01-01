@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from data.config import async_session_factory, sand_session_factory
 from deps import get_current_user, require_auth
 from services.rks import (PHOTOS_DIR, STATUS_ASSIGNED, STATUS_CREATED, STATUS_DONE, STATUS_SENT,
-                          WORK_TYPES, ingest_rks, parse_rks, parse_rks_ulr)
+                          WORK_TYPES, ingest_rks, normalize_report_work_type, parse_rks, parse_rks_ulr)
 from services.assignees import resolve_device_user_names
 from services.rks_uploads import RKS_OBJECT_TYPE, ensure_rks_upload_schema
 from services.rks_slots import (
@@ -256,6 +256,10 @@ async def api_rks_execution(request: Request, db_session: AsyncSession) -> Respo
             " ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1) AS last_norm, "
             "(SELECT r.mpi FROM rks_mobile_reports r WHERE r.task_number = t.task_number "
             " ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1) AS last_mpi, "
+            "(SELECT r.task_report FROM rks_mobile_reports r WHERE r.task_number = t.task_number "
+            " ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1) AS last_task_report, "
+            "(SELECT r.network_object_type FROM rks_mobile_reports r WHERE r.task_number = t.task_number "
+            " ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1) AS last_network_object_type, "
             "(SELECT r.device_id FROM rks_mobile_reports r WHERE r.task_number = t.task_number "
             " ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1) AS last_device_id, "
             "(SELECT COUNT(*) FROM rks_mobile_reports r WHERE r.task_number = t.task_number "
@@ -313,7 +317,14 @@ async def api_rks_execution(request: Request, db_session: AsyncSession) -> Respo
                 "has_current_transformer": None, "meter_status": None,
                 "executor": executor, "assignees": executor_list,
                 "executor_organization": r["executor_organization"],
-                "co_executor": r["co_executor"], "task_report": r["work_type"] if r["status"] in (STATUS_DONE, STATUS_SENT) else None,
+                "co_executor": r["co_executor"],
+                "task_report": (
+                    normalize_report_work_type(
+                        r["last_task_report"], r["work_type"], r["task_type"], r["phase"],
+                        r["last_network_object_type"],
+                    )
+                    if r["status"] in (STATUS_DONE, STATUS_SENT) else None
+                ),
                 "done_day": r["work_date"] or r["last_done_day"], "reestr_number": r["reestr_number"],
                 "status": r["status"], "contract_status": None,
                 "norm": None if user.effective_role == RKS_EXTERNAL_ROLE else r["last_norm"],

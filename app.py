@@ -17,6 +17,7 @@ from data.config import sqlalchemy_plugin, SECRET_KEY
 from routers.auth import auth_router
 from routers.dashboard import dashboard_router
 from routers.fin_report import fin_report_router
+from routers.fin_report_mytrago import fin_report_mytrago_router
 from routers.help import help_router
 from routers.lookups import lookups_router
 from routers.main_afl import main_afl_router
@@ -68,6 +69,7 @@ app = Litestar(
         dashboard_router,
         lookups_router,
         fin_report_router,
+        fin_report_mytrago_router,
         help_router,
         ulr_router,
         rks_router,

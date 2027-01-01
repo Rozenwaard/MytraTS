@@ -17,6 +17,7 @@ COLUMNS = {
         'meter_high': 'TEXT',
         'scenario_failed': 'TEXT',
         'scenario_fail_reason': 'TEXT',
+        'report': 'TEXT',
     },
     'rks_mobile_reports': {
         'tariff_count': 'INTEGER',

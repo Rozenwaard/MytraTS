@@ -95,6 +95,30 @@ def resolve_short(poruchenie, task_type=None, phase=None, line_type=None):
     # Инструментальная проверка / Допуск ПУ — по фазе ПУ (1ф/3ф)
     return m.get(phase, m["1ф"])
 
+
+def normalize_phase(value) -> str | None:
+    text = str(value or "").strip().lower().replace(" ", "")
+    if text in ("3", "3ф", "3.0", "3,0"):
+        return "3ф"
+    if text in ("1", "1ф", "1.0", "1,0"):
+        return "1ф"
+    return text or None
+
+
+def normalize_report_work_type(
+    raw_report, work_type=None, task_type=None, phase=None, line_type=None,
+) -> str | None:
+    """Приводит «Вид работ в отчёте» РКС/MytraGo к work_catalog.short.
+
+    Старые мобильные отчёты прислали туда поручение («Проверка», «Допуск ПУ»,
+    «Инструментальная проверка»); конкретный short зависит от плановости и фазы.
+    Уже нормализованные значения resolve_short возвращает без изменений.
+    """
+    value = str(raw_report or "").strip() or str(work_type or "").strip()
+    if not value:
+        return None
+    return resolve_short(value, task_type, normalize_phase(phase), line_type)
+
 # Колонки РКС.xlsx по индексу (11-ю «Дата выполнения» пропускаем).
 RKS_COLUMNS = ["fl_yul", "department", "month", "contract_number", "consumer_name",
                "address", "meter_serial", "work_type", "phone", "note", "letter_number"]

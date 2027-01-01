@@ -46,6 +46,11 @@ const rksRouter = read('routers/rks.py');
 const rksUlReadings = read('services/rks_readings_ul_export.py');
 const rksCoeffMigration = read('scripts/migrate_rks_transformation_coefficient.py');
 const ownRouter = read('routers/owntask.py');
+const reportWorktypeMigration = read('scripts/migrate_report_worktypes.py');
+const finReportMytrago = read('services/fin_report_mytrago.py');
+const finReportMytragoRouter = read('routers/fin_report_mytrago.py');
+const finReportMytragoComponent = read('frontend-svelte/src/lib/components/owntask/fin-report.svelte');
+const mytragoPage = read('frontend-svelte/src/routes/(app)/mytrago/+page.svelte');
 
 check(
 	'Фото в APK: нативный multipart через CapacitorHttp',
@@ -409,6 +414,24 @@ check(
 	'списки Балансов должны включать всех линейных работников (включая role=NULL), сохраняя фильтры видимости'
 );
 check(
+	'РКС/MytraGo: «Вид работ в отчёте» — work_catalog.short',
+	mobileApiServer.includes('normalize_report_work_type') &&
+		rksRouter.includes('normalize_report_work_type') &&
+		ownRouter.includes('normalize_report_work_type') &&
+		reportWorktypeMigration.includes('normalize_report_work_type'),
+	'все отчёты и старые данные должны нормализоваться в work_catalog.short'
+);
+check(
+	'MytraGo: вкладка Финотчёт с периодами и действиями',
+	mytragoPage.includes('MytragoFinReport') &&
+		finReportMytragoComponent.includes('Сформировать отчёт') &&
+		finReportMytragoComponent.includes('Разногласия') &&
+		finReportMytragoComponent.includes('Откатить отчёт') &&
+		finReportMytragoRouter.includes('/fin-report/mytrago') &&
+		finReportMytrago.includes("status IN ('Выполнено', 'Отправлено')"),
+	'MytraGo-финотчёт должен использовать owntask + последние отчёты, без архива и скачивания'
+);
+check(
 	'РКС: тэги, фильтр и автотэги МПИ/Неопрос',
 	rksUploadsService.includes('def _auto_tags') &&
 		rksUploadsService.includes('МПИ') &&
@@ -449,7 +472,7 @@ check(
 	'Назначение не сбрасывает статус задания с отчётом или реестром',
 	ownRouter.includes('_own_status_after_report_sql') &&
 		!ownRouter.includes("UPDATE owntask SET assignee = NULL, status = 'Назначено'") &&
-		mobileApiServer.includes('reestr_number FROM owntask') &&
+		mobileApiServer.includes('reestr_number, work_type, task_type, phase') &&
 		mobileApiServer.includes('own_task["reestr_number"]'),
 	'статус owntask должен вычисляться по реестру и последнему отчёту, а поздний отчёт — блокироваться реестром'
 );
