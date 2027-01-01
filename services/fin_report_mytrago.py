@@ -490,6 +490,12 @@ def alkor_report_filename(period: str, prefix: str = "ВнеАлькор") -> st
     return f"ЛО_{prefix}_{MONTH_NAMES[month - 1]}_{year}.xlsx"
 
 
+def unified_report_filename(period: str) -> str:
+    """Имя общего файла финотчёта: «ЛО <месяц> без 1С.xlsx»."""
+    _, month = (int(x) for x in period.strip().replace(" ", "-").split("-"))
+    return f"ЛО {MONTH_NAMES[month - 1]} без 1С.xlsx"
+
+
 def build_alkor_format_xlsx(rows: list[dict[str, Any]]) -> bytes:
     """XLSX в формате отчёта Алькора: Источник, Номер ЭО + текущие колонки."""
     wb = Workbook()

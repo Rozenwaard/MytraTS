@@ -202,7 +202,7 @@ export async function downloadFinReportAlkor(period: string): Promise<FinReportX
 	const match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
 	return {
 		blob,
-		filename: match ? decodeURIComponent(match[1]) : `ЛО_Алькор_${period}.xlsx`,
+		filename: match ? decodeURIComponent(match[1]) : `ЛО ${period} без 1С.xlsx`,
 		added: Number(res.headers.get('X-Added') ?? '0'),
 		rows: Number(res.headers.get('X-Rows') ?? '0')
 	};

@@ -1,24 +1,30 @@
-"""Разметка дублей отчётного периода по номеру ЭО.
+"""Разметка дублей отчётного периода.
 
-Правило: в группе одинаковых ЭО остаётся строка с большим нормативом
-work_catalog; при равном нормативе — источник по приоритету
-Алькор → Балансы → РКС → Митраго. Остальные строки помечаются
-`duplicate_of`, вид работ становится «Дубль отчёта», реестр и отчёт
-обнуляются; строки больше не попадают в новые реестры/отчёты.
+Правило sources:
+- Алькор — только по совпадению `task_number`; несколько строк на один ЭО
+  у Алькора легитимны и не считаются дублями.
+- MytraGo, РКС и Балансы — по номеру ЭО; в группе остаётся строка с большим
+  нормативом work_catalog, при равном нормативе — Балансы → РКС → MytraGo.
+
+Если внутри одной группы у одного источника несколько строк с одинаковым
+нормативом, группа не размечается автоматически: она выводится в отчёт для
+обсуждения. Остальные строки-дубли помечаются `duplicate_of`, вид работ
+становится «Дубль отчёта», реестр и отчёт обнуляются; строки больше не
+попадают в новые реестры/отчёты.
 
 Запуск (dry-run по умолчанию):
     python scripts/migrate_report_duplicates.py --mytra mytra.db --sand sand.db
 Применение:
     python scripts/migrate_report_duplicates.py --mytra mytra.db --sand sand.db --apply
 
-В конце декабря отчётные метки периода снимаются со всех четырёх таблиц.
+В конце отчётные метки периода снимаются со всех четырёх таблиц.
 """
 from __future__ import annotations
 
 import argparse
 import calendar
 import sqlite3
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import Any
 
@@ -153,9 +159,30 @@ def _collect(mytra: sqlite3.Connection, sand: sqlite3.Connection, period: str, e
 
 
 def _sort_key(row: Row):
-    # В одном источнике с одинаковым нормативом (в норме такого быть не
-    # должно) берём более раннюю дату, затем меньший номер.
+    # При одинаковом приоритете источников берём более раннюю дату, затем
+    # меньший номер. Группы с равным нормативом внутри источника сюда не
+    # попадают: они выводятся на обсуждение.
     return (-row.norm, SOURCE_RANK[row.source], row.done_day or "9999-12-31", row.ref)
+
+
+def _build_groups(rows: list[Row]):
+    """Алькор группируем по task_number, новые источники — по ЭО."""
+    al = defaultdict(list)
+    by_eo = defaultdict(list)
+    for row in rows:
+        if row.source == "alkor":
+            if row.task_number:
+                al[row.task_number].append(row)
+        elif row.eo:
+            by_eo[row.eo].append(row)
+    return [(group, False) for group in al.values()] + [
+        (group, True) for group in by_eo.values()
+    ]
+
+
+def _equal_norm_inside_source(group: list[Row]) -> bool:
+    counts = Counter((row.source, row.norm) for row in group)
+    return any(count > 1 for count in counts.values())
 
 
 def migrate(mytra_path: str, sand_path: str, period: str, apply: bool) -> None:
@@ -183,27 +210,39 @@ def migrate(mytra_path: str, sand_path: str, period: str, apply: bool) -> None:
         rows = _collect(mytra, sand, period, end)
         for row in rows:
             row.norm = _norm(exact, fallback, row.customer, row.task_report)
-        groups: dict[str, list[Row]] = defaultdict(list)
-        for row in rows:
-            if row.eo:
-                groups[row.eo].append(row)
-
+        groups = _build_groups(rows)
         duplicates = []
-        for eo, group in groups.items():
+        tie_groups = []
+        for group, by_eo in groups:
             if len(group) < 2:
                 continue
             group.sort(key=_sort_key)
+            if by_eo and _equal_norm_inside_source(group):
+                tie_groups.append(group)
+                continue
             original = group[0]
             for row in group[1:]:
                 duplicates.append((row, original))
 
-        print(f"Период: {period}; кандидатов: {len(rows)}; групп дублей: "
-              f"{sum(1 for g in groups.values() if len(g) > 1)}; "
-              f"лишних строк: {len(duplicates)}")
+        duplicate_group_count = sum(1 for group, _ in groups if len(group) > 1)
+        candidate_duplicates = len(duplicates) + sum(len(g) - 1 for g in tie_groups)
+        print(
+            f"Период: {period}; кандидатов: {len(rows)}; групп дублей: {duplicate_group_count}; "
+            f"строк-дублей по правилу: {candidate_duplicates}; "
+            f"равный норматив внутри источника: {len(tie_groups)} групп / "
+            f"{sum(len(g) - 1 for g in tie_groups)} строк; будет помечено: {len(duplicates)}"
+        )
         if not apply:
             for row, original in duplicates[:10]:
                 print(f"  {row.label} {row.ref} -> оригинал {original.label} {original.ref} "
                       f"(норма {original.norm})")
+            if tie_groups:
+                print("  На обсуждение (не размечаю):")
+                for group in tie_groups[:10]:
+                    values = ", ".join(
+                        f"{row.label} {row.ref} (норма {row.norm})" for row in group
+                    )
+                    print(f"    ЭО {group[0].eo}: {values}")
             return
 
         for row, original in duplicates:
@@ -253,7 +292,11 @@ def migrate(mytra_path: str, sand_path: str, period: str, apply: bool) -> None:
                 con.execute(f"UPDATE {table} SET report = NULL WHERE report = ?", (fmt,))
         mytra.commit()
         sand.commit()
-        print(f"Помечено дублей: {len(duplicates)}; метки отчёта {fmt} сняты.")
+        print(
+            f"Помечено дублей: {len(duplicates)}; "
+            f"групп на обсуждение: {len(tie_groups)} (не изменены); "
+            f"метки отчёта {fmt} сняты."
+        )
     finally:
         mytra.close()
         sand.close()

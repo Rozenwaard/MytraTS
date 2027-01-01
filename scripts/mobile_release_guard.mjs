@@ -452,6 +452,8 @@ check(
 		finReportMytrago.includes('FROM mobnuis') &&
 		finReportMytrago.includes('build_alkor_format_xlsx') &&
 		finReportMytrago.includes('"Источник", "Номер ЭО"') &&
+		finReportMytrago.includes('без 1С') &&
+		finReportAlkor.includes('unified_report_filename') &&
 		finReportAlkor.includes('download_alkor_period') &&
 		finReportOldRouter.includes('/fin-report/alkor/download') &&
 		!mytragoPage.includes('MytragoFinReport') &&
@@ -463,6 +465,9 @@ check(
 	reportDuplicatesMigration.includes('Дубль отчёта, оригинал') &&
 		reportDuplicatesMigration.includes("task_report = 'Дубль отчёта'") &&
 		reportDuplicatesMigration.includes("report = NULL") &&
+		reportDuplicatesMigration.includes('_build_groups') &&
+		reportDuplicatesMigration.includes('_equal_norm_inside_source') &&
+		reportDuplicatesMigration.includes('Алькор — только по совпадению') &&
 		finReportMytrago.includes('duplicate_of') &&
 		balancesService.includes('duplicate_of') &&
 		rksUploadsService.includes('duplicate_of'),

@@ -11,9 +11,9 @@ from services.fin_report_mytrago import (
     _period_fmt,
     _subject_for,
     add_tasks_to_period,
-    alkor_report_filename,
     build_alkor_format_xlsx,
     fetch_mytrago_rows,
+    unified_report_filename,
 )
 
 COMPLETED_STATUSES = ("Завершено", "Закрыто")
@@ -66,7 +66,7 @@ async def download_alkor_period(sand_session, db_session, period: str) -> dict[s
     data = await asyncio.to_thread(build_alkor_format_xlsx, rows)
     return {
         "data": data,
-        "filename": alkor_report_filename(period, "Алькор"),
+        "filename": unified_report_filename(period),
         "added": added_alkor + int(new_result.get("updated") or 0),
         "rows": len(rows),
     }
