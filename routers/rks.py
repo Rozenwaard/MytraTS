@@ -840,11 +840,15 @@ async def api_rks_reestr(
         names = ", ".join(f":tn{i}" for i in range(len(task_numbers)))
         params = {f"tn{i}": tn for i, tn in enumerate(task_numbers)}
         result = await sand_session.execute(text(
-            f"SELECT task_number, work_type, assignee, reestr_number, status FROM rks_task "
+            f"SELECT task_number, work_type, assignee, reestr_number, status, duplicate_of FROM rks_task "
             f"WHERE task_number IN ({names})"), params)
         rows = [dict(r._mapping) for r in result]
 
-    eligible = [r for r in rows if r.get("status") == STATUS_DONE and not r.get("reestr_number")]
+    eligible = [
+        r for r in rows
+        if r.get("status") == STATUS_DONE and not r.get("reestr_number")
+        and not (r.get("duplicate_of") or "").strip()
+    ]
     skipped = len(rows) - len(eligible)
 
     groups: dict = {}

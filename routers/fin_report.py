@@ -17,11 +17,20 @@ from litestar.response import Response
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from data.config import async_session_factory, story_session_factory, STORY_DB_PATH, VACUUM_FLAG_PATH
+from data.config import async_session_factory, sand_session_factory, story_session_factory, STORY_DB_PATH, VACUUM_FLAG_PATH
 from deps import get_current_user, require_auth
-from services.archive import archive_period_to_story, fill_consumers
+from services.archive import archive_period_to_story, archive_new_sources_to_story, fill_consumers
 from services.dashboard import generate_recheck_xlsx, pick_pu_type
 from services.fin_report_alkor import download_alkor_period
+from services.fin_report_mytrago import (
+    add_tasks_to_period,
+    build_mytrago_depts,
+    build_mytrago_fin,
+    fetch_mytrago_rows,
+    rollback_period,
+    supplement_candidates,
+    supplement_period,
+)
 from services.reestr import generate_dop_report_xlsx_bytes, generate_fin_report_xlsx_bytes
 from services.report_check import BALANCE_ERRORS, check_row, join_errors, STOP_FACTOR_REGIONS, STOP_FACTOR_DISTRICTS
 
@@ -63,9 +72,10 @@ def _period_clause(period: str):
     Возвращает (clause, period_fmt, params).
     """
     period_fmt = period.strip().replace("-", " ") if period else ""
+    dup = "(duplicate_of IS NULL OR TRIM(duplicate_of) = '')"
     if period_fmt:
-        return "report = :period", period_fmt, {"period": period_fmt}
-    return "(report IS NULL OR report = '')", "", {}
+        return f"{dup} AND report = :period", period_fmt, {"period": period_fmt}
+    return f"{dup} AND (report IS NULL OR report = '')", "", {}
 
 
 def _period_end(period: str) -> str:
@@ -94,6 +104,37 @@ async def _next_period(db_session: AsyncSession) -> str:
     return f"{now.year:04d} {now.month:02d}"
 
 
+async def _new_source_rows(db_session):
+    async with sand_session_factory() as sand_session:
+        return await fetch_mytrago_rows(sand_session, db_session)
+
+
+def _merge_cards(first: dict, second: dict) -> dict:
+    by_locale: dict[str, int] = {}
+    for item in (first.get("by_locale") or []) + (second.get("by_locale") or []):
+        locale = item["locale"]
+        by_locale[locale] = by_locale.get(locale, 0) + int(item["count"] or 0)
+    return {
+        "total": int(first.get("total") or 0) + int(second.get("total") or 0),
+        "by_locale": [
+            {"locale": locale, "count": count}
+            for locale, count in sorted(by_locale.items(), key=lambda x: (-x[1], x[0]))
+        ],
+        "cost": round(float(first.get("cost") or 0) + float(second.get("cost") or 0), 2),
+    }
+
+
+def _merge_work_types(first: list[dict], second: list[dict]) -> list[dict]:
+    totals: dict[str, int] = {}
+    for item in first + second:
+        label = item["label"]
+        totals[label] = totals.get(label, 0) + int(item["count"] or 0)
+    return [
+        {"label": label, "count": count}
+        for label, count in sorted(totals.items(), key=lambda x: (-x[1], x[0]))
+    ]
+
+
 async def _card(db_session, where_sql, params, locale_expr):
     """Счётчик + раскладка по locale + сумма стоимости для одной плашки."""
     total = (await db_session.execute(
@@ -116,7 +157,7 @@ async def _story_work_types(period_fmt: str, wt_clause: str, wt_params: dict):
                 f"FROM story_db.story_afl AS s "
                 f"LEFT JOIN carte c ON c.title = s.task_report "
                 f"LEFT JOIN work_catalog wc ON wc.short = s.task_report "
-                f"WHERE s.report = :p AND s.status IN ('Завершено','Закрыто') AND {wt_clause} "
+                f"WHERE s.report = :p AND s.status IN ('Завершено','Закрыто','Отправлено','Выполнено') AND {wt_clause} "
                 f"GROUP BY s.task_report ORDER BY COUNT(*) DESC"
             ), {**wt_params, "p": period_fmt})
             work_types = []
@@ -130,7 +171,7 @@ async def _story_work_types(period_fmt: str, wt_clause: str, wt_params: dict):
                 f"FROM story_db.story_afl AS s "
                 f"LEFT JOIN carte c ON c.title = s.task_report "
                 f"LEFT JOIN work_catalog wc ON wc.short = s.task_report "
-                f"WHERE s.report = :p AND s.status IN ('Завершено','Закрыто') AND {wt_clause} "
+                f"WHERE s.report = :p AND s.status IN ('Завершено','Закрыто','Отправлено','Выполнено') AND {wt_clause} "
                 f"GROUP BY s.customer"
             ), {**wt_params, "p": period_fmt})
             cost_by_cust = {r[0]: (r[1] or 0) for r in cust_rows}
@@ -161,9 +202,10 @@ async def api_fin_report(request: Request, db_session: AsyncSession, period: str
     zone_clause, zone_params = _stop_zone_clause()
     locale_expr = _locale_expr()
     period_for_clause = period
+    period_fmt = period.strip().replace("-", " ") if period else ""
+    has_report = False
     archived = False
     if period:
-        period_fmt = period.strip().replace("-", " ")
         has_report = (await db_session.execute(
             text("SELECT COUNT(*) FROM main_afl WHERE report = :p"), {"p": period_fmt})).scalar()
         if not has_report:
@@ -180,6 +222,7 @@ async def api_fin_report(request: Request, db_session: AsyncSession, period: str
             "with_errors": {"total": 0, "by_locale": [], "cost": 0},
             "ready": {"total": 0, "by_locale": [], "cost": 0},
         }
+        cost_rks = 0.0
     else:
         p_clause, _period_fmt, p_params = _period_clause(period_for_clause)
         base = {**p_params}
@@ -207,13 +250,29 @@ async def api_fin_report(request: Request, db_session: AsyncSession, period: str
         cost_by_cust = {r[0]: (r[1] or 0) for r in cust_rows}
         cost_psk = round(cost_by_cust.get("ПСК", 0), 2)
         cost_rle = round(cost_by_cust.get("РЛЭ", 0), 2)
+        cost_rks = 0.0
+
+    new_rows = await _new_source_rows(db_session)
+    new_has_report = bool(
+        period_fmt and any(str(r.get("report") or "").strip() == period_fmt for r in new_rows)
+    )
+    new_fin = build_mytrago_fin(
+        new_rows, period_fmt, bool(period and (has_report or archived or new_has_report))
+    )
+    for key in ("completed", "without_reestr", "ready"):
+        cards[key] = _merge_cards(cards[key], new_fin["cards"][key])
+    work_types = _merge_work_types(work_types, new_fin["work_types"])
+    total_cost += new_fin["total_cost"]
+    cost_rle += new_fin["cost_rle"]
+    cost_rks += new_fin["cost_rks"]
 
     return Response(content=json.dumps({
         "cards": cards,
         "work_types": work_types,
         "total_cost": round(total_cost, 2),
         "cost_psk": cost_psk,
-        "cost_rle": cost_rle,
+        "cost_rle": round(cost_rle, 2),
+        "cost_rks": round(cost_rks, 2),
     }, ensure_ascii=False, default=str), media_type="application/json")
 
 
@@ -341,7 +400,8 @@ _DEPTS_UNFORMED_SQL = (
     "FROM main_afl AS t "
     "LEFT JOIN carte c ON c.title = t.task_report "
     "LEFT JOIN work_catalog wc ON wc.short = t.task_report "
-    "WHERE (t.report IS NULL OR t.report = '') GROUP BY org ORDER BY org"
+    "WHERE (t.report IS NULL OR t.report = '') "
+    "AND (t.duplicate_of IS NULL OR TRIM(t.duplicate_of) = '') GROUP BY org ORDER BY org"
 )
 
 
@@ -379,8 +439,13 @@ async def api_fin_report_depts(request: Request, db_session: AsyncSession, perio
     period_fmt = period.strip().replace("-", " ")
     has_report = (await db_session.execute(
         text("SELECT COUNT(*) FROM main_afl WHERE report = :p"), {"p": period_fmt})).scalar()
+    archived_count = 0
     if has_report:
-        result = await _depts_rows(db_session, "main_afl", "t.report = :p", {"p": period_fmt})
+        result = await _depts_rows(
+            db_session, "main_afl",
+            "t.report = :p AND (t.duplicate_of IS NULL OR TRIM(t.duplicate_of) = '')",
+            {"p": period_fmt},
+        )
         total_row = _report_total(result)
     else:
         async with story_session_factory() as story_session:
@@ -398,6 +463,33 @@ async def api_fin_report_depts(request: Request, db_session: AsyncSession, perio
         else:
             result = await _depts_rows_unformed(db_session)
             total_row = _unformed_total(result)
+
+    new_rows = await _new_source_rows(db_session)
+    new_has_report = any(str(r.get("report") or "").strip() == period_fmt for r in new_rows)
+    new_depts = build_mytrago_depts(
+        new_rows, period_fmt, bool(has_report or archived_count or new_has_report)
+    )
+    merged: dict[str, dict] = {}
+    for row in result + new_depts["rows"]:
+        org = row["org"]
+        if org not in merged:
+            merged[org] = dict(row)
+        else:
+            target = merged[org]
+            for field in ("total", "successful", "unsuccessful", "done", "nedopusk", "not_closed"):
+                target[field] += int(row.get(field) or 0)
+            target["sum"] = round(float(target.get("sum") or 0) + float(row.get("sum") or 0), 2)
+    result = sorted(merged.values(), key=lambda r: r["org"])
+    total_row = {
+        "org": "Итого",
+        "total": sum(int(r.get("total") or 0) for r in result),
+        "successful": sum(int(r.get("successful") or 0) for r in result),
+        "unsuccessful": sum(int(r.get("unsuccessful") or 0) for r in result),
+        "done": sum(int(r.get("done") or 0) for r in result),
+        "nedopusk": sum(int(r.get("nedopusk") or 0) for r in result),
+        "not_closed": sum(int(r.get("not_closed") or 0) for r in result),
+        "sum": round(sum(float(r.get("sum") or 0) for r in result), 2),
+    }
     return Response(content=json.dumps({"rows": result, "total": total_row}, ensure_ascii=False), media_type="application/json")
 
 
@@ -426,14 +518,27 @@ async def api_fin_report_supplement(
 
     # Номера заданий, которые сейчас будут включены в отчёт (для выгрузки).
     rows = await db_session.execute(
-        text(f"SELECT task_number FROM main_afl WHERE {where}"), params)
+        text(f"SELECT task_number FROM main_afl WHERE (duplicate_of IS NULL OR TRIM(duplicate_of) = '') AND {where}"),
+        params,
+    )
     task_numbers = [r[0] for r in rows.fetchall() if r[0]]
 
     result = await db_session.execute(
-        text(f"UPDATE main_afl SET report = :period WHERE {where}"),
+        text(f"UPDATE main_afl SET report = :period "
+             f"WHERE (duplicate_of IS NULL OR TRIM(duplicate_of) = '') AND {where}"),
         {**params, "period": period_fmt})
     await db_session.commit()
-    return Response(content=json.dumps({"success": True, "updated": result.rowcount, "task_numbers": task_numbers}, ensure_ascii=False), media_type="application/json")
+    added_new = 0
+    if customer.upper() != "ПСК":
+        async with sand_session_factory() as sand_session:
+            new_result = await supplement_period(sand_session, db_session, period_fmt, customer)
+            added_new = int(new_result.get("updated") or 0)
+            task_numbers.extend(new_result.get("task_numbers") or [])
+    return Response(content=json.dumps({
+        "success": True,
+        "updated": int(result.rowcount or 0) + added_new,
+        "task_numbers": task_numbers,
+    }, ensure_ascii=False), media_type="application/json")
 
 
 @get("/fin-report/supplement-sum", guards=[require_auth])
@@ -451,11 +556,21 @@ async def api_fin_report_supplement_sum(request: Request, db_session: AsyncSessi
              "LEFT JOIN carte c ON c.title = main_afl.task_report "
              "LEFT JOIN work_catalog wc ON wc.short = main_afl.task_report "
              "WHERE (report IS NULL OR report = '') AND done_day IS NOT NULL AND done_day <= :period_end "
+             "AND (duplicate_of IS NULL OR TRIM(duplicate_of) = '') "
              "AND reestr_number IS NOT NULL AND reestr_number != '' AND reestr_number != 'Отклонён' "
              "GROUP BY main_afl.customer"),
         {"period_end": period_end})).fetchall()
     cost_by_cust = {r[0]: round(r[1] or 0, 2) for r in rows}
-    return Response(content=json.dumps({"psk": cost_by_cust.get("ПСК", 0), "rle": cost_by_cust.get("РЛЭ", 0)}, ensure_ascii=False), media_type="application/json")
+    new_rows = await _new_source_rows(db_session)
+    candidates = supplement_candidates(new_rows, period.strip())
+    for row in candidates:
+        key = "rks" if row.get("customer_key") == "rks" else "rle"
+        cost_by_cust[key] = cost_by_cust.get(key, 0) + float(row.get("price") or 0)
+    return Response(content=json.dumps({
+        "psk": round(cost_by_cust.get("ПСК", 0), 2),
+        "rle": round(cost_by_cust.get("РЛЭ", 0) + cost_by_cust.get("rle", 0), 2),
+        "rks": round(cost_by_cust.get("rks", 0), 2),
+    }, ensure_ascii=False), media_type="application/json")
 
 
 archive_progress: dict = {}
@@ -490,8 +605,9 @@ async def api_fin_report_archive_progress(archive_id: str) -> Response:
 async def _run_archive(archive_id: str, period_fmt: str):
     try:
         archive_progress[archive_id] = {"status": "moving", "moved": 0, "consumers": 0}
-        async with async_session_factory() as main_session:
+        async with async_session_factory() as main_session, sand_session_factory() as sand_session:
             moved, metering_points = await archive_period_to_story(main_session, period_fmt)
+            moved += await archive_new_sources_to_story(main_session, sand_session, period_fmt)
         archive_progress[archive_id] = {"status": "consumers", "moved": moved, "consumers": 0}
         filled = 0
         try:
@@ -533,16 +649,21 @@ async def api_fin_report_add(
         period_fmt = period.replace("-", " ")
         period_end = _period_end(period)
         result = await db_session.execute(
-            text("UPDATE main_afl SET report = :period WHERE reestr_number IS NOT NULL AND reestr_number != '' AND reestr_number != 'Отклонён' AND (report IS NULL OR report = '') AND done_day IS NOT NULL AND done_day <= :period_end"),
+            text("UPDATE main_afl SET report = :period WHERE (duplicate_of IS NULL OR TRIM(duplicate_of) = '') AND reestr_number IS NOT NULL AND reestr_number != '' AND reestr_number != 'Отклонён' AND (report IS NULL OR report = '') AND done_day IS NOT NULL AND done_day <= :period_end"),
             {"period": period_fmt, "period_end": period_end})
     else:
         period_fmt = await _next_period(db_session)
         result = await db_session.execute(
-            text("UPDATE main_afl SET report = :period WHERE reestr_number IS NOT NULL AND reestr_number != '' AND reestr_number != 'Отклонён' AND (report IS NULL OR report = '')"),
+            text("UPDATE main_afl SET report = :period WHERE (duplicate_of IS NULL OR TRIM(duplicate_of) = '') AND reestr_number IS NOT NULL AND reestr_number != '' AND reestr_number != 'Отклонён' AND (report IS NULL OR report = '')"),
             {"period": period_fmt})
     await db_session.commit()
-
-    return Response(content=json.dumps({"success": True, "updated": result.rowcount, "period": period_fmt}, ensure_ascii=False), media_type="application/json")
+    async with sand_session_factory() as sand_session:
+        new_result = await add_tasks_to_period(sand_session, db_session, period_fmt)
+    return Response(content=json.dumps({
+        "success": True,
+        "updated": int(result.rowcount or 0) + int(new_result.get("updated") or 0),
+        "period": period_fmt,
+    }, ensure_ascii=False), media_type="application/json")
 
 
 @post("/fin-report/rollback", guards=[require_auth])
@@ -562,7 +683,12 @@ async def api_fin_report_rollback(
         text("UPDATE main_afl SET report = NULL WHERE report = :period"),
         {"period": period_fmt})
     await db_session.commit()
-    return Response(content=json.dumps({"success": True, "updated": result.rowcount}, ensure_ascii=False), media_type="application/json")
+    async with sand_session_factory() as sand_session:
+        new_result = await rollback_period(sand_session, db_session, period_fmt)
+    return Response(content=json.dumps({
+        "success": True,
+        "updated": int(result.rowcount or 0) + int(new_result.get("updated") or 0),
+    }, ensure_ascii=False), media_type="application/json")
 
 
 @post("/fin-report/discrepancies", guards=[require_auth])
@@ -606,24 +732,85 @@ async def api_fin_report_discrepancies(
     updated = 0
     not_found = 0
 
-    for tn in unique:
-        before = await db_session.execute(
-            text("SELECT task_report, task_detail, reestr_number, reestr_date, report, norm, extra FROM main_afl WHERE task_number = :tn"),
-            {"tn": tn},
-        )
-        row = before.mappings().first()
-        if row is None:
+    def balance_id(value: str) -> int | None:
+        text_value = value.strip()
+        for prefix in ("balance:", "bal:", "b:"):
+            if text_value.lower().startswith(prefix):
+                text_value = text_value[len(prefix):].strip()
+                break
+        return int(text_value) if text_value.isdigit() else None
+
+    async with sand_session_factory() as sand_session:
+        for tn in unique:
+            before = await db_session.execute(
+                text("SELECT task_report, task_detail, reestr_number, reestr_date, report, norm, extra FROM main_afl WHERE task_number = :tn"),
+                {"tn": tn},
+            )
+            row = before.mappings().first()
+            if row is not None:
+                snapshot[tn] = dict(row)
+                await db_session.execute(
+                    text("UPDATE main_afl SET task_report = NULL, task_detail = 'Разногласия', reestr_number = 'Отклонён', reestr_date = NULL, report = NULL, norm = NULL, extra = NULL WHERE task_number = :tn"),
+                    {"tn": tn},
+                )
+                updated += 1
+                continue
+
+            handled = False
+            for source, table in (("mytrago", "owntask"), ("rks", "rks_task")):
+                latest = (
+                    "(SELECT r2.rowid FROM rks_mobile_reports r2 "
+                    f"WHERE r2.task_number = {table}.task_number "
+                    "ORDER BY r2.submitted_at DESC, r2.rowid DESC LIMIT 1)"
+                )
+                report_row = (await sand_session.execute(text(
+                    f"SELECT id, {table}.report, {table}.reestr_number, {table}.reestr_date, "
+                    f"{table}.status, r.rowid AS report_rowid, r.task_report AS report_task_report "
+                    f"FROM {table} LEFT JOIN rks_mobile_reports r ON r.rowid = {latest} "
+                    f"WHERE {table}.task_number = :tn"), {"tn": tn})).mappings().first()
+                if report_row is None:
+                    continue
+                key = f"task:{source}:{report_row['id']}"
+                snapshot[key] = {
+                    "source": source, "id": report_row["id"],
+                    "report": report_row["report"], "reestr_number": report_row["reestr_number"],
+                    "reestr_date": report_row["reestr_date"], "status": report_row["status"],
+                    "report_rowid": report_row["report_rowid"],
+                    "report_task_report": report_row["report_task_report"],
+                }
+                await sand_session.execute(text(
+                    f"UPDATE {table} SET report = NULL, reestr_number = 'Отклонён', "
+                    "reestr_date = NULL WHERE id = :id"), {"id": report_row["id"]})
+                if report_row["report_rowid"] is not None:
+                    await sand_session.execute(text(
+                        "UPDATE rks_mobile_reports SET task_report = NULL WHERE rowid = :rowid"),
+                        {"rowid": report_row["report_rowid"]})
+                updated += 1
+                handled = True
+                break
+            if handled:
+                continue
+
+            row_id = balance_id(tn)
+            if row_id is not None:
+                bal = (await db_session.execute(text(
+                    "SELECT id, report, reestr_number, reestr_date, status, task_report "
+                    "FROM mobnuis WHERE id = :id"), {"id": row_id})).mappings().first()
+                if bal is not None:
+                    snapshot[f"balances:{bal['id']}"] = {
+                        "source": "balances", "id": bal["id"], "report": bal["report"],
+                        "reestr_number": bal["reestr_number"], "reestr_date": bal["reestr_date"],
+                        "status": bal["status"], "task_report": bal["task_report"],
+                    }
+                    await db_session.execute(text(
+                        "UPDATE mobnuis SET report = NULL, reestr_number = 'Отклонён', "
+                        "reestr_date = NULL, task_report = NULL, status = 'Выполнено' WHERE id = :id"),
+                        {"id": bal["id"]})
+                    updated += 1
+                    continue
+
             not_found += 1
-            continue
-
-        # Снимок «до» — для возможности отката.
-        snapshot[tn] = dict(row)
-
-        await db_session.execute(
-            text("UPDATE main_afl SET task_report = NULL, task_detail = 'Разногласия', reestr_number = 'Отклонён', reestr_date = NULL, report = NULL, norm = NULL, extra = NULL WHERE task_number = :tn"),
-            {"tn": tn},
-        )
-        updated += 1
+        await sand_session.commit()
 
     if snapshot:
         await db_session.execute(
@@ -668,25 +855,58 @@ async def api_fin_report_discrepancies_rollback(
 
     snapshot = json.loads(row["payload"])
     restored = 0
-    for tn, prev in snapshot.items():
-        await db_session.execute(
-            text(
-                "UPDATE main_afl SET task_report = :task_report, task_detail = :task_detail, "
-                "reestr_number = :reestr_number, reestr_date = :reestr_date, report = :report, "
-                "norm = :norm, extra = :extra WHERE task_number = :tn"
-            ),
-            {
-                "tn": tn,
-                "task_report": prev.get("task_report"),
-                "task_detail": prev.get("task_detail"),
-                "reestr_number": prev.get("reestr_number"),
-                "reestr_date": prev.get("reestr_date"),
-                "report": prev.get("report"),
-                "norm": prev.get("norm"),
-                "extra": prev.get("extra"),
-            },
-        )
-        restored += 1
+    async with sand_session_factory() as sand_session:
+        for tn, prev in snapshot.items():
+            source = prev.get("source")
+            if source in ("mytrago", "rks"):
+                table = "owntask" if source == "mytrago" else "rks_task"
+                await sand_session.execute(
+                    text(
+                        f"UPDATE {table} SET report = :report, reestr_number = :reestr_number, "
+                        "reestr_date = :reestr_date WHERE id = :id"
+                    ),
+                    {"id": prev.get("id"), "report": prev.get("report"),
+                     "reestr_number": prev.get("reestr_number"),
+                     "reestr_date": prev.get("reestr_date")},
+                )
+                if prev.get("report_rowid") is not None:
+                    await sand_session.execute(
+                        text("UPDATE rks_mobile_reports SET task_report = :task_report WHERE rowid = :rowid"),
+                        {"task_report": prev.get("report_task_report"),
+                         "rowid": prev.get("report_rowid")},
+                    )
+            elif source == "balances":
+                await db_session.execute(
+                    text(
+                        "UPDATE mobnuis SET report = :report, reestr_number = :reestr_number, "
+                        "reestr_date = :reestr_date, status = :status, task_report = :task_report "
+                        "WHERE id = :id"
+                    ),
+                    {"id": prev.get("id"), "report": prev.get("report"),
+                     "reestr_number": prev.get("reestr_number"),
+                     "reestr_date": prev.get("reestr_date"),
+                     "status": prev.get("status"), "task_report": prev.get("task_report")},
+                )
+            else:
+                await db_session.execute(
+                    text(
+                        "UPDATE main_afl SET task_report = :task_report, task_detail = :task_detail, "
+                        "reestr_number = :reestr_number, reestr_date = :reestr_date, report = :report, "
+                        "norm = :norm, extra = :extra WHERE task_number = :tn"
+                    ),
+                    {
+                        "tn": tn,
+                        "task_report": prev.get("task_report"),
+                        "task_detail": prev.get("task_detail"),
+                        "reestr_number": prev.get("reestr_number"),
+                        "reestr_date": prev.get("reestr_date"),
+                        "report": prev.get("report"),
+                        "norm": prev.get("norm"),
+                        "extra": prev.get("extra"),
+                    },
+                )
+            restored += 1
+        await sand_session.commit()
 
     await db_session.execute(text("DELETE FROM discrepancies_log WHERE id = :id"), {"id": row["id"]})
     await db_session.commit()
@@ -830,7 +1050,8 @@ async def api_fin_report_alkor_download(
         return Response(content=json.dumps({"error": "Выберите период"}, ensure_ascii=False),
                         media_type="application/json", status_code=400)
     try:
-        result = await download_alkor_period(db_session, period)
+        async with sand_session_factory() as sand_session:
+            result = await download_alkor_period(sand_session, db_session, period)
     except ValueError as exc:
         return Response(content=json.dumps({"error": str(exc)}, ensure_ascii=False),
                         media_type="application/json", status_code=400)

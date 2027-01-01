@@ -199,7 +199,8 @@ async def fetch_mytrago_rows(sand_session, db_session) -> list[dict[str, Any]]:
         "LEFT JOIN rks_mobile_reports r ON r.rowid = ("
         "SELECT r2.rowid FROM rks_mobile_reports r2 WHERE r2.task_number = o.task_number "
         "ORDER BY r2.submitted_at DESC, r2.rowid DESC LIMIT 1) "
-        "WHERE o.status IN ('Выполнено', 'Отправлено') ORDER BY o.id"))).mappings().all()
+        "WHERE o.status IN ('Выполнено', 'Отправлено') "
+        "AND COALESCE(TRIM(o.duplicate_of), '') = '' ORDER BY o.id"))).mappings().all()
 
     rks_rows = (await sand_session.execute(text(
         "SELECT t.id, t.task_number, t.status, t.customer, c.department, t.assignee, "
@@ -215,14 +216,15 @@ async def fetch_mytrago_rows(sand_session, db_session) -> list[dict[str, Any]]:
         "LEFT JOIN rks_mobile_reports r ON r.rowid = ("
         "SELECT r2.rowid FROM rks_mobile_reports r2 WHERE r2.task_number = t.task_number "
         "ORDER BY r2.submitted_at DESC, r2.rowid DESC LIMIT 1) "
-        "WHERE t.status IN ('Выполнено', 'Отправлено') ORDER BY t.id"))).mappings().all()
+        "WHERE t.status IN ('Выполнено', 'Отправлено') "
+        "AND COALESCE(TRIM(t.duplicate_of), '') = '' ORDER BY t.id"))).mappings().all()
 
     await ensure_balances_schema(db_session)
     balances_rows = (await db_session.execute(text(
         "SELECT id, eo_number, executor, department, locale, task_report, act_date, "
         "report, reestr_number, reestr_date, status, work_type, phase, "
         "region, district, address, grid "
-        "FROM mobnuis ORDER BY id"
+        "FROM mobnuis WHERE COALESCE(TRIM(duplicate_of), '') = '' ORDER BY id"
     ))).mappings().all()
 
     out: list[dict[str, Any]] = []
@@ -410,6 +412,8 @@ def _allowed_sources(customer: str) -> set[str]:
         return {"rks"}
     if value == "РЛЭ":
         return {"mytrago", "balances"}
+    if value == "ПСК":
+        return set()
     return {"mytrago", "rks", "balances"}
 
 

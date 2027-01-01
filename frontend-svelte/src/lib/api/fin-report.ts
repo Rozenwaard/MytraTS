@@ -17,6 +17,7 @@ export interface FinReportData {
 	total_cost: number;
 	cost_psk: number;
 	cost_rle: number;
+	cost_rks: number;
 }
 
 export async function fetchFinReport(period: string): Promise<FinReportData> {
@@ -71,8 +72,12 @@ export async function supplementReport(
 	});
 }
 
-export async function fetchSupplementSum(period: string): Promise<{ psk: number; rle: number }> {
-	return api<{ psk: number; rle: number }>(`/api/fin-report/supplement-sum?period=${encodeURIComponent(period)}`);
+export async function fetchSupplementSum(
+	period: string
+): Promise<{ psk: number; rle: number; rks: number }> {
+	return api<{ psk: number; rle: number; rks: number }>(
+		`/api/fin-report/supplement-sum?period=${encodeURIComponent(period)}`
+	);
 }
 
 export interface ArchiveProgress {

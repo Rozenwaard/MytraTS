@@ -847,9 +847,13 @@ async def api_own_reestr(request: Request, db_session: AsyncSession,
         params = {f"t{i}": tn for i, tn in enumerate(allowed)}
         await _ensure_own_assignees(sand_session)
         rows = (await sand_session.execute(text(
-            f"SELECT task_number, department, work_type, grid, assignee, reestr_number, status FROM owntask "
-            f"WHERE task_number IN ({names})"), params)).mappings().all()
-        eligible = [r for r in rows if r["status"] == 'Выполнено' and not r["reestr_number"]]
+            f"SELECT task_number, department, work_type, grid, assignee, reestr_number, status, duplicate_of "
+            f"FROM owntask WHERE task_number IN ({names})"), params)).mappings().all()
+        eligible = [
+            r for r in rows
+            if r["status"] == 'Выполнено' and not r["reestr_number"]
+            and not (r["duplicate_of"] or "").strip()
+        ]
         skipped = len(rows) - len(eligible)
         assignee_rows = (await sand_session.execute(text(
             f"SELECT task_number, assignee FROM owntask_assignees WHERE task_number IN ({names}) "

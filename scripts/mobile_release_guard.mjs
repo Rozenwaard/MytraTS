@@ -53,6 +53,8 @@ const finReportMytragoRouter = read('routers/fin_report_mytrago.py');
 const finReportOldRouter = read('routers/fin_report.py');
 const finReportMytragoComponent = read('frontend-svelte/src/lib/components/owntask/fin-report.svelte');
 const finReportOldPage = read('frontend-svelte/src/routes/(app)/reports/+page.svelte');
+const archiveService = read('services/archive.py');
+const reportDuplicatesMigration = read('scripts/migrate_report_duplicates.py');
 const mytragoPage = read('frontend-svelte/src/routes/(app)/mytrago/+page.svelte');
 
 check(
@@ -437,27 +439,34 @@ check(
 	'все отчёты и старые данные должны нормализоваться в work_catalog.short'
 );
 check(
-	'MytraGo: вкладка Финотчёт (MytraGo + РКС + Балансы) с периодами и действиями',
-	mytragoPage.includes('MytragoFinReport') &&
-		finReportMytragoComponent.includes('Сформировать отчёт') &&
-		finReportMytragoComponent.includes('Разногласия') &&
-		finReportMytragoComponent.includes('Откатить отчёт') &&
-		finReportMytragoRouter.includes('/fin-report/mytrago') &&
-		finReportMytragoRouter.includes('/fin-report/mytrago/download') &&
+	'Отчёты: единый Финотчёт (Алькор + MytraGo + РКС + Балансы)',
+	finReportOldPage.includes('downloadFinReportAlkor') &&
+		finReportOldPage.includes('Дополнить РКС') &&
+		finReportOldPage.includes('data.cost_rks') &&
+		finReportOldPage.includes('{#each cards as c') &&
+		finReportOldRouter.includes('build_mytrago_fin') &&
+		finReportOldRouter.includes('fetch_mytrago_rows') &&
+		finReportOldRouter.includes('archive_new_sources_to_story') &&
 		finReportMytrago.includes("status IN ('Выполнено', 'Отправлено')") &&
 		finReportMytrago.includes('FROM rks_task t') &&
 		finReportMytrago.includes('FROM mobnuis') &&
-		finReportMytrago.includes('UPDATE rks_task SET report') &&
-		finReportMytrago.includes('r.get("status") == "Отправлено"') &&
 		finReportMytrago.includes('build_alkor_format_xlsx') &&
 		finReportMytrago.includes('"Источник", "Номер ЭО"') &&
-		finReportMytragoComponent.includes('downloadMytragoReport') &&
-		finReportMytragoComponent.includes('Скачать отчёт') &&
 		finReportAlkor.includes('download_alkor_period') &&
 		finReportOldRouter.includes('/fin-report/alkor/download') &&
-		finReportOldPage.includes('downloadFinReportAlkor') &&
-		finReportOldPage.includes('Скачать отчёт'),
-	'MytraGo-финотчёт должен объединять owntask + РКС + Балансы (с реестром), скачивать xlsx Алькора без архива'
+		!mytragoPage.includes('MytragoFinReport') &&
+		archiveService.includes('archive_new_sources_to_story'),
+	'финотчёт должен быть один, включать все четыре источника и уметь архивировать их'
+);
+check(
+	'Дубли отчёта: маркер, очистка реестра/отчёта и запрет повторного включения',
+	reportDuplicatesMigration.includes('Дубль отчёта, оригинал') &&
+		reportDuplicatesMigration.includes("task_report = 'Дубль отчёта'") &&
+		reportDuplicatesMigration.includes("report = NULL") &&
+		finReportMytrago.includes('duplicate_of') &&
+		balancesService.includes('duplicate_of') &&
+		rksUploadsService.includes('duplicate_of'),
+	'дубли должны помечаться и исключаться из новых реестров/отчётов'
 );
 check(
 	'РКС: тэги, фильтр и автотэги МПИ/Неопрос',

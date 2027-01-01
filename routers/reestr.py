@@ -44,13 +44,16 @@ async def api_reestr(
         chunk = task_numbers[i:i + _IN_CHUNK]
         names, bind_params = build_in_clause("tn", chunk)
         result = await db_session.execute(
-            text(f"SELECT task_number, task_report, executor_organization, customer, grid, reestr_number, errors, region, municipal_district, "
+            text(f"SELECT task_number, task_report, executor_organization, customer, grid, reestr_number, errors, region, municipal_district, duplicate_of, "
                  f"(SELECT locale FROM users WHERE users.executor_name = main_afl.executor LIMIT 1) as locale "
                  f"FROM main_afl WHERE task_number IN ({names}){scope_where}"),
             {**bind_params, **scope_params})
         all_rows.extend([dict(row._mapping) for row in result])
 
-    blocked_set = {r["task_number"] for r in all_rows if is_stop_blocked(r)}
+    blocked_set = {
+        r["task_number"] for r in all_rows
+        if is_stop_blocked(r) or (r.get("duplicate_of") or "").strip()
+    }
     rows = [r for r in all_rows if r["task_number"] not in blocked_set]
     blocked = sorted(blocked_set)
 

@@ -99,7 +99,7 @@ async def ensure_rks_upload_schema(sand_session) -> None:
         await sand_session.execute(text("ALTER TABLE rks_task ADD COLUMN upload_id INTEGER"))
     if "task_text" not in task_cols:
         await sand_session.execute(text("ALTER TABLE rks_task ADD COLUMN task_text TEXT"))
-    for col in ("customer", "grid", "tag", "planned_at", "report"):
+    for col in ("customer", "grid", "tag", "planned_at", "report", "duplicate_of"):
         if task_cols and col not in task_cols:
             await sand_session.execute(text(f"ALTER TABLE rks_task ADD COLUMN {col} TEXT"))
     point_cols = {r[1] for r in (await sand_session.execute(text(

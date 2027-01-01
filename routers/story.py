@@ -14,7 +14,7 @@ from deps import get_current_user, require_auth
 from sql import build_in_clause
 
 STORY_DISPLAY_COLUMNS = [
-    "task_number", "task_type", "work_type_in_task", "created_at",
+    "task_number", "task_source", "task_type", "work_type_in_task", "created_at",
     "address", "municipal_district", "house_type", "personal_account",
     "subscriber_name", "meter_installation_place", "meter_status",
     "violations", "comment", "executor", "executor_organization",
@@ -28,7 +28,7 @@ async def api_story_afl(
     request: Request, db_session: AsyncSession,
     page: int = 1, per_page: int = 50, search: str = "",
     period_month: str = "", period_year: str = "", customer: str = "",
-    task_report: str = "", task_type: str = "", grid: str = "",
+    task_report: str = "", task_type: str = "", task_source: str = "", grid: str = "",
     house_type: str = "", municipal_district: str = "",
     meter_installation_place: str = "", executor_organization: str = "",
     executor: str = "", report: str = "", task_detail: str = "",
@@ -61,7 +61,7 @@ async def api_story_afl(
         clauses.append("done_day LIKE :period")
         params["period"] = f"{period_year}-{period_month.zfill(2)}%"
 
-    for field in ["customer", "task_report", "task_type", "grid", "house_type",
+    for field in ["customer", "task_report", "task_type", "task_source", "grid", "house_type",
                    "municipal_district", "meter_installation_place",
                    "executor_organization", "executor", "report", "task_detail"]:
         val = locals().get(field, "")
@@ -85,7 +85,7 @@ async def api_story_afl(
 
         filter_counts: dict = {}
         base_params = {k: v for k, v in params.items() if k not in ("limit", "offset")}
-        filter_fields = ["customer", "task_report", "task_type", "grid", "house_type",
+        filter_fields = ["customer", "task_report", "task_type", "task_source", "grid", "house_type",
                          "municipal_district", "meter_installation_place",
                          "executor_organization", "executor", "report", "task_detail"]
         base_where = " AND ".join(clauses)

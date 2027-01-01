@@ -112,7 +112,7 @@
 	const depts = $derived(deptsResult.current.data);
 	const deptsLoading = $derived(deptsResult.current.isPending);
 
-	const supplementSumQuery = createQuery<{ psk: number; rle: number }>(
+	const supplementSumQuery = createQuery<{ psk: number; rle: number; rks: number }>(
 		toStore(() => ({
 			queryKey: ['fin-report-supplement-sum', period],
 			queryFn: () => fetchSupplementSum(period),
@@ -120,7 +120,7 @@
 		}))
 	);
 	const supplementSumResult = fromStore(supplementSumQuery);
-	const supplementSum = $derived(supplementSumResult.current.data ?? { psk: 0, rle: 0 });
+	const supplementSum = $derived(supplementSumResult.current.data ?? { psk: 0, rle: 0, rks: 0 });
 
 	let archiving = $state(false);
 	let archiveProgress = $state<ArchiveProgress | null>(null);
@@ -394,7 +394,11 @@
 	function handleSupplement(customer: string) {
 		if (!period) return;
 		supplementCustomer = customer;
-		supplementAmount = customer === 'ПСК' ? (supplementSum?.psk ?? 0) : (supplementSum?.rle ?? 0);
+		supplementAmount = customer === 'ПСК'
+			? (supplementSum?.psk ?? 0)
+			: customer === 'РКС'
+				? (supplementSum?.rks ?? 0)
+				: (supplementSum?.rle ?? 0);
 		confirmSupplement = true;
 	}
 
@@ -476,6 +480,9 @@
 					<Button size="sm" onclick={() => handleSupplement('РЛЭ')} disabled={supplementing}>
 						{supplementing ? 'Дополняем…' : `Дополнить РЛЭ · ${fmtMoney(supplementSum.rle)}`}
 					</Button>
+					<Button size="sm" onclick={() => handleSupplement('РКС')} disabled={supplementing}>
+						{supplementing ? 'Дополняем…' : `Дополнить РКС · ${fmtMoney(supplementSum.rks)}`}
+					</Button>
 
 					<Button size="sm" class="bg-destructive text-destructive-foreground hover:bg-destructive/80" onclick={openDiscrepancies} disabled={uploading}>
 						{uploading ? 'Обрабатываем…' : 'Разногласия'}
@@ -530,6 +537,15 @@
 
 			<div class="flex gap-6">
 				<div class="min-w-0 flex-1">
+					<div class="mb-3 flex flex-wrap items-start gap-3">
+						{#if loading || !data}
+							{#each Array(4) as _}<Skeleton class="h-28 w-44" />{/each}
+						{:else}
+							{#each cards as c (c.key)}
+								{@render FinCard(c, data.cards[c.key])}
+							{/each}
+						{/if}
+					</div>
 					{#if isOld || isPrevious || isCurrent}
 						<div class="rounded-md border bg-card">
 							<Table containerClass="overflow-auto">
@@ -646,6 +662,10 @@
 						<div class="flex justify-between text-muted-foreground">
 							<span>РЛЭ</span>
 							<span class="tabular-nums">{data ? fmtMoney(data.cost_rle) : fmtMoney(0)}</span>
+						</div>
+						<div class="flex justify-between text-muted-foreground">
+							<span>РКС</span>
+							<span class="tabular-nums">{data ? fmtMoney(data.cost_rks) : fmtMoney(0)}</span>
 						</div>
 					</div>
 				</div>

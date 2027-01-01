@@ -2,6 +2,7 @@ import { api } from './client';
 
 export interface StoryAflRow {
 	task_number: string | null;
+	task_source: string | null;
 	task_type: string | null;
 	work_type_in_task: string | null;
 	created_at: string | null;
@@ -50,6 +51,7 @@ export interface StoryAflParams {
 	customer?: string;
 	task_report?: string;
 	task_type?: string;
+	task_source?: string;
 	grid?: string;
 	house_type?: string;
 	municipal_district?: string;
@@ -70,6 +72,7 @@ export function buildStoryAflQuery(params: StoryAflParams): string {
 	if (params.customer) q.set('customer', params.customer);
 	if (params.task_report) q.set('task_report', params.task_report);
 	if (params.task_type) q.set('task_type', params.task_type);
+	if (params.task_source) q.set('task_source', params.task_source);
 	if (params.grid) q.set('grid', params.grid);
 	if (params.house_type) q.set('house_type', params.house_type);
 	if (params.municipal_district) q.set('municipal_district', params.municipal_district);

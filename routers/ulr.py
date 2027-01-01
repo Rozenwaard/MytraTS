@@ -345,10 +345,14 @@ async def api_ulr_reestr(
     params = {f"tn{i}": tn for i, tn in enumerate(task_numbers)}
     result = await sand_session.execute(text(
         f"SELECT task_number, customer, task_organization, task_report, executor_organization, "
-        f"executor, reestr_number, status FROM main_afl WHERE task_number IN ({names})"), params)
+        f"executor, reestr_number, status, duplicate_of FROM main_afl WHERE task_number IN ({names})"), params)
     rows = [dict(r._mapping) for r in result]
 
-    eligible = [r for r in rows if r.get("status") == STATUS_DONE and not r.get("reestr_number")]
+    eligible = [
+        r for r in rows
+        if r.get("status") == STATUS_DONE and not r.get("reestr_number")
+        and not (r.get("duplicate_of") or "").strip()
+    ]
     skipped = len(rows) - len(eligible)
 
     groups: dict = {}

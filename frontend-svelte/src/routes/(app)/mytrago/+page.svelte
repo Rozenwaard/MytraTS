@@ -13,12 +13,10 @@
 	import OwnExecution from '$lib/components/owntask/execution.svelte';
 	import RegistryList from '$lib/components/registry-list.svelte';
 	import InboundLoad from '$lib/components/owntask/inbound-load.svelte';
-	import MytragoFinReport from '$lib/components/owntask/fin-report.svelte';
 	import { auth } from '$lib/store/auth.svelte';
 
-	let tab = $state<'tasks' | 'reestrs' | 'loading' | 'app' | 'fin'>('tasks');
+	let tab = $state<'tasks' | 'reestrs' | 'loading' | 'app'>('tasks');
 	const canLoad = $derived(auth.user?.role === 'администратор' || auth.user?.role === 'специалист');
-	const canFin = $derived(auth.user?.role === 'администратор');
 
 	const query = createQuery<{ workers: MytragoWorker[] }>(
 		toStore(() => ({
@@ -217,15 +215,6 @@
 		>
 			Приложение
 		</button>
-		{#if canFin}
-			<button
-				type="button"
-				class={`border-b-2 px-4 py-2 text-sm font-medium ${tab === 'fin' ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
-				onclick={() => (tab = 'fin')}
-			>
-				Финотчёт
-			</button>
-		{/if}
 	</div>
 
 	{#if tab === 'tasks'}
@@ -238,10 +227,6 @@
 		</div>
 	{:else if tab === 'loading'}
 		<InboundLoad />
-	{:else if tab === 'fin'}
-		<div class="min-h-0 flex-1 overflow-hidden">
-			<MytragoFinReport />
-		</div>
 	{:else}
 <div class="h-full overflow-auto p-4">
 	<div class="mx-auto max-w-6xl space-y-4">

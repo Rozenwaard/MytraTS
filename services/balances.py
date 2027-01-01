@@ -40,6 +40,7 @@ _MOBNUIS_COLUMNS = (
     ("reestr_number", "TEXT"),
     ("reestr_date", "TEXT"),
     ("loaded_at", "TEXT"),
+    ("duplicate_of", "TEXT"),
 )
 
 
@@ -443,6 +444,8 @@ async def ensure_balances_schema(session) -> None:
         await session.execute(text("ALTER TABLE mobnuis ADD COLUMN meter_number TEXT"))
     if "status" not in cols:
         await session.execute(text("ALTER TABLE mobnuis ADD COLUMN status TEXT"))
+    if "duplicate_of" not in cols:
+        await session.execute(text("ALTER TABLE mobnuis ADD COLUMN duplicate_of TEXT"))
     # Старая таблица имела UNIQUE(eo_number, act_date). Для двух ПУ это
     # неверно — пересобираем таблицу с сохранением строк.
     indexes = (await session.execute(text("PRAGMA index_list('mobnuis')"))).all()
@@ -509,7 +512,7 @@ async def merge_balances(session, rows: list[dict], now: datetime) -> dict:
         if row.get("source_row") is not None
     }
     existing = (await session.execute(text(
-        "SELECT id, source_row, report, co_executors FROM mobnuis"))).mappings().all()
+        "SELECT id, source_row, report, co_executors, duplicate_of FROM mobnuis"))).mappings().all()
     existing_by_source: dict[int, list[dict]] = defaultdict(list)
     reported_kept = 0
     for item in existing:
@@ -533,9 +536,12 @@ async def merge_balances(session, rows: list[dict], now: datetime) -> dict:
         unreported = [item for item in candidates if not (item["report"] or "").strip()]
         if unreported:
             target = unreported[0]
-            params = {field: row.get(field) for field in update_fields}
+            fields = list(update_fields)
+            if (target.get("duplicate_of") or "").strip():
+                fields = [f for f in fields if f != "task_report"]
+            params = {field: row.get(field) for field in fields}
             params["loaded_at"] = loaded_at
-            sets = [f"{field} = :{field}" for field in update_fields]
+            sets = [f"{field} = :{field}" for field in fields]
             if not (target["co_executors"] or "").strip() and row.get("co_executors"):
                 sets.append("co_executors = :co_executors")
                 params["co_executors"] = row["co_executors"]

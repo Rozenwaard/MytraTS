@@ -29,6 +29,7 @@
 
 	const ARCHIVE_COLUMNS: { key: keyof StoryAflRow; header: string }[] = [
 		{ key: 'task_number', header: 'Номер задания' },
+		{ key: 'task_source', header: 'Источник' },
 		{ key: 'created_at', header: 'Создано' },
 		{ key: 'customer', header: 'Заказчик' },
 		{ key: 'task_report', header: 'Вид работ' },
@@ -51,6 +52,7 @@
 		{ key: 'customer', label: 'Заказчик' },
 		{ key: 'task_report', label: 'Вид работ' },
 		{ key: 'task_type', label: 'Вид задания' },
+		{ key: 'task_source', label: 'Источник' },
 		{ key: 'grid', label: 'Сеть' },
 		{ key: 'house_type', label: 'Тип дома' },
 		{ key: 'municipal_district', label: 'Район' },
@@ -83,6 +85,7 @@
 					customer: filters.customer || undefined,
 					task_report: filters.task_report || undefined,
 					task_type: filters.task_type || undefined,
+					task_source: filters.task_source || undefined,
 					grid: filters.grid || undefined,
 					house_type: filters.house_type || undefined,
 					municipal_district: filters.municipal_district || undefined,

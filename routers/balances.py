@@ -225,11 +225,12 @@ async def api_balances_create_reestr(
         names = ", ".join(f":id{i}" for i in range(len(ids)))
         params = {f"id{i}": value for i, value in enumerate(ids)}
         rows = (await session.execute(text(
-            f"SELECT id, department, locale, grid, task_report, reestr_number, co_executors "
+            f"SELECT id, department, locale, grid, task_report, reestr_number, co_executors, duplicate_of "
             f"FROM mobnuis WHERE id IN ({names})"), params)).mappings().all()
         eligible = [
             r for r in rows
-            if not r["reestr_number"]
+            if not (r["duplicate_of"] or "").strip()
+            and not r["reestr_number"]
             and not (
                 r["task_report"] in COEXECUTOR_REQUIRED_WORKS
                 and not (r["co_executors"] or "").strip()
