@@ -409,6 +409,17 @@ check(
 	'списки Балансов должны включать всех линейных работников (включая role=NULL), сохраняя фильтры видимости'
 );
 check(
+	'РКС: тэги, фильтр и автотэги МПИ/Неопрос',
+	rksUploadsService.includes('def _auto_tags') &&
+		rksUploadsService.includes('МПИ') &&
+		rksUploadsService.includes('Неопрос') &&
+		rksRouter.includes('"tag": ", ".join(row_tags)') &&
+		rksExecution.includes('tagFilter') &&
+		rksExecution.includes('Все теги') &&
+		rksExecution.includes("{ key: 'tag', label: 'Тэг' }"),
+	'тэги должны быть в раскрытии/тулбаре, а МПИ/Неопрос — ставиться автоматически при загрузке'
+);
+check(
 	'РКС ФЛ: повтор по ЭО обновляет активное задание и ПУ, 30-дневный повтор — в отчёт',
 	rksUploadsService.includes('FL_REPEAT_WINDOW_DAYS') &&
 		rksUploadsService.includes('Для ФЛ надёжный маркер') &&

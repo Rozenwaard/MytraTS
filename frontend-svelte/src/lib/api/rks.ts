@@ -492,6 +492,21 @@ export async function fetchRksTags(): Promise<string[]> {
 	return body.tags ?? [];
 }
 
+export async function addRksTag(tag: string): Promise<string> {
+	const res = await fetch('/api/owntask/tags', {
+		method: 'POST',
+		credentials: 'include',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ tag })
+	});
+	if (!res.ok) {
+		const body = (await res.json().catch(() => ({}))) as { error?: string };
+		throw new Error(body.error ?? 'Ошибка добавления тега');
+	}
+	const body = (await res.json()) as { tag: string };
+	return body.tag;
+}
+
 export async function changeRksTaskReport(taskNumber: string, taskReport: string): Promise<{ success: boolean }> {
 	const res = await fetch('/api/rks/task-report', {
 		method: 'PATCH',

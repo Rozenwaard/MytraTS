@@ -152,6 +152,39 @@ def _address_key(value: Any) -> str:
     return " ".join(part for part in s.split() if part not in _ADDRESS_TYPE_WORDS)
 
 
+def _tag_list(raw: Any) -> list[str]:
+    if not raw:
+        return []
+    if isinstance(raw, list):
+        return [str(tag).strip() for tag in raw if str(tag).strip()]
+    try:
+        parsed = json.loads(raw)
+        if isinstance(parsed, list):
+            return [str(tag).strip() for tag in parsed if str(tag).strip()]
+        return [str(parsed).strip()] if str(parsed).strip() else []
+    except Exception:
+        return [tag.strip() for tag in str(raw).split(",") if tag.strip()]
+
+
+def _merge_tags(raw: Any, extra: list[str]) -> str | None:
+    tags: list[str] = []
+    for tag in _tag_list(raw) + list(extra or []):
+        if tag and tag not in tags:
+            tags.append(tag)
+    return json.dumps(tags, ensure_ascii=False) if tags else None
+
+
+def _auto_tags(*texts: Any) -> list[str]:
+    """Автотэги ФЛ по тексту колонки «Задание»."""
+    text = " ".join(str(value or "") for value in texts).replace("ё", "е").lower()
+    tags: list[str] = []
+    if re.search(r"(?<![0-9a-zа-я])мпи(?![0-9a-zа-я])", text):
+        tags.append("МПИ")
+    if re.search(r"нет\s+дистанционной\s+передачи\s+показаний", text):
+        tags.append("Неопрос")
+    return tags
+
+
 def _header_index(header: list[Any], name: str) -> int | None:
     target = _norm_header(name)
     for i, value in enumerate(header):
@@ -410,7 +443,7 @@ async def import_rks_upload(
         # Активный дубль: договор + нормализованный адрес + вид работ + ПУ.
         # Один договор/адрес может содержать несколько ПУ — их нельзя схлопывать.
         active_rows = (await sand_session.execute(text(
-            "SELECT t.id, t.task_number, t.point_id, t.status, t.upload_id, p.address, "
+            "SELECT t.id, t.task_number, t.point_id, t.status, t.upload_id, t.tag, p.address, "
             "p.meter_serial, p.meter_model "
             "FROM rks_task t JOIN rks_consumer_point p ON p.id = t.point_id "
             "WHERE p.consumer_id = :cid AND COALESCE(t.work_type, '') = :wt "
@@ -419,6 +452,7 @@ async def import_rks_upload(
             "WHEN 'Назначено' THEN 2 ELSE 3 END, t.id"),
             {"cid": consumer_id, "wt": raw["work_type"], "done": STATUS_DONE, "sent": STATUS_SENT}
         )).mappings().all()
+        auto_tags = _auto_tags(raw.get("task_text"), raw.get("work_type_raw"))
         raw_pu_key = _pu_key(raw.get("meter_serial"), raw.get("meter_model"))
         target = next(
             (
@@ -490,12 +524,13 @@ async def import_rks_upload(
             await sand_session.execute(text(
                 "UPDATE rks_task SET upload_id = :upload_id, letter_number = :letter_number, "
                 "customer = :customer, task_text = :task_text, work_type_raw = :work_type_raw, "
-                "task_type = :task_type, source_file = :source_file, source_row = :source_row "
-                "WHERE id = :id"),
+                "task_type = :task_type, source_file = :source_file, source_row = :source_row, "
+                "tag = :tag WHERE id = :id"),
                 {"upload_id": upload_id, "letter_number": letter_number,
                  "customer": DEFAULT_CUSTOMER, "task_text": raw["task_text"],
                  "work_type_raw": raw["work_type_raw"], "task_type": "Внеплановый",
-                 "source_file": filename, "source_row": raw["source_row"], "id": target["id"]})
+                 "source_file": filename, "source_row": raw["source_row"],
+                 "tag": _merge_tags(target.get("tag"), auto_tags), "id": target["id"]})
             if old_upload_id and old_upload_id != upload_id:
                 await sand_session.execute(text(
                     "DELETE FROM rks_upload WHERE id = :old AND "
@@ -541,16 +576,17 @@ async def import_rks_upload(
         await sand_session.execute(text(
             "INSERT INTO rks_task (point_id, task_number, month, work_type, work_type_raw, note, "
             "letter_number, work_date, match_source, status, task_type, due_date, customer, grid, "
-            "created_at, source_file, source_row, upload_id, task_text) "
+            "created_at, source_file, source_row, upload_id, task_text, tag) "
             "VALUES (:point_id, :task_number, NULL, :work_type, :work_type_raw, NULL, :letter_number, NULL, "
             "NULL, :status, :task_type, :due_date, :customer, :grid, :created_at, "
-            ":source_file, :source_row, :upload_id, :task_text)"),
+            ":source_file, :source_row, :upload_id, :task_text, :tag)"),
             {"point_id": point_id, "task_number": f"{seq}-{year_suffix}",
              "work_type": raw["work_type"], "work_type_raw": raw["work_type_raw"],
              "letter_number": letter_number, "status": "Создано", "task_type": "Внеплановый",
              "due_date": due_date, "customer": DEFAULT_CUSTOMER, "grid": raw.get("grid"),
              "created_at": created_at, "source_file": filename, "source_row": raw["source_row"],
-             "upload_id": upload_id, "task_text": raw["task_text"]})
+             "upload_id": upload_id, "task_text": raw["task_text"],
+             "tag": _merge_tags(None, auto_tags)})
         imported += 1
 
     await sand_session.execute(text(

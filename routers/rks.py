@@ -289,6 +289,7 @@ async def api_rks_execution(request: Request, db_session: AsyncSession) -> Respo
                 elif executor_list:
                     executor_list = executor_list[:1]
                 executor = executor_list[0] if executor_list else r["assignee"]
+            row_tags = _parse_task_tags(r["tag"] if "tag" in r else None)
             rows.append({
                 "task_number": r["task_number"], "task_source": "rks", "task_type": r["task_type"],
                 "work_type_in_task": r["work_type"], "created_at": r["created_at"],
@@ -318,7 +319,8 @@ async def api_rks_execution(request: Request, db_session: AsyncSession) -> Respo
                 "norm": None if user.effective_role == RKS_EXTERNAL_ROLE else r["last_norm"],
                 "mpi": r["last_mpi"],
                 "nedopusk_count": r["nedopusk_count"] or 0,
-                "tags": _parse_task_tags(r["tag"] if "tag" in r else None),
+                "tag": ", ".join(row_tags) if row_tags else None,
+                "tags": row_tags,
                 "work_type_options": work_type_options,
                 "executor_options": executor_options,
                 "co_executor_required": False,

@@ -4,7 +4,7 @@
 	import { queryClient } from '$lib/query';
 	import { latestPhotosByCaption } from '$lib/photo-gallery';
 	import { loadFilterState, saveFilterState } from '$lib/filter-persistence';
-	import { fetchRksExecution, updateRksExecution, bulkAssign, createRksReestr, resetRksReestr, rollbackRksTask, deleteRksTask, tagRksTasks, recallRksTasks, fetchRksTags, changeRksTaskReport, fetchRksOptions, fetchObjectPoints, addPoint, removeControl, assignmentLabel, fetchRksTaskReport, fetchRksTaskPhotos, rksExportUrl, rksReadingsUrl, rksReadingsUlUrl, fetchRksTimeSlots, setRksTime, fetchRksExecutorShortlist, saveRksExecutorShortlist, type RksTask, type RksOptions, type ObjectPoint, type RksTaskReport, type RksTaskPhoto, type RksTimeSlot } from '$lib/api/rks';
+	import { fetchRksExecution, updateRksExecution, bulkAssign, createRksReestr, resetRksReestr, rollbackRksTask, deleteRksTask, tagRksTasks, recallRksTasks, fetchRksTags, addRksTag, changeRksTaskReport, fetchRksOptions, fetchObjectPoints, addPoint, removeControl, assignmentLabel, fetchRksTaskReport, fetchRksTaskPhotos, rksExportUrl, rksReadingsUrl, rksReadingsUlUrl, fetchRksTimeSlots, setRksTime, fetchRksExecutorShortlist, saveRksExecutorShortlist, type RksTask, type RksOptions, type ObjectPoint, type RksTaskReport, type RksTaskPhoto, type RksTimeSlot } from '$lib/api/rks';
 	import {
 		Table,
 		TableBody,
@@ -71,7 +71,8 @@
 				{ key: 'visit_reason', label: 'Основание' },
 				{ key: 'grid', label: 'Сеть' },
 				{ key: 'task_type', label: 'Вид задания' },
-				{ key: 'task_text', label: 'Комментарий' }
+				{ key: 'task_text', label: 'Комментарий' },
+				{ key: 'tag', label: 'Тэг' }
 			]
 		},
 		{
@@ -155,6 +156,7 @@
 		workTypeFilter: '',
 		flYulFilter: '',
 		statusFilter: '',
+		tagFilter: '',
 		executorFilter: '',
 		districtFilter: [] as string[],
 		doneFrom: '',
@@ -166,6 +168,7 @@
 	let workTypeFilter = $state(restoredFilters.workTypeFilter);
 	let flYulFilter = $state(restoredFilters.flYulFilter);
 	let statusFilter = $state(restoredFilters.statusFilter);
+	let tagFilter = $state(restoredFilters.tagFilter);
 	let executorFilter = $state(restoredFilters.executorFilter);
 	let districtFilter = $state<string[]>(restoredFilters.districtFilter);
 	let doneFrom = $state(restoredFilters.doneFrom);
@@ -178,6 +181,7 @@
 			workTypeFilter,
 			flYulFilter,
 			statusFilter,
+			tagFilter,
 			executorFilter,
 			districtFilter,
 			doneFrom,
@@ -223,6 +227,7 @@
 		customerFilter = '';
 		workTypeFilter = '';
 		statusFilter = '';
+		tagFilter = '';
 		executorFilter = '';
 		districtFilter = [];
 		flYulFilter = '';
@@ -241,6 +246,11 @@
 	].sort((a, b) => a.localeCompare(b, 'ru')).concat('Недопуск'));
 	const executorOptions = $derived(
 		[...new Set(rows.flatMap((r) => r.assignees ?? []).filter(Boolean))].sort((a, b) =>
+			a.localeCompare(b, 'ru')
+		)
+	);
+	const tagFilterOptions = $derived(
+		[...new Set(rows.flatMap((r) => r.tags ?? []).filter((v): v is string => !!v))].sort((a, b) =>
 			a.localeCompare(b, 'ru')
 		)
 	);
@@ -333,6 +343,7 @@
 		const cf = customerFilter;
 		const wf = workTypeFilter;
 		const sf = statusFilter;
+		const tf = tagFilter;
 		const ef = executorFilter;
 		const df = districtFilter;
 		const fy = flYulFilter;
@@ -344,6 +355,9 @@
 			if (sf === 'Недопуск') {
 				if ((r.nedopusk_count ?? 0) === 0) return false;
 			} else if (sf && r.status !== sf) return false;
+			if (tf === '__none__') {
+				if ((r.tags ?? []).length > 0) return false;
+			} else if (tf && !(r.tags ?? []).includes(tf)) return false;
 			if (ef && !(r.assignees ?? []).includes(ef)) return false;
 			if (df.length > 0 && !df.includes(r.admin_district ?? '')) return false;
 			if (fy && r.subscriber_type !== fy) return false;
@@ -395,6 +409,7 @@
 		void customerFilter;
 		void workTypeFilter;
 		void statusFilter;
+		void tagFilter;
 		void executorFilter;
 		void districtFilter;
 		void flYulFilter;
@@ -867,9 +882,12 @@
 		tagNew = '';
 		tagLoading = true;
 		try {
-			tagOptions = await fetchRksTags();
+			const catalog = await fetchRksTags();
+			tagOptions = [...new Set([...catalog, ...tagFilterOptions])].sort((a, b) =>
+				a.localeCompare(b, 'ru')
+			);
 		} catch {
-			tagOptions = [];
+			tagOptions = [...tagFilterOptions];
 		} finally {
 			tagLoading = false;
 		}
@@ -880,6 +898,7 @@
 		if (!tag || selected.size === 0) return;
 		tagBusy = true;
 		try {
+			if (tagNew.trim()) await addRksTag(tag);
 			const res = await tagRksTasks([...selected], tag);
 			toast(`Подписано: ${res.updated}`);
 			selected = new Set();
@@ -1072,6 +1091,13 @@
 					<option value={s}>{s}</option>
 				{/each}
 			</select>
+			<select bind:value={tagFilter} class="h-8 max-w-[300px] rounded-md border border-input bg-background px-2 text-sm">
+				<option value="">Все теги</option>
+				<option value="__none__">Без тега</option>
+				{#each tagFilterOptions as t}
+					<option value={t}>{t}</option>
+				{/each}
+			</select>
 			{#if !isRksExternal}
 				<select bind:value={executorFilter} class="h-8 max-w-[300px] rounded-md border border-input bg-background px-2 text-sm">
 					<option value="">Все исполнители</option>
@@ -1096,7 +1122,7 @@
 				<Search class="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
 				<Input bind:value={searchQuery} placeholder="Основание, Потребитель, Адрес, №ЭО" class="bg-background pl-8" />
 			</div>
-			<Button variant="outline" size="sm" disabled={!searchQuery && !customerFilter && !workTypeFilter && !statusFilter && !executorFilter && districtFilter.length === 0 && !flYulFilter && !doneFrom && !doneTo && selected.size === 0} onclick={resetFilters}>
+			<Button variant="outline" size="sm" disabled={!searchQuery && !customerFilter && !workTypeFilter && !statusFilter && !tagFilter && !executorFilter && districtFilter.length === 0 && !flYulFilter && !doneFrom && !doneTo && selected.size === 0} onclick={resetFilters}>
 				Сбросить
 			</Button>
 			<div class="ml-auto flex flex-wrap items-center gap-2">
