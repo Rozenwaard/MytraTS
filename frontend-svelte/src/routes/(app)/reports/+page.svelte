@@ -523,15 +523,6 @@
 						{/if}
 						{forming ? 'Формируем…' : 'Сформировать отчёт'}
 					</Button>
-					<Button
-						variant="outline"
-						size="sm"
-						onclick={handleDownload}
-						disabled={downloading || !canForm}
-						title="Включить завершённые задания с реестром, не попавшие в другой отчёт, и скачать xlsx"
-					>
-						{downloading ? 'Формируем…' : 'Скачать отчёт'}
-					</Button>
 					{#if !canForm}
 						<span class="text-xs text-muted-foreground">Период ещё не наступил</span>
 					{/if}
