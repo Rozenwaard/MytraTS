@@ -592,6 +592,9 @@ check(
 		ownRouter.includes('report_work_options') &&
 		rksRouter.includes('report_norm_for_work') &&
 		ownRouter.includes('report_norm_for_work') &&
+		rksRouter.includes('report_norm_for_no_execution') &&
+		ownRouter.includes('report_norm_for_no_execution') &&
+		rksRouter.includes('NO_EXECUTION') && ownRouter.includes('NO_EXECUTION') &&
 		ownRouter.includes('api_own_task_report') &&
 		rksExecution.includes('canReplaceWork') &&
 		ownExecution.includes('canReplaceWork') &&

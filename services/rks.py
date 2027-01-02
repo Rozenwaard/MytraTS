@@ -33,6 +33,8 @@ WORK_TYPES = ("Проверка", "Инструментальная провер
 
 # Название доптарифа «электронный отчёт» в work_catalog (+5 минут) — как в main_afl.
 ALCOR_TITLE = "Выполнение задания в Алькоре"
+# Служебный вид работ для закрытия задания без выполнения; в work_catalog его нет.
+NO_EXECUTION = "Без исполнения"
 # Виды работ РЛЭ, для которых обязателен соисполнитель.
 COEXECUTOR_REQUIRED_WORKS = frozenset({"Инструментальная проверка 3ф", "Допуск ПУ 3ф"})
 
@@ -128,11 +130,13 @@ async def report_work_options(db_session) -> list[dict]:
         "SELECT id, short FROM work_catalog "
         "WHERE kind = 'base' AND customer = 'РЛЭ' "
         "AND short IS NOT NULL AND TRIM(short) <> '' ORDER BY short"))).mappings().all()
-    return [
+    options = [
         {"id": row["id"], "short": row["short"],
          "needs_co": row["short"] in COEXECUTOR_REQUIRED_WORKS}
         for row in rows
     ]
+    options.append({"id": None, "short": NO_EXECUTION, "needs_co": False})
+    return options
 
 
 async def report_norm_for_work(db_session, short: str) -> int | None:
@@ -147,6 +151,25 @@ async def report_norm_for_work(db_session, short: str) -> int | None:
         "SELECT norm FROM work_catalog WHERE short = :title LIMIT 1"),
         {"title": ALCOR_TITLE})).scalar_one_or_none()
     return int(base) + int(alcor if alcor is not None else 5)
+
+
+async def report_norm_for_no_execution(db_session, current_short: str | None,
+                                        current_norm: int | None) -> int:
+    """«Без исполнения»: база 0, сохраняем +5 «Алькор» и доплаты из отчёта.
+
+    В сохранённом norm уже лежат база + Алькор + отметки мобилки. Если старая
+    база входила в norm, вычитаем её; иначе оставляем norm как есть.
+    """
+    current_total = int(current_norm or 0)
+    current_base = 0
+    if current_short:
+        base = (await db_session.execute(text(
+            "SELECT norm FROM work_catalog "
+            "WHERE kind = 'base' AND customer = 'РЛЭ' AND short = :short LIMIT 1"),
+            {"short": current_short})).scalar_one_or_none()
+        current_base = int(base or 0)
+    extras = current_total - current_base if current_base and current_total >= current_base else current_total
+    return max(5, extras)
 
 # Колонки РКС.xlsx по индексу (11-ю «Дата выполнения» пропускаем).
 RKS_COLUMNS = ["fl_yul", "department", "month", "contract_number", "consumer_name",

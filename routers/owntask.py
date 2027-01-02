@@ -24,8 +24,8 @@ from services.print_forms import build_registry_xlsx, build_vedomost_xlsx
 from services.reestr import max_reestr_seq, reestr_code, reestr_sort_key
 from services.assignees import resolve_device_user_names
 from services.rks_mytrago_report import build_report_xlsx, fetch_report_rows, report_filename
-from services.rks import (COEXECUTOR_REQUIRED_WORKS, normalize_report_work_type,
-                          report_norm_for_work, report_work_options)
+from services.rks import (COEXECUTOR_REQUIRED_WORKS, NO_EXECUTION, normalize_report_work_type,
+                          report_norm_for_no_execution, report_norm_for_work, report_work_options)
 from services.task_rollback import rollback_completed_task
 
 ADMIN_ROLES = ("администратор", "специалист")
@@ -634,21 +634,25 @@ async def api_own_task_report(
         return Response(content=json.dumps({"error": "Не указан вид работ"}, ensure_ascii=False),
                         media_type="application/json", status_code=400)
 
-    norm = await report_norm_for_work(db_session, task_report)
-    if norm is None:
-        return Response(content=json.dumps(
-            {"error": "Вид работ не найден в work_catalog для РЛЭ"}, ensure_ascii=False),
-            media_type="application/json", status_code=400)
+    is_no_execution = task_report == NO_EXECUTION
+    norm = None
+    if not is_no_execution:
+        norm = await report_norm_for_work(db_session, task_report)
+        if norm is None:
+            return Response(content=json.dumps(
+                {"error": "Вид работ не найден в work_catalog для РЛЭ"}, ensure_ascii=False),
+                media_type="application/json", status_code=400)
 
-    required = task_report in COEXECUTOR_REQUIRED_WORKS
+    required = False if is_no_execution else task_report in COEXECUTOR_REQUIRED_WORKS
     async with sand_session_factory() as sand_session:
         task_row = (await sand_session.execute(text(
-            "SELECT task_number, department, settlement, district FROM owntask "
-            "WHERE task_number = :tn"), {"tn": task_number})).mappings().first()
+            "SELECT task_number, department, settlement, district, work_type, task_type, phase "
+            "FROM owntask WHERE task_number = :tn"), {"tn": task_number})).mappings().first()
         if task_row is None or not _task_visible(user, task_row):
             raise NotAuthorizedException()
         report_row = (await sand_session.execute(text(
-            "SELECT rowid, co_executor FROM rks_mobile_reports WHERE task_number = :tn "
+            "SELECT rowid, co_executor, task_report, norm, network_object_type "
+            "FROM rks_mobile_reports WHERE task_number = :tn "
             "ORDER BY submitted_at DESC, rowid DESC LIMIT 1"),
             {"tn": task_number})).mappings().first()
         if report_row is None:
@@ -656,11 +660,22 @@ async def api_own_task_report(
                 {"error": "По заданию ещё нет отчёта"}, ensure_ascii=False),
                 media_type="application/json", status_code=400)
 
+        if is_no_execution:
+            current_short = normalize_report_work_type(
+                report_row["task_report"], task_row["work_type"], task_row["task_type"],
+                task_row["phase"], report_row["network_object_type"],
+            )
+            norm = await report_norm_for_no_execution(db_session, current_short, report_row["norm"])
+
         co_executor = report_row["co_executor"] if required else None
         await sand_session.execute(text(
             "UPDATE rks_mobile_reports SET task_report = :tr, norm = :norm, co_executor = :co "
             "WHERE rowid = :rid"),
             {"tr": task_report, "norm": norm, "co": co_executor, "rid": report_row["rowid"]})
+        if is_no_execution:
+            await sand_session.execute(text(
+                "UPDATE owntask SET reestr_number = NULL, reestr_date = NULL, report = NULL "
+                "WHERE task_number = :tn"), {"tn": task_number})
         await sand_session.commit()
 
     return Response(content=json.dumps(
