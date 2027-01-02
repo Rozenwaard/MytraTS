@@ -192,7 +192,8 @@ async def fetch_mytrago_rows(sand_session, db_session) -> list[dict[str, Any]]:
     own_rows = (await sand_session.execute(text(
         "SELECT o.id, o.task_number, o.status, o.customer, o.department, o.assignee, "
         "o.report, o.reestr_number, o.reestr_date, o.work_type, o.task_type, o.phase, "
-        "o.contract_number AS eo_number, o.region, o.district, o.address, o.grid, "
+        "o.contract_number AS eo_number, o.meter_serial AS meter_number, "
+        "o.region, o.district, o.address, o.grid, "
         "r.task_report AS report_task_report, r.network_object_type, "
         "r.done_day, r.device_id, r.submitted_at "
         "FROM owntask o "
@@ -208,6 +209,7 @@ async def fetch_mytrago_rows(sand_session, db_session) -> list[dict[str, Any]]:
         "p.region, p.municipal_district, p.address, t.grid, "
         "p.admin_district, p.admin_rayon, "
         "COALESCE(NULLIF(TRIM(c.energy_object_code), ''), c.contract_number) AS eo_number, "
+        "p.meter_serial AS meter_number, "
         "r.task_report AS report_task_report, r.network_object_type, "
         "r.done_day, r.device_id, r.submitted_at "
         "FROM rks_task t "
@@ -221,7 +223,7 @@ async def fetch_mytrago_rows(sand_session, db_session) -> list[dict[str, Any]]:
 
     await ensure_balances_schema(db_session)
     balances_rows = (await db_session.execute(text(
-        "SELECT id, eo_number, executor, department, locale, task_report, act_date, "
+        "SELECT id, eo_number, meter_number, executor, department, locale, task_report, act_date, "
         "report, reestr_number, reestr_date, status, work_type, phase, "
         "region, district, address, grid "
         "FROM mobnuis WHERE COALESCE(TRIM(duplicate_of), '') = '' ORDER BY id"
@@ -476,12 +478,12 @@ MONTH_NAMES = (
     "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь",
 )
 ALCOR_REPORT_HEADERS = (
-    "Источник", "Номер ЭО", "Номер задания", "Заказчик", "Вид работ",
+    "Источник", "Номер ЭО", "Номер ПУ", "Номер задания", "Заказчик", "Вид работ",
     "Субъект", "Филиал", "Номер реестра", "Дата реестра",
 )
 ALCOR_COLUMN_WIDTHS = {
-    "A": 12.0, "B": 20.0, "C": 28.0, "D": 10.63, "E": 25.54,
-    "F": 10.0, "G": 9.63, "H": 16.27, "I": 14.45,
+    "A": 12.0, "B": 20.0, "C": 24.0, "D": 28.0, "E": 10.63, "F": 25.54,
+    "G": 10.0, "H": 9.63, "I": 16.27, "J": 14.45,
 }
 
 
@@ -506,6 +508,7 @@ def build_alkor_format_xlsx(rows: list[dict[str, Any]]) -> bytes:
         ws.append([
             row.get("source_label") or row.get("source") or "",
             row.get("eo_number") or "",
+            row.get("meter_number") or "",
             str(row.get("task_number") or row.get("id") or ""),
             row.get("customer") or "",
             row.get("task_report") or "",
@@ -516,7 +519,7 @@ def build_alkor_format_xlsx(rows: list[dict[str, Any]]) -> bytes:
         ])
     for col, width in ALCOR_COLUMN_WIDTHS.items():
         ws.column_dimensions[col].width = width
-    ws.auto_filter.ref = f"A1:I{max(ws.max_row, 1)}"
+    ws.auto_filter.ref = f"A1:J{max(ws.max_row, 1)}"
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()

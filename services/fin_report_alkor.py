@@ -21,7 +21,11 @@ COMPLETED_STATUSES = ("Завершено", "Закрыто")
 
 async def _alkor_report_rows(db_session, fmt: str) -> list[dict[str, Any]]:
     rows = (await db_session.execute(text(
-        "SELECT task_number, personal_account, customer, task_report, region, grid, "
+        "SELECT task_number, personal_account, "
+        "COALESCE(NULLIF(TRIM(meter_serial_number), ''), "
+        "NULLIF(TRIM(meter_serial_number_1), ''), "
+        "NULLIF(TRIM(meter_serial_number_2), '')) AS meter_number, "
+        "customer, task_report, region, grid, "
         "reestr_number, reestr_date FROM main_afl "
         "WHERE report = :period AND reestr_number IS NOT NULL "
         "AND TRIM(reestr_number) <> '' AND reestr_number <> 'Отклонён' "
@@ -32,6 +36,7 @@ async def _alkor_report_rows(db_session, fmt: str) -> list[dict[str, Any]]:
         item = dict(row)
         item["source_label"] = "Алькор"
         item["eo_number"] = item.get("personal_account") or ""
+        item["meter_number"] = item.get("meter_number") or ""
         item["subject"] = _subject_for(item)
         item["branch"] = str(item.get("grid") or "").strip() or "-"
         result.append(item)

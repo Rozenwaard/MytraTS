@@ -468,7 +468,12 @@ check(
 		finReportMytrago.includes('FROM rks_task t') &&
 		finReportMytrago.includes('FROM mobnuis') &&
 		finReportMytrago.includes('build_alkor_format_xlsx') &&
-		finReportMytrago.includes('"Источник", "Номер ЭО"') &&
+		finReportMytrago.includes('"Источник", "Номер ЭО", "Номер ПУ"') &&
+		finReportMytrago.includes('row.get("meter_number")') &&
+		finReportMytrago.includes('o.meter_serial AS meter_number') &&
+		finReportMytrago.includes('p.meter_serial AS meter_number') &&
+		finReportMytrago.includes('A1:J') &&
+		finReportAlkor.includes('meter_serial_number_1') &&
 		finReportMytrago.includes('без 1С') &&
 		finReportAlkor.includes('unified_report_filename') &&
 		finReportAlkor.includes('download_alkor_period') &&
