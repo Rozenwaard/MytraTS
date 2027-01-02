@@ -517,7 +517,10 @@
 				</div>
 			{:else}
 				<div class="flex flex-wrap items-center gap-2">
-					<Button size="sm" onclick={openForm} disabled={forming || !canForm}>
+					<Button size="sm" onclick={openForm} disabled={forming || !canForm} aria-busy={forming}>
+						{#if forming}
+							<span class="size-3.5 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden="true"></span>
+						{/if}
 						{forming ? 'Формируем…' : 'Сформировать отчёт'}
 					</Button>
 					<Button
@@ -761,7 +764,10 @@
 				<Button variant="outline" size="sm" onclick={() => (confirmForm = false)} disabled={forming}>
 					Отмена
 				</Button>
-				<Button size="sm" onclick={confirmFormAction} disabled={forming}>
+				<Button size="sm" onclick={confirmFormAction} disabled={forming} aria-busy={forming}>
+					{#if forming}
+						<span class="size-3.5 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden="true"></span>
+					{/if}
 					{forming ? 'Формируем…' : 'Сформировать'}
 				</Button>
 			</div>

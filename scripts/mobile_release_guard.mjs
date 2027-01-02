@@ -459,6 +459,8 @@ check(
 		finReportOldPage.includes('Дополнить РКС') &&
 		finReportOldPage.includes('data.cost_rks') &&
 		finReportOldPage.includes('{#each cards as c') &&
+		finReportOldPage.includes('aria-busy={forming}') &&
+		finReportOldPage.includes('animate-spin') &&
 		finReportOldRouter.includes('build_mytrago_fin') &&
 		finReportOldRouter.includes('fetch_mytrago_rows') &&
 		finReportOldRouter.includes('archive_new_sources_to_story') &&
