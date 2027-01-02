@@ -158,9 +158,12 @@ async def report_norm_for_no_execution(db_session, current_short: str | None,
     """«Без исполнения»: база 0, сохраняем +5 «Алькор» и доплаты из отчёта.
 
     В сохранённом norm уже лежат база + Алькор + отметки мобилки. Если старая
-    база входила в norm, вычитаем её; иначе оставляем norm как есть.
+    база входила в norm, вычитаем её; иначе оставляем norm как есть. Если в
+    мобилке уже отмечен 0, итог остаётся 0 (без +5 «Алькор»).
     """
     current_total = int(current_norm or 0)
+    if current_norm is not None and current_total == 0:
+        return 0
     current_base = 0
     if current_short:
         base = (await db_session.execute(text(
