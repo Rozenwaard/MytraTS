@@ -1,7 +1,8 @@
-"""Добавляет mobnuis.planned_date и заполняет его из выгрузки cf_doned_work.
+"""Добавляет mobnuis.planned_date и fl_yul и заполняет их из cf_doned_work.
 
-Колонка файла — «Плановая дата выполнения задания». Сопоставление идёт по
-`source_row` (номер строки Excel), тому же, что использует импорт Балансов.
+Колонки файла — «Плановая дата выполнения задания» и «Субъект (физическое /юридическое лицо)».
+Сопоставление идёт по `source_row` (номер строки Excel), тому же, что использует
+импорт Балансов.
 
 Запуск (dry-run по умолчанию):
     python scripts/migrate_balances_planned_date.py \
@@ -40,7 +41,13 @@ def _date_iso(value) -> str:
     raise ValueError(f"Не удалось разобрать дату: {value!r}")
 
 
-def _read_planned_by_row(path: Path) -> dict[int, str]:
+def _text(value) -> str:
+    if value is None:
+        return ""
+    return str(value).strip()
+
+
+def _read_by_row(path: Path) -> dict[int, dict[str, str]]:
     wb = load_workbook(path, read_only=True, data_only=True)
     try:
         ws = wb.worksheets[0]
@@ -62,17 +69,22 @@ def _read_planned_by_row(path: Path) -> dict[int, str]:
         raise SystemExit("Не найдена строка заголовков (нужны «Тип акта», «Вид работ», «Исполнитель»)")
 
     positions = {name: pos for pos, name in enumerate(headers) if name}
-    target = positions.get(_norm_header("Плановая дата выполнения задания"))
-    if target is None:
+    planned_col = positions.get(_norm_header("Плановая дата выполнения задания"))
+    if planned_col is None:
         raise SystemExit("В файле нет колонки «Плановая дата выполнения задания»")
+    subject_col = positions.get(_norm_header("Субъект (физическое /юридическое лицо)"))
 
-    planned_by_row: dict[int, str] = {}
+    by_row: dict[int, dict[str, str]] = {}
     for source_row, row in enumerate(rows[header_idx + 1:], start=header_idx + 2):
         if not any(cell not in (None, "") for cell in row):
             continue
-        value = row[target] if target < len(row) else None
-        planned_by_row[source_row] = _date_iso(value)
-    return planned_by_row
+        planned = row[planned_col] if planned_col < len(row) else None
+        subject = row[subject_col] if subject_col is not None and subject_col < len(row) else None
+        by_row[source_row] = {
+            "planned_date": _date_iso(planned),
+            "fl_yul": _text(subject),
+        }
+    return by_row
 
 
 def migrate(db_path: Path, file_path: Path, apply: bool) -> None:
@@ -81,7 +93,7 @@ def migrate(db_path: Path, file_path: Path, apply: bool) -> None:
     if not file_path.exists():
         raise SystemExit(f"Нет файла Excel: {file_path}")
 
-    planned_by_row = _read_planned_by_row(file_path)
+    by_row = _read_by_row(file_path)
     con = sqlite3.connect(db_path)
     try:
         tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -89,52 +101,64 @@ def migrate(db_path: Path, file_path: Path, apply: bool) -> None:
             raise SystemExit("В базе нет таблицы mobnuis")
 
         cols = {r[1] for r in con.execute("PRAGMA table_info('mobnuis')")}
-        if "planned_date" not in cols:
-            if apply:
-                con.execute("ALTER TABLE mobnuis ADD COLUMN planned_date TEXT")
-                con.commit()
-                cols.add("planned_date")
-                print("mobnuis.planned_date: добавлена")
-            else:
-                print("mobnuis.planned_date отсутствует (dry-run, будет добавлена при --apply)")
+        for column in ("planned_date", "fl_yul"):
+            if column not in cols:
+                if apply:
+                    con.execute(f"ALTER TABLE mobnuis ADD COLUMN {column} TEXT")
+                    con.commit()
+                    cols.add(column)
+                    print(f"mobnuis.{column}: добавлена")
+                else:
+                    print(f"mobnuis.{column} отсутствует (dry-run, будет добавлена при --apply)")
 
+        select_cols = ", ".join(
+            column if column in cols else f"'' AS {column}"
+            for column in ("planned_date", "fl_yul")
+        )
         rows = con.execute(
-            "SELECT id, source_row, planned_date FROM mobnuis ORDER BY id"
-        ).fetchall() if "planned_date" in cols else con.execute(
-            "SELECT id, source_row, '' FROM mobnuis ORDER BY id"
+            f"SELECT id, source_row, {select_cols} FROM mobnuis ORDER BY id"
         ).fetchall()
 
-        matched = missing_source = blank_in_file = changed = 0
-        preview: list[tuple[int, int, str]] = []
-        for row_id, source_row, current in rows:
+        matched = missing_source = blank_planned = changed_planned = changed_subject = 0
+        preview: list[tuple[int, int, str, str]] = []
+        for row_id, source_row, current_planned, current_subject in rows:
             if source_row is None:
                 missing_source += 1
                 continue
-            planned = planned_by_row.get(int(source_row))
-            if planned is None:
+            file_row = by_row.get(int(source_row))
+            if file_row is None:
                 missing_source += 1
                 continue
             matched += 1
+            planned = file_row["planned_date"]
+            subject = file_row["fl_yul"]
             if not planned:
-                blank_in_file += 1
-            if apply and (current or "") != planned:
+                blank_planned += 1
+            if apply and (current_planned or "") != planned:
                 con.execute(
                     "UPDATE mobnuis SET planned_date = :planned WHERE id = :id",
                     {"planned": planned, "id": row_id},
                 )
-                changed += 1
+                changed_planned += 1
+            if apply and (current_subject or "") != subject:
+                con.execute(
+                    "UPDATE mobnuis SET fl_yul = :subject WHERE id = :id",
+                    {"subject": subject, "id": row_id},
+                )
+                changed_subject += 1
             if len(preview) < 5:
-                preview.append((row_id, int(source_row), planned))
+                preview.append((row_id, int(source_row), planned, subject))
 
         if apply:
             con.commit()
         print(
             f"Строк mobnuis: {len(rows)}; сопоставлено по source_row: {matched}; "
-            f"не найдено в файле: {missing_source}; пустых дат в файле: {blank_in_file}; "
-            f"обновлено: {changed if apply else 0}"
+            f"не найдено в файле: {missing_source}; пустых плановых дат: {blank_planned}; "
+            f"обновлено planned_date: {changed_planned if apply else 0}; "
+            f"обновлено fl_yul: {changed_subject if apply else 0}"
         )
-        for row_id, source_row, planned in preview:
-            print(f"  id={row_id} source_row={source_row} planned_date={planned or '—'}")
+        for row_id, source_row, planned, subject in preview:
+            print(f"  id={row_id} source_row={source_row} planned_date={planned or '—'} fl_yul={subject or '—'}")
         if not apply:
             print("Dry-run: для записи добавь --apply")
     finally:

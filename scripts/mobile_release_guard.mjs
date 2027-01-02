@@ -423,15 +423,18 @@ check(
 	'статус Балансов должен синхронизироваться с реестром, а разногласия — искать строку по id, не по ЭО'
 );
 check(
-	'Балансы: загружается «Плановая дата выполнения задания»',
+	'Балансы: загружаются «Плановая дата выполнения задания» и субъект ФЛ/ЮЛ',
 	balancesService.includes('"planned_date": "Плановая дата выполнения задания"') &&
+		balancesService.includes('"fl_yul": "Субъект (физическое /юридическое лицо)"') &&
 		balancesService.includes('"planned_date": _date_iso(value("planned_date"))') &&
+		balancesService.includes('"fl_yul": subject') &&
 		balancesService.includes('ALTER TABLE mobnuis ADD COLUMN planned_date TEXT') &&
-		balancesService.includes('planned_date') &&
+		balancesService.includes('ALTER TABLE mobnuis ADD COLUMN fl_yul TEXT') &&
 		balancesPlannedMigration.includes('Плановая дата выполнения задания') &&
+		balancesPlannedMigration.includes('Субъект (физическое /юридическое лицо)') &&
 		balancesPlannedMigration.includes('source_row') &&
 		balancesPlannedMigration.includes('--apply'),
-	'плановая дата должна читаться из Excel, попадать в mobnuis и бэкфилиться миграцией'
+	'плановая дата и субъект ФЛ/ЮЛ должны читаться из Excel, попадать в mobnuis и бэкфилиться миграцией'
 );
 check(
 	'Балансы: списки исполнителей/отделений полные из линейных работников без role-фильтра',
@@ -479,6 +482,9 @@ check(
 		reportDuplicatesMigration.includes("report = NULL") &&
 		reportDuplicatesMigration.includes('_build_groups') &&
 		reportDuplicatesMigration.includes('_equal_norm_inside_source') &&
+		reportDuplicatesMigration.includes('_same_norm_date_tie') &&
+		reportDuplicatesMigration.includes('all_fl') &&
+		reportDuplicatesMigration.includes('более свежей плановой датой') &&
 		reportDuplicatesMigration.includes('Алькор — только по совпадению') &&
 		finReportMytrago.includes('duplicate_of') &&
 		balancesService.includes('duplicate_of') &&

@@ -5,12 +5,12 @@
   у Алькора легитимны и не считаются дублями.
 - MytraGo, РКС и Балансы — по номеру ЭО; в группе остаётся строка с большим
   нормативом work_catalog, при равном нормативе — Балансы → РКС → MytraGo.
-
-Если внутри одной группы у одного источника несколько строк с одинаковым
-нормативом, группа не размечается автоматически: она выводится в отчёт для
-обсуждения. Остальные строки-дубли помечаются `duplicate_of`, вид работ
-становится «Дубль отчёта», реестр и отчёт обнуляются; строки больше не
-попадают в новые реестры/отчёты.
+- Патовая группа ФЛ (равный норматив внутри источника): выбирается строка с
+  более свежей плановой датой, затем с более ранней датой работ.
+- Группы ЮЛ с равным нормативом внутри источника не размечаются автоматически:
+  они выводятся в отчёт для обсуждения. Остальные строки-дубли помечаются
+  `duplicate_of`, вид работ становится «Дубль отчёта», реестр и отчёт
+  обнуляются; строки больше не попадают в новые реестры/отчёты.
 
 Запуск (dry-run по умолчанию):
     python scripts/migrate_report_duplicates.py --mytra mytra.db --sand sand.db
@@ -26,6 +26,7 @@ import calendar
 import sqlite3
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from datetime import date
 from typing import Any
 
 SOURCE_LABELS = {
@@ -49,6 +50,8 @@ class Row:
     done_day: str
     norm: int
     report_rowid: int | None = None
+    subject: str = ""
+    planned: str = ""
 
     @property
     def label(self) -> str:
@@ -116,7 +119,7 @@ def _collect(mytra: sqlite3.Connection, sand: sqlite3.Connection, period: str, e
                         str(r[4] or ""), str(r[5] or ""), 0))
     for r in mytra.execute(
         "SELECT id, eo_number, task_report, act_date, status, report, "
-        f"{VALID_REESTR} AS valid_reestr, duplicate_of "
+        f"{VALID_REESTR} AS valid_reestr, duplicate_of, fl_yul, planned_date "
         "FROM mobnuis WHERE coalesce(trim(duplicate_of), '') = '' AND ("
         "report = ? OR (coalesce(trim(report), '') = '' AND status = 'Отправлено' "
         f"AND {VALID_REESTR} AND act_date IS NOT NULL AND act_date <= ?))",
@@ -125,17 +128,18 @@ def _collect(mytra: sqlite3.Connection, sand: sqlite3.Connection, period: str, e
         if (r[5] or "").strip() and not r[6]:
             continue
         rows.append(Row("balances", r[0], None, str(r[1] or "").strip(), "РЛЭ",
-                        str(r[2] or ""), str(r[3] or ""), 0))
+                        str(r[2] or ""), str(r[3] or ""), 0, None,
+                        str(r[8] or "").strip(), str(r[9] or "").strip()))
 
     report_sub = (
         "(SELECT r2.rowid FROM rks_mobile_reports r2 "
         "WHERE r2.task_number = t.task_number "
         "ORDER BY r2.submitted_at DESC, r2.rowid DESC LIMIT 1)"
     )
-    for source, table, eo_expr, join in (
-        ("mytrago", "owntask", "t.contract_number",
+    for source, table, eo_expr, subject_expr, join in (
+        ("mytrago", "owntask", "t.contract_number", "t.fl_yul",
          ""),
-        ("rks", "rks_task", "c.energy_object_code",
+        ("rks", "rks_task", "c.energy_object_code", "c.fl_yul",
          "JOIN rks_consumer_point p ON p.id = t.point_id "
          "JOIN rks_consumer c ON c.id = p.consumer_id "),
     ):
@@ -143,7 +147,8 @@ def _collect(mytra: sqlite3.Connection, sand: sqlite3.Connection, period: str, e
             "SELECT t.id, t.task_number, "
             f"{eo_expr}, t.customer, r.task_report, r.done_day, r.rowid, "
             "t.status, t.report, "
-            f"{VALID_REESTR.replace('reestr_number', 't.reestr_number')} "
+            f"{VALID_REESTR.replace('reestr_number', 't.reestr_number')}, "
+            f"{subject_expr}, t.due_date "
             f"FROM {table} t {join}"
             "LEFT JOIN rks_mobile_reports r ON r.rowid = " + report_sub + " "
             "WHERE coalesce(trim(t.duplicate_of), '') = '' AND ("
@@ -154,15 +159,44 @@ def _collect(mytra: sqlite3.Connection, sand: sqlite3.Connection, period: str, e
         )
         for r in sand.execute(sql, (fmt, end)):
             rows.append(Row(source, r[0], r[1], str(r[2] or "").strip(), r[3],
-                            str(r[4] or ""), str(r[5] or ""), 0, r[6]))
+                            str(r[4] or ""), str(r[5] or ""), 0, r[6],
+                            str(r[10] or "").strip(), str(r[11] or "").strip()))
     return rows
 
 
+def _planned_order(value: str):
+    raw = (value or "").strip()
+    if not raw:
+        return (1, 0)
+    try:
+        return (0, -date.fromisoformat(raw[:10]).toordinal())
+    except ValueError:
+        return (1, 0)
+
+
 def _sort_key(row: Row):
-    # При одинаковом приоритете источников берём более раннюю дату, затем
-    # меньший номер. Группы с равным нормативом внутри источника сюда не
-    # попадают: они выводятся на обсуждение.
-    return (-row.norm, SOURCE_RANK[row.source], row.done_day or "9999-12-31", row.ref)
+    # Сначала норматив, затем приоритет источника, затем более свежая
+    # плановая дата, затем более ранняя дата работ.
+    return (
+        -row.norm,
+        SOURCE_RANK[row.source],
+        _planned_order(row.planned),
+        row.done_day or "9999-12-31",
+        row.ref,
+    )
+
+
+def _same_norm_date_tie(group: list[Row]) -> bool:
+    """Верхние две строки не разводятся плановой датой и датой работ."""
+    if len(group) < 2:
+        return False
+    first, second = group[0], group[1]
+    return (
+        first.source == second.source
+        and first.norm == second.norm
+        and _planned_order(first.planned) == _planned_order(second.planned)
+        and (first.done_day or "9999-12-31") == (second.done_day or "9999-12-31")
+    )
 
 
 def _build_groups(rows: list[Row]):
@@ -218,8 +252,10 @@ def migrate(mytra_path: str, sand_path: str, period: str, apply: bool) -> None:
                 continue
             group.sort(key=_sort_key)
             if by_eo and _equal_norm_inside_source(group):
-                tie_groups.append(group)
-                continue
+                all_fl = all((row.subject or "").strip() == "ФЛ" for row in group)
+                if not all_fl or _same_norm_date_tie(group):
+                    tie_groups.append(group)
+                    continue
             original = group[0]
             for row in group[1:]:
                 duplicates.append((row, original))

@@ -24,6 +24,7 @@ _MOBNUIS_COLUMNS = (
     ("act_type", "TEXT"),
     ("act_date", "TEXT"),
     ("planned_date", "TEXT"),
+    ("fl_yul", "TEXT"),
     ("address", "TEXT"),
     ("eo_number", "TEXT"),
     ("tu_code", "TEXT"),
@@ -101,9 +102,9 @@ FIELD_HEADERS = {
     "act_type": "Тип акта",
     "act_date": "Дата акта",
     "planned_date": "Плановая дата выполнения задания",
+    "fl_yul": "Субъект (физическое /юридическое лицо)",
     "address": "Адрес ТУ",
     "contract": "№ Договора энергоснабжения",
-    "subject": "Субъект (физическое /юридическое лицо)",
     "eo_code": "Код энергообъекта",
     "tu_code": "Код ТУ",
     "meter_number": "Номер ПУ",
@@ -368,7 +369,7 @@ def parse_balances_workbook(content: bytes, users: list[dict], work_norms: dict[
             continue
         co_executors = _text(value("co_executors")) if task_report in COEXECUTOR_REQUIRED_WORKS else ""
 
-        subject = _text(value("subject"))
+        subject = _text(value("fl_yul"))
         contract = _text(value("contract"))
         eo_code = _text(value("eo_code"))
         eo_number = contract if subject == "ФЛ" else eo_code if subject == "ЮЛ" else ""
@@ -392,6 +393,7 @@ def parse_balances_workbook(content: bytes, users: list[dict], work_norms: dict[
             "act_type": act_type,
             "act_date": _date_iso(value("act_date")),
             "planned_date": _date_iso(value("planned_date")),
+            "fl_yul": subject,
             "address": address,
             "eo_number": eo_number,
             "tu_code": tu_code,
@@ -449,6 +451,8 @@ async def ensure_balances_schema(session) -> None:
         await session.execute(text("ALTER TABLE mobnuis ADD COLUMN status TEXT"))
     if "planned_date" not in cols:
         await session.execute(text("ALTER TABLE mobnuis ADD COLUMN planned_date TEXT"))
+    if "fl_yul" not in cols:
+        await session.execute(text("ALTER TABLE mobnuis ADD COLUMN fl_yul TEXT"))
     if "duplicate_of" not in cols:
         await session.execute(text("ALTER TABLE mobnuis ADD COLUMN duplicate_of TEXT"))
     # Старая таблица имела UNIQUE(eo_number, act_date). Для двух ПУ это
@@ -485,10 +489,10 @@ async def ensure_balances_schema(session) -> None:
 async def _insert_balance_row(session, row: dict, loaded_at: str) -> None:
     await session.execute(text(
         "INSERT INTO mobnuis (source_row, source_department, district, route_number, "
-        "executor, co_executors, act_type, act_date, planned_date, address, eo_number, tu_code, meter_number, phase, "
+        "executor, co_executors, act_type, act_date, planned_date, fl_yul, address, eo_number, tu_code, meter_number, phase, "
         "work_type, region, grid, task_report, norm, department, locale, status, loaded_at) "
         "VALUES (:source_row, :source_department, :district, :route_number, :executor, "
-        ":co_executors, :act_type, :act_date, :planned_date, :address, :eo_number, :tu_code, :meter_number, :phase, "
+        ":co_executors, :act_type, :act_date, :planned_date, :fl_yul, :address, :eo_number, :tu_code, :meter_number, :phase, "
         ":work_type, :region, :grid, :task_report, :norm, :department, :locale, :status, :loaded_at)"),
         {**row, "loaded_at": loaded_at, "status": row.get("status") or "Выполнено"},
     )
@@ -530,7 +534,7 @@ async def merge_balances(session, rows: list[dict], now: datetime) -> dict:
     loaded_at = now.strftime("%Y-%m-%d %H:%M:%S")
     update_fields = (
         "source_department", "district", "route_number", "executor", "act_type",
-        "act_date", "planned_date", "address", "eo_number", "tu_code", "meter_number", "phase",
+        "act_date", "planned_date", "fl_yul", "address", "eo_number", "tu_code", "meter_number", "phase",
         "work_type", "region", "grid", "task_report", "norm", "department",
         "locale", "loaded_at",
     )
