@@ -23,6 +23,7 @@ _MOBNUIS_COLUMNS = (
     ("co_executors", "TEXT"),
     ("act_type", "TEXT"),
     ("act_date", "TEXT"),
+    ("planned_date", "TEXT"),
     ("address", "TEXT"),
     ("eo_number", "TEXT"),
     ("tu_code", "TEXT"),
@@ -99,6 +100,7 @@ FIELD_HEADERS = {
     "co_executors": "Соисполнители",
     "act_type": "Тип акта",
     "act_date": "Дата акта",
+    "planned_date": "Плановая дата выполнения задания",
     "address": "Адрес ТУ",
     "contract": "№ Договора энергоснабжения",
     "subject": "Субъект (физическое /юридическое лицо)",
@@ -389,6 +391,7 @@ def parse_balances_workbook(content: bytes, users: list[dict], work_norms: dict[
             "co_executors": co_executors,
             "act_type": act_type,
             "act_date": _date_iso(value("act_date")),
+            "planned_date": _date_iso(value("planned_date")),
             "address": address,
             "eo_number": eo_number,
             "tu_code": tu_code,
@@ -444,6 +447,8 @@ async def ensure_balances_schema(session) -> None:
         await session.execute(text("ALTER TABLE mobnuis ADD COLUMN meter_number TEXT"))
     if "status" not in cols:
         await session.execute(text("ALTER TABLE mobnuis ADD COLUMN status TEXT"))
+    if "planned_date" not in cols:
+        await session.execute(text("ALTER TABLE mobnuis ADD COLUMN planned_date TEXT"))
     if "duplicate_of" not in cols:
         await session.execute(text("ALTER TABLE mobnuis ADD COLUMN duplicate_of TEXT"))
     # Старая таблица имела UNIQUE(eo_number, act_date). Для двух ПУ это
@@ -480,10 +485,10 @@ async def ensure_balances_schema(session) -> None:
 async def _insert_balance_row(session, row: dict, loaded_at: str) -> None:
     await session.execute(text(
         "INSERT INTO mobnuis (source_row, source_department, district, route_number, "
-        "executor, co_executors, act_type, act_date, address, eo_number, tu_code, meter_number, phase, "
+        "executor, co_executors, act_type, act_date, planned_date, address, eo_number, tu_code, meter_number, phase, "
         "work_type, region, grid, task_report, norm, department, locale, status, loaded_at) "
         "VALUES (:source_row, :source_department, :district, :route_number, :executor, "
-        ":co_executors, :act_type, :act_date, :address, :eo_number, :tu_code, :meter_number, :phase, "
+        ":co_executors, :act_type, :act_date, :planned_date, :address, :eo_number, :tu_code, :meter_number, :phase, "
         ":work_type, :region, :grid, :task_report, :norm, :department, :locale, :status, :loaded_at)"),
         {**row, "loaded_at": loaded_at, "status": row.get("status") or "Выполнено"},
     )
@@ -525,7 +530,7 @@ async def merge_balances(session, rows: list[dict], now: datetime) -> dict:
     loaded_at = now.strftime("%Y-%m-%d %H:%M:%S")
     update_fields = (
         "source_department", "district", "route_number", "executor", "act_type",
-        "act_date", "address", "eo_number", "tu_code", "meter_number", "phase",
+        "act_date", "planned_date", "address", "eo_number", "tu_code", "meter_number", "phase",
         "work_type", "region", "grid", "task_report", "norm", "department",
         "locale", "loaded_at",
     )

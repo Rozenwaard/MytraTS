@@ -55,6 +55,7 @@ const finReportMytragoComponent = read('frontend-svelte/src/lib/components/ownta
 const finReportOldPage = read('frontend-svelte/src/routes/(app)/reports/+page.svelte');
 const archiveService = read('services/archive.py');
 const reportDuplicatesMigration = read('scripts/migrate_report_duplicates.py');
+const balancesPlannedMigration = read('scripts/migrate_balances_planned_date.py');
 const mytragoPage = read('frontend-svelte/src/routes/(app)/mytrago/+page.svelte');
 
 check(
@@ -420,6 +421,17 @@ check(
 		finReportMytrago.includes('FROM mobnuis WHERE id = :id') &&
 		!finReportMytrago.includes('FROM mobnuis WHERE eo_number'),
 	'статус Балансов должен синхронизироваться с реестром, а разногласия — искать строку по id, не по ЭО'
+);
+check(
+	'Балансы: загружается «Плановая дата выполнения задания»',
+	balancesService.includes('"planned_date": "Плановая дата выполнения задания"') &&
+		balancesService.includes('"planned_date": _date_iso(value("planned_date"))') &&
+		balancesService.includes('ALTER TABLE mobnuis ADD COLUMN planned_date TEXT') &&
+		balancesService.includes('planned_date') &&
+		balancesPlannedMigration.includes('Плановая дата выполнения задания') &&
+		balancesPlannedMigration.includes('source_row') &&
+		balancesPlannedMigration.includes('--apply'),
+	'плановая дата должна читаться из Excel, попадать в mobnuis и бэкфилиться миграцией'
 );
 check(
 	'Балансы: списки исполнителей/отделений полные из линейных работников без role-фильтра',
