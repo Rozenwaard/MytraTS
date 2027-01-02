@@ -17,8 +17,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from data.config import async_session_factory, sand_session_factory
 from deps import get_current_user, require_auth
-from services.rks import (PHOTOS_DIR, STATUS_ASSIGNED, STATUS_CREATED, STATUS_DONE, STATUS_SENT,
-                          WORK_TYPES, ingest_rks, normalize_report_work_type, parse_rks, parse_rks_ulr)
+from services.rks import (COEXECUTOR_REQUIRED_WORKS, PHOTOS_DIR, STATUS_ASSIGNED, STATUS_CREATED,
+                          STATUS_DONE, STATUS_SENT, WORK_TYPES, ingest_rks,
+                          normalize_report_work_type, parse_rks, parse_rks_ulr,
+                          report_norm_for_work, report_work_options)
 from services.assignees import resolve_device_user_names
 from services.rks_uploads import RKS_OBJECT_TYPE, ensure_rks_upload_schema
 from services.rks_slots import (
@@ -231,7 +233,7 @@ async def api_rks_execution(request: Request, db_session: AsyncSession) -> Respo
     user = await _require_rks_viewer(request, db_session)
 
     executor_options = await _executor_options(db_session)
-    work_type_options = [{"id": None, "short": w, "needs_co": False} for w in WORK_TYPES]
+    work_type_options = await report_work_options(db_session)
     reestr_filter = (request.query_params.get("reestr") or "").strip()
     where_parts: list[str] = []
     query_params: dict = {}
@@ -260,6 +262,8 @@ async def api_rks_execution(request: Request, db_session: AsyncSession) -> Respo
             " ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1) AS last_task_report, "
             "(SELECT r.network_object_type FROM rks_mobile_reports r WHERE r.task_number = t.task_number "
             " ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1) AS last_network_object_type, "
+            "(SELECT r.co_executor FROM rks_mobile_reports r WHERE r.task_number = t.task_number "
+            " ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1) AS last_co_executor, "
             "(SELECT r.device_id FROM rks_mobile_reports r WHERE r.task_number = t.task_number "
             " ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1) AS last_device_id, "
             "(SELECT COUNT(*) FROM rks_mobile_reports r WHERE r.task_number = t.task_number "
@@ -294,6 +298,14 @@ async def api_rks_execution(request: Request, db_session: AsyncSession) -> Respo
                     executor_list = executor_list[:1]
                 executor = executor_list[0] if executor_list else r["assignee"]
             row_tags = _parse_task_tags(r["tag"] if "tag" in r else None)
+            report_short = (
+                normalize_report_work_type(
+                    r["last_task_report"], r["work_type"], r["task_type"], r["phase"],
+                    r["last_network_object_type"],
+                )
+                if r["status"] in (STATUS_DONE, STATUS_SENT) else None
+            )
+            co_executor = r["co_executor"] or r.get("last_co_executor")
             rows.append({
                 "task_number": r["task_number"], "task_source": "rks", "task_type": r["task_type"],
                 "work_type_in_task": r["work_type"], "created_at": r["created_at"],
@@ -317,14 +329,8 @@ async def api_rks_execution(request: Request, db_session: AsyncSession) -> Respo
                 "has_current_transformer": None, "meter_status": None,
                 "executor": executor, "assignees": executor_list,
                 "executor_organization": r["executor_organization"],
-                "co_executor": r["co_executor"],
-                "task_report": (
-                    normalize_report_work_type(
-                        r["last_task_report"], r["work_type"], r["task_type"], r["phase"],
-                        r["last_network_object_type"],
-                    )
-                    if r["status"] in (STATUS_DONE, STATUS_SENT) else None
-                ),
+                "co_executor": co_executor,
+                "task_report": report_short,
                 "done_day": r["work_date"] or r["last_done_day"], "reestr_number": r["reestr_number"],
                 "status": r["status"], "contract_status": None,
                 "norm": None if user.effective_role == RKS_EXTERNAL_ROLE else r["last_norm"],
@@ -334,7 +340,7 @@ async def api_rks_execution(request: Request, db_session: AsyncSession) -> Respo
                 "tags": row_tags,
                 "work_type_options": work_type_options,
                 "executor_options": executor_options,
-                "co_executor_required": False,
+                "co_executor_required": report_short in COEXECUTOR_REQUIRED_WORKS,
             })
 
     return Response(content=json.dumps({"rows": rows}, ensure_ascii=False),
@@ -923,7 +929,7 @@ async def api_rks_task_report(
     data: dict = Body(media_type=RequestEncodingType.JSON),
 ) -> Response:
     user = await get_current_user(request, db_session)
-    if not user or user.effective_role != "администратор":
+    if not user or user.effective_role not in ("администратор", "специалист", "менеджер"):
         return Response(content=json.dumps({"error": "Нет прав"}, ensure_ascii=False),
                         media_type="application/json", status_code=403)
 
@@ -932,16 +938,47 @@ async def api_rks_task_report(
     if not task_number:
         return Response(content=json.dumps({"error": "Не указан номер задания"}, ensure_ascii=False),
                         media_type="application/json", status_code=400)
+    if not task_report:
+        return Response(content=json.dumps({"error": "Не указан вид работ"}, ensure_ascii=False),
+                        media_type="application/json", status_code=400)
 
+    norm = await report_norm_for_work(db_session, task_report)
+    if norm is None:
+        return Response(content=json.dumps(
+            {"error": "Вид работ не найден в work_catalog для РЛЭ"}, ensure_ascii=False),
+            media_type="application/json", status_code=400)
+
+    required = task_report in COEXECUTOR_REQUIRED_WORKS
     async with sand_session_factory() as sand_session:
+        task_row = (await sand_session.execute(text(
+            "SELECT co_executor FROM rks_task WHERE task_number = :tn"),
+            {"tn": task_number})).mappings().first()
+        report_row = (await sand_session.execute(text(
+            "SELECT rowid, co_executor FROM rks_mobile_reports WHERE task_number = :tn "
+            "ORDER BY submitted_at DESC, rowid DESC LIMIT 1"),
+            {"tn": task_number})).mappings().first()
+        if task_row is None:
+            return Response(content=json.dumps({"error": "Задание не найдено"}, ensure_ascii=False),
+                            media_type="application/json", status_code=404)
+        if report_row is None:
+            return Response(content=json.dumps(
+                {"error": "По заданию ещё нет отчёта"}, ensure_ascii=False),
+                media_type="application/json", status_code=400)
+
+        co_executor = (task_row["co_executor"] or report_row["co_executor"]) if required else None
         await sand_session.execute(text(
-            "UPDATE rks_task SET work_type = :tr, reestr_number = NULL, reestr_date = NULL, "
-            "status = :st WHERE task_number = :tn"),
-            {"tr": task_report or None, "st": STATUS_DONE, "tn": task_number})
+            "UPDATE rks_mobile_reports SET task_report = :tr, norm = :norm, co_executor = :co "
+            "WHERE rowid = :rid"),
+            {"tr": task_report, "norm": norm, "co": co_executor, "rid": report_row["rowid"]})
+        await sand_session.execute(text(
+            "UPDATE rks_task SET co_executor = :co WHERE task_number = :tn"),
+            {"co": co_executor, "tn": task_number})
         await sand_session.commit()
 
-    return Response(content=json.dumps({"success": True}, ensure_ascii=False),
-                    media_type="application/json")
+    return Response(content=json.dumps(
+        {"success": True, "task_report": task_report, "norm": norm,
+         "co_executor_required": required}, ensure_ascii=False),
+        media_type="application/json")
 
 
 @post("/rks/due-date", guards=[require_auth])

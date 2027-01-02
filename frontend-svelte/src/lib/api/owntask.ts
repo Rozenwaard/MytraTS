@@ -113,7 +113,7 @@ export async function bulkAssignOwn(taskNumbers: string[], executors: string[]):
 }
 
 export async function changeOwnTaskReport(taskNumber: string, taskReport: string): Promise<{ success: boolean }> {
-	const res = await fetch('/api/owntask/execution', {
+	const res = await fetch('/api/owntask/task-report', {
 		method: 'PATCH',
 		credentials: 'include',
 		headers: { 'Content-Type': 'application/json' },

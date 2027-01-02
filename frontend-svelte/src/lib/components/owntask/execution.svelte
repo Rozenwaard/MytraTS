@@ -792,6 +792,9 @@
 
 	let reportChoice = $state<Record<string, string>>({});
 	const isAdmin = $derived(auth.user?.role === 'администратор');
+	const canReplaceWork = $derived(
+		['администратор', 'специалист', 'менеджер'].includes(auth.user?.role ?? '')
+	);
 
 	function workTypesForCustomer(customer: string | null) {
 		return workTypes.filter((w) => w.customer === customer).map((w) => w.short);
@@ -1246,6 +1249,29 @@
 										{/each}
 									</div>
 									<div class="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
+										{#if canReplaceWork && row.task_report}
+											<select
+												class="h-8 rounded-md border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring"
+												value={reportChoice[id] ?? ''}
+												onchange={(e) => (reportChoice[id] = (e.currentTarget as HTMLSelectElement).value)}
+											>
+												<option value="" disabled>Заменить вид работ</option>
+												{#each (row.work_type_options ?? []).filter((o) => o.short && o.short !== row.task_report) as o (o.short)}
+													<option value={o.short ?? ''}>{o.short}</option>
+												{/each}
+											</select>
+											<Button
+												size="sm"
+												variant="default"
+												disabled={!reportChoice[id]}
+												onclick={(e) => {
+													e.stopPropagation();
+													changeReport(row);
+												}}
+											>
+												Заменить
+											</Button>
+										{/if}
 										{#if ['Выполнено', 'Отправлено'].includes(row.status ?? '')}
 											<Button
 												size="sm"

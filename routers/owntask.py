@@ -24,7 +24,8 @@ from services.print_forms import build_registry_xlsx, build_vedomost_xlsx
 from services.reestr import max_reestr_seq, reestr_code, reestr_sort_key
 from services.assignees import resolve_device_user_names
 from services.rks_mytrago_report import build_report_xlsx, fetch_report_rows, report_filename
-from services.rks import normalize_report_work_type
+from services.rks import (COEXECUTOR_REQUIRED_WORKS, normalize_report_work_type,
+                          report_norm_for_work, report_work_options)
 from services.task_rollback import rollback_completed_task
 
 ADMIN_ROLES = ("администратор", "специалист")
@@ -135,6 +136,7 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
     user = await _require_admin(request, db_session)
     executors = await _executor_options(db_session, user)
     executor_details = await _executor_details(db_session, user)
+    report_work_type_options = await report_work_options(db_session)
 
     qp = request.query_params
     page = max(1, int(qp.get("page", "1") or 1))
@@ -224,6 +226,11 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
         "WHERE r.task_number = owntask.task_number "
         "ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1)"
     )
+    latest_co_executor_sql = (
+        "(SELECT r.co_executor FROM rks_mobile_reports r "
+        "WHERE r.task_number = owntask.task_number "
+        "ORDER BY r.submitted_at DESC, r.rowid DESC LIMIT 1)"
+    )
     nedopusk_count_sql = (
         "(SELECT COUNT(*) FROM rks_mobile_reports r "
         "WHERE r.task_number = owntask.task_number AND r.result = 'недопуск')"
@@ -258,6 +265,7 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
             f"SELECT *, {latest_done_sql} AS last_done_day, {latest_norm_sql} AS last_norm, "
             f"{latest_device_sql} AS last_device_id, {latest_task_report_sql} AS last_task_report, "
             f"{latest_network_type_sql} AS last_network_object_type, "
+            f"{latest_co_executor_sql} AS last_co_executor, "
             f"{nedopusk_count_sql} AS nedopusk_count "
             f"FROM owntask{where_sql} {order_sql} LIMIT :limit OFFSET :offset"),
             {**params, "limit": page_size, "offset": (page - 1) * page_size})).mappings().all()
@@ -340,6 +348,13 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
         except Exception:
             row_tags = [x.strip() for x in str(r["tag"] or "").split(",") if x.strip()]
         row_tags = [str(t).strip() for t in row_tags if str(t).strip()]
+        report_short = (
+            normalize_report_work_type(
+                r.get("last_task_report"), r["work_type"], r["task_type"], r["phase"],
+                r.get("last_network_object_type"),
+            )
+            if r["status"] in ("Выполнено", "Отправлено") else None
+        )
         out.append({
             "task_number": r["task_number"], "task_source": "own", "task_type": r["task_type"],
             "work_type_in_task": r["work_type"], "created_at": r["created_at"],
@@ -355,21 +370,15 @@ async def api_own_execution(request: Request, db_session: AsyncSession) -> Respo
             "meter_type": r["meter_model"], "has_current_transformer": None,
             "meter_status": r["tu_id"], "executor": executor,
             "assignees": executor_list,
-            "executor_organization": "РЛЭ", "co_executor": None,
-            "task_report": (
-                normalize_report_work_type(
-                    r.get("last_task_report"), r["work_type"], r["task_type"], r["phase"],
-                    r.get("last_network_object_type"),
-                )
-                if r["status"] in ("Выполнено", "Отправлено") else None
-            ),
+            "executor_organization": "РЛЭ", "co_executor": r.get("last_co_executor"),
+            "task_report": report_short,
             "done_day": r.get("last_done_day"), "reestr_number": r.get("reestr_number"),
             "reestr_date": r.get("reestr_date"), "status": r["status"],
             "contract_status": None, "norm": r.get("last_norm"),
             "nedopusk_count": r.get("nedopusk_count") or 0,
-            "work_type_options": [{"id": None, "short": "Проверка", "needs_co": False}],
+            "work_type_options": report_work_type_options,
             "executor_options": executors,
-            "co_executor_required": False,
+            "co_executor_required": report_short in COEXECUTOR_REQUIRED_WORKS,
         })
     return Response(content=json.dumps({
         "rows": out,
@@ -604,6 +613,60 @@ async def api_own_update(request: Request, db_session: AsyncSession,
             "SELECT status FROM owntask WHERE task_number = :tn"), {"tn": task_number})).scalar()
     return Response(content=json.dumps({"success": True, "status": status}, ensure_ascii=False),
                     media_type="application/json")
+
+
+@patch("/owntask/task-report", guards=[require_auth])
+async def api_own_task_report(
+    request: Request, db_session: AsyncSession,
+    data: dict = Body(media_type=RequestEncodingType.JSON),
+) -> Response:
+    user = await _require_admin(request, db_session)
+    if user.effective_role not in ("администратор", "специалист", "менеджер"):
+        return Response(content=json.dumps({"error": "Нет прав"}, ensure_ascii=False),
+                        media_type="application/json", status_code=403)
+
+    task_number = (data.get("task_number") or "").strip()
+    task_report = (data.get("task_report") or "").strip()
+    if not task_number:
+        return Response(content=json.dumps({"error": "Не указан номер задания"}, ensure_ascii=False),
+                        media_type="application/json", status_code=400)
+    if not task_report:
+        return Response(content=json.dumps({"error": "Не указан вид работ"}, ensure_ascii=False),
+                        media_type="application/json", status_code=400)
+
+    norm = await report_norm_for_work(db_session, task_report)
+    if norm is None:
+        return Response(content=json.dumps(
+            {"error": "Вид работ не найден в work_catalog для РЛЭ"}, ensure_ascii=False),
+            media_type="application/json", status_code=400)
+
+    required = task_report in COEXECUTOR_REQUIRED_WORKS
+    async with sand_session_factory() as sand_session:
+        task_row = (await sand_session.execute(text(
+            "SELECT task_number, department, settlement, district FROM owntask "
+            "WHERE task_number = :tn"), {"tn": task_number})).mappings().first()
+        if task_row is None or not _task_visible(user, task_row):
+            raise NotAuthorizedException()
+        report_row = (await sand_session.execute(text(
+            "SELECT rowid, co_executor FROM rks_mobile_reports WHERE task_number = :tn "
+            "ORDER BY submitted_at DESC, rowid DESC LIMIT 1"),
+            {"tn": task_number})).mappings().first()
+        if report_row is None:
+            return Response(content=json.dumps(
+                {"error": "По заданию ещё нет отчёта"}, ensure_ascii=False),
+                media_type="application/json", status_code=400)
+
+        co_executor = report_row["co_executor"] if required else None
+        await sand_session.execute(text(
+            "UPDATE rks_mobile_reports SET task_report = :tr, norm = :norm, co_executor = :co "
+            "WHERE rowid = :rid"),
+            {"tr": task_report, "norm": norm, "co": co_executor, "rid": report_row["rowid"]})
+        await sand_session.commit()
+
+    return Response(content=json.dumps(
+        {"success": True, "task_report": task_report, "norm": norm,
+         "co_executor_required": required}, ensure_ascii=False),
+        media_type="application/json")
 
 
 @post("/owntask/execution/assign", guards=[require_auth])
@@ -1011,7 +1074,7 @@ async def api_inbound_sync(request: Request, db_session: AsyncSession) -> Respon
 
 own_task_router = Router("/api", route_handlers=[
     api_own_execution, api_own_report_25, api_own_reestr_list, api_own_download_reestr, api_own_vedomost,
-    api_own_options, api_own_update, api_own_bulk_assign,
+    api_own_options, api_own_update, api_own_task_report, api_own_bulk_assign,
     api_own_tags, api_own_add_tag, api_own_tag_tasks, api_own_recall, api_own_rollback,
     api_own_reassign, api_own_reestr, api_own_reestr_reset,
     api_inbound_status, api_inbound_options, api_inbound_upload, api_inbound_import, api_inbound_sync,

@@ -587,6 +587,19 @@ check(
 	'сервер и обе админки должны поддерживать откат задания в Создано'
 );
 check(
+	'Замена вида работ в РКС/Mytrago: work_catalog РЛЭ, норматив и соисполнитель',
+	rksRouter.includes('report_work_options') &&
+		ownRouter.includes('report_work_options') &&
+		rksRouter.includes('report_norm_for_work') &&
+		ownRouter.includes('report_norm_for_work') &&
+		ownRouter.includes('api_own_task_report') &&
+		rksExecution.includes('canReplaceWork') &&
+		ownExecution.includes('canReplaceWork') &&
+		rksExecution.includes('Заменить вид работ') &&
+		ownExecution.includes('Заменить вид работ'),
+	'в обеих админках должен быть список замены вида работ из work_catalog РЛЭ; отчёт, норматив и соисполнитель обновляются на сервере'
+);
+check(
 	'Камера: auto_exp25_fast — 25 мс, авто-ISO, ROI-триггер и post-check',
 	cameraKt.includes('autoExposureNs = 25_000_000L') &&
 		cameraKt.includes('autoThreshold = 80.0') &&

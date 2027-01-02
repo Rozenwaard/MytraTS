@@ -33,6 +33,8 @@ WORK_TYPES = ("Проверка", "Инструментальная провер
 
 # Название доптарифа «электронный отчёт» в work_catalog (+5 минут) — как в main_afl.
 ALCOR_TITLE = "Выполнение задания в Алькоре"
+# Виды работ РЛЭ, для которых обязателен соисполнитель.
+COEXECUTOR_REQUIRED_WORKS = frozenset({"Инструментальная проверка 3ф", "Допуск ПУ 3ф"})
 
 # Виды справочников мобильного отчёта (rks_dict.kind).
 DICT_KINDS = (
@@ -118,6 +120,33 @@ def normalize_report_work_type(
     if not value:
         return None
     return resolve_short(value, task_type, normalize_phase(phase), line_type)
+
+
+async def report_work_options(db_session) -> list[dict]:
+    """Все базовые виды работ РЛЭ для замены вида работ в отчёте."""
+    rows = (await db_session.execute(text(
+        "SELECT id, short FROM work_catalog "
+        "WHERE kind = 'base' AND customer = 'РЛЭ' "
+        "AND short IS NOT NULL AND TRIM(short) <> '' ORDER BY short"))).mappings().all()
+    return [
+        {"id": row["id"], "short": row["short"],
+         "needs_co": row["short"] in COEXECUTOR_REQUIRED_WORKS}
+        for row in rows
+    ]
+
+
+async def report_norm_for_work(db_session, short: str) -> int | None:
+    """Норматив вида работ РЛЭ + доплата за электронный отчёт (Алькор)."""
+    base = (await db_session.execute(text(
+        "SELECT norm FROM work_catalog "
+        "WHERE kind = 'base' AND customer = 'РЛЭ' AND short = :short LIMIT 1"),
+        {"short": short})).scalar_one_or_none()
+    if base is None:
+        return None
+    alcor = (await db_session.execute(text(
+        "SELECT norm FROM work_catalog WHERE short = :title LIMIT 1"),
+        {"title": ALCOR_TITLE})).scalar_one_or_none()
+    return int(base) + int(alcor if alcor is not None else 5)
 
 # Колонки РКС.xlsx по индексу (11-ю «Дата выполнения» пропускаем).
 RKS_COLUMNS = ["fl_yul", "department", "month", "contract_number", "consumer_name",
